@@ -6,12 +6,12 @@ license = "AGPL-3.0-only"
 requires-python = ">=3.11"
 dependencies = [
     "pymupdf>=1.28.2,<2",   # 2.x 是大改版，验证通过前不放开（见 docs/dependencies.md）
-    "markdown>=3.11.3",
+    "markdown>=3.11.4",
     "weasyprint>=62",
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8", "ruff>=0.8"]
+test = ["pytest>=8", "ruff>=0.17.6"]
 
 [project.scripts]
 doctrans = "doctrans.cli:main"

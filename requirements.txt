@@ -8,9 +8,9 @@ cffi==2.1.1
     #   weasyprint
 cssselect2==0.10.1
     # via weasyprint
-fonttools==4.68.0
+fonttools==4.69.1
     # via weasyprint
-markdown==3.11.3
+markdown==3.11.4
     # via
     #   -c /tmp/claude-1000/-home-b-pdf/fbc98384-7045-48d3-af79-b038880e8f6b/scratchpad/tested.txt
     #   doctrans (pyproject.toml)
