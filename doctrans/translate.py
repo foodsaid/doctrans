@@ -40,6 +40,29 @@ def load_glossary(paths):
     return sorted(entries.items(), key=lambda kv: -len(kv[0]))
 
 
+TABLE_LIMIT = 4000  # 超过这个长度的表格多是截图里的数据网格：只译表头，表体原样保留（整张送模型会超出上下文）
+FIRST_TR = re.compile(r"<tr\b.*?</tr>", re.S)
+
+
+def table_header(block):
+    """超长表格的表头部分（送模型翻译的内容）；不是超长表格时返回 None。"""
+    if len(block) <= TABLE_LIMIT:
+        return None
+    if block.startswith("|"):
+        return block.split("\n", 1)[0]
+    if block.startswith("<table") and (m := FIRST_TR.search(block)):
+        return f"<table>{m.group(0)}</table>"
+    return None
+
+
+def with_header(block, zh_header):
+    """把译好的表头放回原表格。"""
+    if block.startswith("|"):
+        return zh_header.split("\n", 1)[0] + "\n" + block.split("\n", 1)[1]
+    m = FIRST_TR.search(zh_header)
+    return FIRST_TR.sub(lambda _: m.group(0), block, count=1) if m else block
+
+
 @functools.cache
 def term_pattern(source):
     """术语在原文里的匹配式：首字母不分大小写（索引词条首字母大写，正文里多为小写），其余部分精确匹配。"""
@@ -108,7 +131,7 @@ def translate(cfg, blocks, glossary, log, offline=False):
                                 domain=f" about {cfg.domain}" if cfg.domain else "")
 
     def run(ids):
-        texts = [blocks[i] for i in ids]
+        texts = [table_header(blocks[i]) or blocks[i] for i in ids]
         joined = "\n".join(texts)
         terms = [f"{s} = {t}" for s, t in glossary if s != t and term_pattern(s).search(joined)]
         system = system_base + ("\nGlossary:\n" + "\n".join(terms) if terms else "")
@@ -138,6 +161,8 @@ def translate(cfg, blocks, glossary, log, offline=False):
                 if zh is None:
                     log(f"  第 {i} 段翻译失败，保留原文")
                     continue
+                if table_header(blocks[i]):
+                    zh = with_header(blocks[i], zh)
                 cache[block_key(blocks[i])] = zh
                 rec = {"k": block_key(blocks[i]), "zh": zh, "ui": cfg.ui_labels, "g": terms_key(blocks[i], glossary)}
                 cf.write(json.dumps(rec, ensure_ascii=False) + "\n")

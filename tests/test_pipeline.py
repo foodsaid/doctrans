@@ -379,3 +379,34 @@ def test_dt_finds_files_generates_configs_and_skips_finished_books(tmp_path, mon
     pdfs, skipped = auto.plan(["inbox"])
     assert [p.name for p in pdfs] == ["Another Book.pdf"] and skipped == [long_name.name]
     assert len(auto.plan([str(long_name)])[0]) == 1                        # 点名的书照样处理（续跑、重排）
+
+
+def test_rejected_request_fails_only_its_batch_and_huge_tables_send_only_the_header(book, monkeypatch):
+    import io
+    import json
+    import urllib.error
+    from doctrans import llm
+
+    def reject(*a, **k):
+        raise urllib.error.HTTPError("u", 400, "Bad Request", {},
+                                     io.BytesIO(b'{"error":{"message":"the prompt is longer than the context length"}}'))
+    monkeypatch.setattr(llm.urllib.request, "urlopen", reject)
+    with pytest.raises(llm.RequestRejected, match="context length"):    # 按格式错误处理：只影响这一批
+        llm.ask_json("http://x/v1/chat/completions", "m", "s", "u")
+    assert issubclass(llm.RequestRejected, ValueError)
+
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    sent = []
+
+    def model(url, model, system, user, timeout=900):
+        sent.extend(x["src"] for x in json.loads(user))
+        return fake_ask_json(url, model, system, user)
+
+    monkeypatch.setattr(translate, "ask_json", model)
+    pipe = "| Name | Date |\n| --- | --- |\n" + "| x | 12/22/08 |\n" * 400
+    html = "<table><tr><td>Name</td><td>Date</td></tr>" + "<tr><td>x</td><td>1</td></tr>" * 200 + "</table>"
+    zh = translate.translate(cfg, [pipe, html], [], print)
+    assert sent == ["| Name | Date |", "<table><tr><td>Name</td><td>Date</td></tr></table>"]
+    assert zh[0].startswith("译| Name | Date |\n| --- | --- |\n| x | 12/22/08 |") and zh[0].count("\n") == pipe.count("\n")
+    assert zh[1].count("<tr>") == html.count("<tr>")

@@ -6,6 +6,7 @@ import re
 
 from . import figures
 from .structure import SECTION, is_prose
+from .translate import table_header
 
 class PreflightFailed(Exception):
     """结构体检发现严重问题，且配置 preflight = "stop"。"""
@@ -90,7 +91,12 @@ def check(cfg, doc, blocks):
     if prose:
         issues.append(("warn", "代码块里像是正文", f"{len(prose)} 个代码块大半是英文句子，它们不会被翻译", prose[:10]))
 
-    # 6. 原样重复多次的单行：页眉页脚、水印之类没被去掉的版式文字
+    # 6. 超长表格：多是截图里的数据网格，只译表头
+    big = [f"{len(b)} 字符：{b[:60]}" for b in blocks if table_header(b)]
+    if big:
+        issues.append(("warn", "超长表格只译表头", f"{len(big)} 张表格太长，整张送模型会超出上下文：只译表头，表体保留原文", big[:10]))
+
+    # 7. 原样重复多次的单行：页眉页脚、水印之类没被去掉的版式文字
     counts = collections.Counter(b for b in blocks if "\n" not in b and len(b) > 40 and not b.startswith(("#", "![", "```")))
     repeated = [f"{b[:70]}（{n} 次）" for b, n in counts.most_common() if n >= max(5, len(selected) / 20)]
     if repeated:
