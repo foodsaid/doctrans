@@ -429,8 +429,10 @@ $MINERU_BIN/mineru server stop
 ```
 
 ```bash
-uv tool upgrade mineru
+uv tool install --force --python 3.12 mineru@latest
 ```
+
+不要用 `uv tool upgrade mineru`：装的时候指定过版本号（如回退时的 `mineru==4.2.2`），它就被固定在那个版本，`upgrade` 只会升级它的依赖，并提示 "is pinned"。想升到某个确定的版本，把 `@latest` 换成 `==版本号`。
 
 装在普通虚拟环境里的，把第二条换成 `uv pip install --python 虚拟环境/bin/python -U mineru`。
 

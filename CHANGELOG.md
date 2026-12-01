@@ -37,6 +37,8 @@
 
 ### 修改
 
+- CI：推送到 main 时只跑 Linux 上的门禁（约 1.5 分钟出结果）。macOS 和 Windows 测试改在 PR、每周定时、手动触发和发版时跑，并设 30 分钟超时。GitHub 托管的这两类运行机常要排队几十分钟，以前会拖住每一次推送。
+- 手册 7.4：升级 MinerU 改用 `uv tool install --force mineru@latest`。装时指定过版本号的，`uv tool upgrade` 只升级依赖，不升级 MinerU 本身。
 - 原来的 `inspect`、`glossary`、`run`、`render`、`doctor` 子命令不变，作为分步的精细控制用法；手册第 4 节改为先讲 `dt`。
 
 ### 升级须知
