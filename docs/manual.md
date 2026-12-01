@@ -75,6 +75,7 @@ unshare -rn bash -c "ip link set lo up; $MINERU_BIN/mineru server start; sleep 1
 | `bi.pdf` / `bi.html` | 原文 + 中文逐段对照版 | 可重新生成 |
 | `zh.md` | Markdown 译文 | 可重新生成 |
 | `qa/report.md` | 质检报告和抽样页截图 | 可重新生成 |
+| `qa/preflight.md` | 翻译前的结构体检结果 | 可重新生成 |
 | `source_*.md` | MinerU 解析结果（缓存） | 删了要重新解析 |
 | `translate_cache.jsonl` | 逐段译文（缓存） | **不要删**，删了要重新翻译几小时 |
 | `images/`、`figs/` | 图片 | 删了要重新导出 |
@@ -186,11 +187,26 @@ doctrans inspect inbox/mybook.pdf
 doctrans glossary configs/mybook.toml 464-476 -o glossary/mybook/index.csv
 ```
 
-核心术语可以手写一份 `glossary/mybook/manual.csv`（列 `source,target,tgt_lng`，UTF-8 带 BOM）。文件名排序在前的优先。同一领域的书可以共用术语表：在配置的 `glossaries` 里多列一个路径。
+核心术语可以手写一份 `glossary/mybook/manual.csv`（列 `source,target,tgt_lng`，UTF-8 带 BOM）。文件名排序在前的优先。同一领域的书可以共用术语表：在配置的 `glossaries` 里多列一个路径，列在前面的优先，例如把软件官方中文界面的叫法放在 `glossary/<领域>-core/`，列在本书索引术语表之前。
 
-### 第 4 步：先试一章
+术语匹配时首字母不分大小写（索引词条首字母大写，正文里多为小写），其余部分区分大小写。
 
-把配置里的 `pages` 临时改成一章的范围，运行：
+### 第 4 步：先试一章（可选）
+
+每次 `doctrans run` 在解析、切段之后、调用模型之前，会先做一次**结构体检**（几秒钟），结果写到 `qa/preflight.md`：
+
+| 检查 | 级别 | 说明 |
+|---|---|---|
+| 图注格式没认出来 | stop | 正文里的图注一半以上在 PDF 里定位不到：截图换回原图会全部失效。核对 `figure_word` |
+| 标题缺失 | 缺超过一成为 stop，否则 warn | 和 PDF 书签里带编号的小节逐个对照 |
+| 截图可能保留为表格 | warn | 表格后紧跟图注，但找不到该图注 |
+| 标题截断段落 | warn | 标题后紧跟小写开头的段落，多半是页眉被当成了标题 |
+| 代码块里像是正文 | warn | 这些块不送模型，会保留原文 |
+| 重复的单行 | warn | 没去掉的页眉页脚、水印类版式文字 |
+
+有 stop 级问题时 `run` 直接停下、不调模型（省下几个小时的无效翻译），日志会指向报告。确认无妨时，在配置里设 `[qa] preflight = "warn"` 后重跑。
+
+体检能抓住大部分结构问题，所以试跑一章不再是必须的。第一次处理某个出版社的书时仍建议试一章：把配置里的 `pages` 临时改成一章的范围，运行：
 
 ```bash
 doctrans run configs/mybook.toml
@@ -222,13 +238,15 @@ tail -3 work/mybook/batch.log
 
 ### 第 6 步：看质检报告
 
-`work/mybook/qa/report.md` 有四部分：
+`work/mybook/qa/report.md` 有以下几部分（没有问题的部分不出现）：
 
 | 部分 | 含义 | 怎么处理 |
 |---|---|---|
 | 残留标记 | 成品里露出了 `####`、`<table>`、`**` 等排版符号，列出页码 | 翻到那几页看。表格单元格里的项目符号、代码里的 `#` 注释属于正常 |
 | 疑似漏译 | 英文字母多、中文很少的段落 | 多数是路径、命令、界面名称，属于正常；整段英文正文才是真漏译 |
-| 术语偏差 | 术语表里的词，译文没按要求翻 | 偏差大时检查术语表是否合适，改后删掉对应缓存行重跑 |
+| 代码块里的正文 | 大半是英文句子的代码块，没有送去翻译 | 多是 MinerU 把提示框或截图文字识别成了代码；整段正文的请反馈 |
+| 未译界面名称 | `ui_labels` 为 `translate`/`both` 时，加粗但仍是纯外文的界面名称及次数 | 次数多的可加进术语表；产品名请在术语表里写成原文 = 原文 |
+| 术语偏差 | 术语表里的词，译文没按要求翻 | 偏差大时检查术语表是否合适，改好后重跑：命中这些词的段落会自动重译 |
 | 抽样页 | 均匀抽 8 页的截图 | 目视检查版式 |
 
 ### 只改版式，不重新翻译
@@ -241,7 +259,9 @@ doctrans render configs/mybook.toml
 
 ### 重新翻译某几段
 
-译文按"原文段落的哈希"缓存在 `translate_cache.jsonl`，一行一段。想让某段重新翻译：用译文里的几个字找到那一行（`grep -n "译文片段" translate_cache.jsonl`），删掉它，再 `doctrans run`。想整本重新翻译（比如换了模型或大改了术语表）：把这个文件改名备份，再运行。
+译文按"原文段落的哈希"缓存在 `translate_cache.jsonl`，一行一段。想让某段重新翻译：用译文里的几个字找到那一行（`grep -n "译文片段" translate_cache.jsonl`），删掉它，再 `doctrans run`。想整本重新翻译（比如换了模型）：把这个文件改名备份，再运行。
+
+**改了术语表**不用手工删缓存：每行缓存记着这段翻译时命中的术语（字段 `g`）。改了某个词的译法、或新加的词在某段里出现，重跑 `doctrans run` 时只重译这些段落。旧版本写的缓存行没有这个字段，不受影响；想让它们也按新术语表重译，按上面的办法删行。
 
 ## 5. 配置文件字段
 
@@ -270,6 +290,9 @@ bin = "/home/你/.local/bin/mineru"
 
 [render]
 bilingual = true   # 是否另出对照版
+
+[qa]
+preflight = "stop" # 翻译前结构体检有严重问题时：stop 停下不调模型；warn 只记录
 ```
 
 `ui_labels` 怎么选：

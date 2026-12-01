@@ -16,6 +16,7 @@ One folder per document:
 | `bi.pdf` | Bilingual edition, paragraph by paragraph (source in grey above, Chinese below) |
 | `zh.md` | The translation as clean Markdown, ready for a knowledge base |
 | `qa/report.md` | Quality report: leftover markup in the PDF, paragraphs that look untranslated, glossary deviations, page and bookmark counts, sample page screenshots |
+| `qa/preflight.md` | Structure check run before any model call: unrecognised captions, missing headings, headers cutting paragraphs, prose taken for code, leftover page furniture |
 
 ## How it differs from in-place PDF translators
 
@@ -24,7 +25,7 @@ Tools such as BabelDOC / PDFMathTranslate keep the original page layout and repl
 - **A book you can read from start to finish**: reflowed text, a real table of contents, bookmarks, a bilingual edition.
 - **Markdown as a first-class output** for search and knowledge bases.
 - **Glossary from the book's own index**: index entries are extracted and translated once, then enforced in every paragraph.
-- **A QA report after every run**, so you know where to look instead of proofreading 1000 pages.
+- **A structure check before translation and a QA report after every run**: a run stops before hours of model time when the book's layout was not understood, and the report tells you where to look instead of proofreading 1000 pages.
 - **Privacy as a hard constraint**, enforced by tests: parsing refuses to run unless MinerU is in local mode with telemetry off, and only one module in the code base is allowed to open a network connection (to the model endpoint you configure).
 
 Use it only for documents you have the right to process: your own material, vendor documentation, books you bought.

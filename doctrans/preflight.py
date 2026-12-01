@@ -1,0 +1,115 @@
+"""翻译前的结构体检：切段完成、调用模型之前，只看原文 PDF 和切段结果，几秒钟就能完成。
+结构问题（图注格式没认出、标题缺失、页眉截断段落、正文被当成代码、重复的版式文字）在这一步暴露，
+不必等几个小时翻完再从成品里找。结果写到 qa/preflight.md；严重问题按配置 preflight 决定是否停下。"""
+import collections
+import re
+
+from . import figures
+from .structure import SECTION, is_prose
+
+class PreflightFailed(Exception):
+    """结构体检发现严重问题，且配置 preflight = "stop"。"""
+
+
+CODE_BODY = re.compile(r"^```\w*\n(.*)\n```$", re.S)
+
+
+def page_indices(pages, page_count):
+    """「1,3-4,14-462」→ 0 起的页索引集合；"all" 为全部。"""
+    if pages == "all":
+        return set(range(page_count))
+    out = set()
+    for part in filter(None, (p.strip() for p in pages.split(","))):
+        first, _, last = part.partition("-")
+        out.update(range(int(first) - 1, int(last or first)))
+    return out
+
+
+def bookmark_sections(doc, selected):
+    """所选页范围内带「3.1」式编号的书签编号，按书签顺序。"""
+    out = []
+    for _, title, page in doc.get_toc():
+        m = SECTION.match(title.strip())
+        if m and page - 1 in selected:
+            out.append(m.group(1))
+    return out
+
+
+def heading_numbers(blocks):
+    return [m.group(1) for b in blocks if b.startswith("#") and (m := SECTION.match(b.lstrip("# ").strip()))]
+
+
+def prose_in_code(blocks):
+    """大半行是英文句子的代码块（不会送去翻译）：返回其开头文字。"""
+    out = []
+    for b in blocks:
+        body = CODE_BODY.match(b)
+        lines = body.group(1).splitlines() if body else []
+        if lines and sum(is_prose(line) for line in lines) > len(lines) / 2:
+            out.append(body.group(1)[:80])
+    return out
+
+
+def check(cfg, doc, blocks):
+    """返回 [(级别, 项目, 说明, 示例列表)]，级别为 "stop" 或 "warn"。"""
+    selected = page_indices(cfg.pages, doc.page_count)
+    issues = []
+
+    # 1. 图注：切段结果里的图注数和 PDF 里能定位到的图注行数（换回原图、排版都依赖后者）
+    caption = re.compile(rf"^{re.escape(cfg.figure_word)} (\d+\.\d+)\b")
+    in_blocks = {m.group(1) for b in blocks if (m := caption.match(b))}
+    in_pdf = {n for n, i in figures.caption_pages(doc, cfg.figure_word).items() if i in selected}
+    if len(in_blocks) >= 10 and len(in_blocks & in_pdf) < len(in_blocks) / 2:
+        issues.append(("stop", "图注格式没认出来",
+                       f"正文里有 {len(in_blocks)} 个图注，PDF 里只定位到 {len(in_blocks & in_pdf)} 个；"
+                       f"被识别成表格的截图将无法换回原图。核对 figure_word，或图注格式需要新规则",
+                       sorted(in_blocks - in_pdf, key=lambda n: [int(x) for x in n.split(".")])[:10]))
+
+    # 2. 被识别成表格的截图：表格后紧跟图注，但 PDF 里找不到这个图注
+    stuck = [m.group(1) for b, nxt in zip(blocks, blocks[1:])
+             if b.lstrip().startswith("<table") and (m := caption.match(nxt)) and m.group(1) not in in_pdf]
+    if stuck:
+        issues.append(("warn", "截图可能保留为表格", f"{len(stuck)} 处表格后紧跟图注，但 PDF 里定位不到该图注", stuck[:10]))
+
+    # 3. 标题和书签对照：书签里有、切段结果里没有的小节编号
+    marks = bookmark_sections(doc, selected)
+    heads = set(heading_numbers(blocks))
+    lost = [n for n in marks if n not in heads]
+    if len(marks) >= 10 and lost:
+        level = "stop" if len(lost) > len(marks) * 0.1 else "warn"
+        issues.append((level, "标题缺失", f"书签里 {len(marks)} 个编号小节，切段结果缺 {len(lost)} 个", lost[:10]))
+
+    # 4. 标题后紧跟小写开头的段落：多半是页眉被当成标题，截断了跨页的段落
+    cut = [f"{h[:50]} ⟶ {b[:50]}" for h, b in zip(blocks, blocks[1:])
+           if h.startswith("#") and re.match(r"[a-zäöüß]", b)]
+    if cut:
+        issues.append(("warn", "标题截断段落", f"{len(cut)} 处标题后接着小写开头的段落", cut[:10]))
+
+    # 5. 像正文的代码块：不会送去翻译
+    prose = prose_in_code(blocks)
+    if prose:
+        issues.append(("warn", "代码块里像是正文", f"{len(prose)} 个代码块大半是英文句子，它们不会被翻译", prose[:10]))
+
+    # 6. 原样重复多次的单行：页眉页脚、水印之类没被去掉的版式文字
+    counts = collections.Counter(b for b in blocks if "\n" not in b and len(b) > 40 and not b.startswith(("#", "![", "```")))
+    repeated = [f"{b[:70]}（{n} 次）" for b, n in counts.most_common() if n >= max(5, len(selected) / 20)]
+    if repeated:
+        issues.append(("warn", "重复的单行", "这些行原样出现多次，可能是没去掉的页眉页脚", repeated[:10]))
+    return issues
+
+
+def write(cfg, issues):
+    qa_dir = cfg.output / "qa"
+    qa_dir.mkdir(exist_ok=True)
+    lines = [f"# 结构体检：{cfg.name}", "", "翻译前对切段结果的检查。stop 级问题在 preflight = \"stop\" 时会停止运行。", ""]
+    if not issues:
+        lines.append("未发现问题。")
+    for level, name, detail, examples in issues:
+        lines += [f"## [{level}] {name}", "", detail, ""] + [f"- {e}" for e in examples] + [""]
+    (qa_dir / "preflight.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def summary(issues):
+    if not issues:
+        return "通过"
+    return "；".join(f"{'✗' if level == 'stop' else '!'} {name}" for level, name, *_ in issues)

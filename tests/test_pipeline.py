@@ -274,3 +274,69 @@ def test_captions_without_colon_are_found_but_text_references_are_not():
     found = figures.caption_lines(page, "Figure")
     assert [n for n, _ in found] == ["8.21", "8.22"]
     assert found[0][1].y0 > 250                                            # 定位到图注行，不是正文里的引用
+
+
+def test_preflight_flags_structure_problems_before_translation(tmp_path):
+    from doctrans import preflight
+    doc = fitz.open()
+    for n in range(1, 13):
+        page = doc.new_page()
+        page.insert_text((72, 100), f"Body text that mentions Figure 1.{n} in passing.")  # 只有正文引用，没有图注行
+    doc.set_toc([[1, "Chapter 1 Demo", 1]] + [[2, f"1.{n} Part {n}", n] for n in range(1, 13)])
+    cfg = config.Config(input=tmp_path / "x.pdf", output=tmp_path, figure_word="Figure")
+    blocks = ([f"Figure 1.{n} Demo List {n}" for n in range(1, 13)]
+              + [f"## 1.{n} Part {n}" for n in range(1, 12)]                # 缺 1.12
+              + ["## 1.4 Part 4", "and the sentence from the page before ends here.",
+                 "```\nIf you need to try it, open the demo and check that it is running.\n```"]
+              + ["Printed for internal review only, copy 0042 of 0100 — do not share"] * 6)
+    issues = {name: level for level, name, *_ in preflight.check(cfg, doc, blocks)}
+    assert issues["图注格式没认出来"] == "stop"
+    assert issues["标题缺失"] == "warn"                                  # 只缺 1/12，不到一成
+    assert {"标题截断段落", "代码块里像是正文", "重复的单行"} <= set(issues)
+    assert preflight.page_indices("1,3-4", 10) == {0, 2, 3}
+
+
+def test_preflight_stop_prevents_model_calls(book, monkeypatch):
+    from doctrans import preflight
+    monkeypatch.setattr(translate, "ask_json", lambda *a, **k: pytest.fail("体检不通过时不应调用模型"))
+    monkeypatch.setattr(preflight, "check", lambda *a: [("stop", "图注格式没认出来", "x", [])])
+    cfg = config.load(book)
+    with pytest.raises(preflight.PreflightFailed):
+        pipeline.run(cfg)
+    assert "[stop] 图注格式没认出来" in (cfg.output / "qa" / "preflight.md").read_text(encoding="utf-8")
+    cfg.preflight = "warn"                                                # warn：记录后照常翻译
+    monkeypatch.setattr(translate, "ask_json", fake_ask_json)
+    pipeline.run(cfg)
+    assert (cfg.output / "zh.pdf").exists()
+
+
+def test_latin_bold_labels_are_reported_but_product_names_and_codes_are_not():
+    zh = ["点击 **Save Layout** 按钮，再点击 **保存 (Save)**。", "在 **XY Portal** 中打开 **Y51**，然后点击 **Save Layout**。",
+          "```\n**Not In Code**\n```"]
+    assert qa.latin_labels(zh, [("Demo Hub", "Demo Hub")]) == [("Save Layout", 2)]
+    assert qa.latin_labels(["打开 **Demo Hub**。"], [("Demo Hub", "Demo Hub")]) == []
+
+
+def test_glossary_change_retranslates_only_affected_paragraphs(book, monkeypatch):
+    import json
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    sent = []
+
+    def model(url, model, system, user, timeout=900):
+        sent.extend(x["src"] for x in json.loads(user))
+        return fake_ask_json(url, model, system, user)
+
+    monkeypatch.setattr(translate, "ask_json", model)
+    blocks = ["The depot is full.", "The yard is empty.", "Old line about the depot."]
+    cache = cfg.output / "translate_cache.jsonl"
+    cache.write_text(json.dumps({"k": translate.block_key(blocks[2]), "zh": "旧译文"}, ensure_ascii=False) + "\n",
+                     encoding="utf-8")                                   # 旧格式缓存行：没有术语摘要
+    translate.translate(cfg, blocks, [("Depot", "仓点")], print)
+    assert sent == blocks[:2]
+    sent.clear()
+    translate.translate(cfg, blocks, [("Depot", "仓点")], print)
+    assert sent == []                                                     # 术语表没变：全部命中缓存
+    zh = translate.translate(cfg, blocks, [("Depot", "仓库")], print)
+    assert sent == ["The depot is full."]                                 # 只重译命中改动术语的段
+    assert zh[2] == "旧译文"                                              # 旧缓存行不受影响

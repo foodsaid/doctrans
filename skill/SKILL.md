@@ -16,10 +16,10 @@ description: 用本地模型把长篇外文 PDF（书、手册）批量翻译成
    - `domain`。
    - 章节词和图注词（英文书是 Chapter/Appendix、Figure）。
 3. 术语表：
-   - 手写核心术语，放在 `glossary/x/manual.csv`。
+   - 手写核心术语，放在 `glossary/x/manual.csv`；同一软件的官方中文叫法放共用目录（如 `glossary/sap-core/`），在配置里列在最前。
    - 有书后索引时，用 `doctrans glossary configs/x.toml <索引页> -o glossary/x/index.csv` 生成。
-4. 先把 `pages` 改成一章试跑 `doctrans run`，让用户确认译文和版式，再跑全书（后台运行，可断点续跑）。
-5. 看 `work/x/qa/report.md`：残留标记（成品里露出的 `####`、`<table>` 等，按页核对）、疑似漏译、术语偏差、抽样页截图。改样式后用 `doctrans render` 重排版，不调模型。
+4. `doctrans run` 会在调用模型前做结构体检，结果写到 `work/x/qa/preflight.md`。遇到 stop 级问题（如图注格式没认出来）会直接停下：先修规则或配置，不要直接改成 `preflight = "warn"` 硬跑。warn 级的逐条看。新出版社的书先试跑一章，让用户确认译文和版式，再跑全书（后台运行，可断点续跑）。
+5. 看 `work/x/qa/report.md`：残留标记（成品里露出的 `####`、`<table>` 等，按页核对）、疑似漏译、代码块里的正文、未译界面名称、术语偏差、抽样页截图。改样式后用 `doctrans render` 重排版，不调模型。改了术语表直接重跑 `run`，只会重译受影响的段落。
 
 ## 坑
 

@@ -4,7 +4,7 @@ import time
 
 import pymupdf as fitz
 
-from . import figures, qa
+from . import figures, preflight, qa
 from .parse import export_images, parse_pdf
 from .render import render
 from .structure import chapter_pattern, listify, to_blocks
@@ -32,6 +32,12 @@ def run(cfg, offline=False):
     log(f"[{cfg.name}] 解析 {pages}")
     md = export_images(cfg, parse_pdf(cfg, pages)) if pages else ""
     blocks = to_blocks(md, cfg.chapter_words, doc.get_toc() if cfg.headings == "bookmarks" else None)
+    issues = preflight.check(cfg, doc, blocks)
+    preflight.write(cfg, issues)
+    log(f"[{cfg.name}] 结构体检: {preflight.summary(issues)}" + ("（见 qa/preflight.md）" if issues else ""))
+    if not offline and cfg.preflight == "stop" and any(level == "stop" for level, *_ in issues):
+        raise preflight.PreflightFailed(f"结构体检发现严重问题，未调用模型。见 {cfg.output / 'qa' / 'preflight.md'}；"
+                                        "确认无妨时在配置 [qa] 里设 preflight = \"warn\" 后重跑")
     zh = translate(cfg, blocks, load_glossary(cfg.glossaries), log, offline=offline)
 
     # 被识别成表格的截图换回原图；页边小图标（[+]、[!] 等）不是标题，丢掉

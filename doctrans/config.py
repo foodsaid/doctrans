@@ -23,6 +23,7 @@ class Config:
     parallel: int = 4
     mineru: str = "mineru"
     bilingual: bool = True
+    preflight: str = "stop"  # 翻译前结构体检发现严重问题时：stop 停下（不调模型）；warn 只记录
     font_regular: str = ""
     font_bold: str = ""
 
@@ -36,7 +37,7 @@ def load(path):
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
     base = path.parent
     rel = lambda p: (base / p).resolve()
-    s, llm, mineru, render = (raw.get(k, {}) for k in ("structure", "llm", "mineru", "render"))
+    s, llm, mineru, render, qa = (raw.get(k, {}) for k in ("structure", "llm", "mineru", "render", "qa"))
     glossaries = []
     for pattern in raw.get("glossaries", []):
         glossaries += sorted(Path(p) for p in glob.glob(str(rel(pattern))))  # 列在前面的优先
@@ -46,7 +47,8 @@ def load(path):
             setattr(cfg, key, raw[key])
     for section, keys in ((s, ("chapter_words", "figure_word", "headings")),
                           (llm, ("model", "batch", "parallel")),
-                          (render, ("bilingual", "font_regular", "font_bold"))):
+                          (render, ("bilingual", "font_regular", "font_bold")),
+                          (qa, ("preflight",))):
         for key in keys:
             if key in section:
                 setattr(cfg, key, section[key])
@@ -56,4 +58,6 @@ def load(path):
         cfg.mineru = str(rel(mineru["bin"])) if "/" in mineru["bin"] else mineru["bin"]
     if cfg.ui_labels not in ("auto", "translate", "both"):
         raise SystemExit(f"{path}: ui_labels 只能是 auto、translate 或 both，现在是 {cfg.ui_labels!r}")
+    if cfg.preflight not in ("stop", "warn"):
+        raise SystemExit(f"{path}: [qa] preflight 只能是 stop 或 warn，现在是 {cfg.preflight!r}")
     return cfg

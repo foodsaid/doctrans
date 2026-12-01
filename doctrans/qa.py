@@ -48,6 +48,25 @@ def residue(pdf):
     return found
 
 
+BOLD = re.compile(r"\*\*([^*\n]{3,60})\*\*")
+
+
+def latin_labels(zh, glossary):
+    """界面名称模式下仍是纯外文的加粗界面名称 [(名称, 次数)]。按术语表保留原文的词、大写缩写开头的产品名和代号不算。"""
+    keep = {s for s, t in glossary if s == t}
+    found = collections.Counter()
+    for cn in zh:
+        if cn.startswith(("```", "<", "![")):
+            continue
+        for label in BOLD.findall(cn):
+            first = label.split()[0]
+            if (CJK.search(label) or len(LATIN.findall(label)) < 3 or label in keep
+                    or (first.isupper() and len(first) > 1) or re.search(r"\d", first)):
+                continue
+            found[label] += 1
+    return found.most_common()
+
+
 def glossary_misses(blocks, zh, glossary, min_hits=5):
     """原文出现 ≥ min_hits 次、但译文中目标词不到一半次数的术语。"""
     src_text, zh_text = "\n".join(blocks), "\n".join(zh)
@@ -64,21 +83,31 @@ def glossary_misses(blocks, zh, glossary, min_hits=5):
 def report(cfg, blocks, zh, glossary):
     qa_dir = cfg.output / "qa"
     qa_dir.mkdir(exist_ok=True)
+    from .preflight import prose_in_code
     left = untranslated(blocks, zh)
     misses = glossary_misses(blocks, zh, glossary)
+    code_prose = prose_in_code(blocks)
+    labels = latin_labels(zh, glossary) if cfg.ui_labels != "auto" else []
     lines = [f"# 质检报告：{cfg.name}", ""]
     pdf = fitz.open(cfg.output / "zh.pdf")
     leftovers = residue(pdf)
     levels = collections.Counter(level for level, *_ in pdf.get_toc())
     size_mb = (cfg.output / "zh.pdf").stat().st_size / 1e6
     lines += [f"- 页数 {pdf.page_count}，体积 {size_mb:.1f} MB，书签 {dict(sorted(levels.items()))}",
-              f"- 段落 {len(blocks)}，疑似漏译 {len(left)}，术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类", ""]
+              f"- 段落 {len(blocks)}，疑似漏译 {len(left)}，术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，"
+              f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}",
+              "- 翻译前的结构体检见 qa/preflight.md", ""]
     if leftovers:
         lines += ["## 残留标记（成品里露出的排版符号，按页核对）", ""]
         lines += [f"- {name}：第 {'、'.join(map(str, pages[:20]))} 页{'…' if len(pages) > 20 else ''}"
                   for name, pages in leftovers.items()] + [""]
     if left:
         lines += ["## 疑似漏译", ""] + [f"- {b[:120]}" for b in left[:50]] + [""]
+    if code_prose:
+        lines += ["## 代码块里的正文（原样保留、没有翻译）", ""] + [f"- {b}" for b in code_prose[:50]] + [""]
+    if labels:
+        lines += [f"## 未译界面名称（ui_labels = {cfg.ui_labels}，加粗但仍是纯外文；次数）", ""]
+        lines += [f"- {label}：{n}" for label, n in labels[:50]] + [""]
     if misses:
         lines += ["## 术语偏差（原文次数 / 译文中目标词次数）", ""]
         lines += [f"- {s} → {t}：{n} / {m}" for s, t, n, m in misses[:50]] + [""]
@@ -88,4 +117,5 @@ def report(cfg, blocks, zh, glossary):
         pdf[p].get_pixmap(dpi=80).save(qa_dir / f"page_{p + 1:04d}.png")
     lines += ["## 抽样页", ""] + [f"- qa/page_{p + 1:04d}.png" for p in samples]
     (qa_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return f"漏译 {len(left)}，术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，见 qa/report.md"
+    return (f"漏译 {len(left)}，术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，"
+            f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}，见 qa/report.md")

@@ -1,5 +1,6 @@
 """按段落批量翻译：带术语表、逐批写缓存（断点续跑）、格式错误自动重试，批量失败退回逐段。"""
 import csv
+import functools
 import hashlib
 import json
 import re
@@ -39,6 +40,7 @@ def load_glossary(paths):
     return sorted(entries.items(), key=lambda kv: -len(kv[0]))
 
 
+@functools.cache
 def term_pattern(source):
     """术语在原文里的匹配式：首字母不分大小写（索引词条首字母大写，正文里多为小写），其余部分精确匹配。"""
     head, rest = source[:1], re.escape(source[1:])
@@ -57,31 +59,43 @@ def block_key(text):
     return hashlib.sha1(text.encode("utf-8")).hexdigest()
 
 
+def terms_key(text, glossary):
+    """这段命中的术语（原文=译文）的摘要。术语表里这些词的译法改了、或新增了命中的词，摘要就变。"""
+    hits = [f"{s}={t}" for s, t in glossary if s != t and term_pattern(s).search(text)]
+    return hashlib.sha1("\n".join(sorted(hits)).encode("utf-8")).hexdigest()[:12]
+
+
 def load_cache(path):
-    """返回 (译文, 界面名称模式)：{段落哈希: 译文}、{段落哈希: 翻译时的 ui_labels}。同一段有多行时后写的生效。"""
-    cache, modes = {}, {}
+    """返回 {段落哈希: 译文}、{段落哈希: 翻译时的 ui_labels}、{段落哈希: 翻译时的术语摘要（旧缓存行没有）}。
+    同一段有多行时后写的生效。"""
+    cache, modes, terms = {}, {}, {}
     if path.exists():
         with open(path, encoding="utf-8") as f:
             for line in f:
                 rec = json.loads(line)
                 cache[rec["k"]] = rec["zh"]
                 modes[rec["k"]] = rec.get("ui", "auto")
-    return cache, modes
+                terms[rec["k"]] = rec.get("g")
+    return cache, modes, terms
 
 
 def translate(cfg, blocks, glossary, log, offline=False):
     """返回与 blocks 一一对应的译文。offline=True 时不调模型，缺译文的段保留原文（只重排版用）。"""
     cache_path = cfg.output / "translate_cache.jsonl"
-    cache, modes = load_cache(cache_path)
+    cache, modes, terms = load_cache(cache_path)
     is_code = lambda b: b.startswith("```")  # 代码原样保留，不送模型
 
     def missing(b):
         k = block_key(b)
         if k not in cache:
             return True
+        if offline:
+            return False
+        # 术语表改了：只重译命中术语有变化的段（旧缓存行没记术语摘要，不动它们）
+        if terms[k] is not None and terms[k] != terms_key(b, glossary):
+            return True
         # 改了 ui_labels：只重译还留着纯外文界面名称、且没按新模式翻过的段，其余继续用缓存
-        return (not offline and cfg.ui_labels != "auto" and modes[k] != cfg.ui_labels
-                and bool(LATIN_LABEL.search(cache[k])))
+        return cfg.ui_labels != "auto" and modes[k] != cfg.ui_labels and bool(LATIN_LABEL.search(cache[k]))
 
     todo = [i for i, b in enumerate(blocks) if not b.startswith("![") and not is_code(b) and missing(b)]
     log(f"共 {len(blocks)} 段，缓存命中 {len(blocks) - len(todo)}，待翻译 {len(todo)}")
@@ -125,7 +139,8 @@ def translate(cfg, blocks, glossary, log, offline=False):
                     log(f"  第 {i} 段翻译失败，保留原文")
                     continue
                 cache[block_key(blocks[i])] = zh
-                cf.write(json.dumps({"k": block_key(blocks[i]), "zh": zh, "ui": cfg.ui_labels}, ensure_ascii=False) + "\n")
+                rec = {"k": block_key(blocks[i]), "zh": zh, "ui": cfg.ui_labels, "g": terms_key(blocks[i], glossary)}
+                cf.write(json.dumps(rec, ensure_ascii=False) + "\n")
             cf.flush()
             log(f"翻译 {n}/{len(chunks)} 批")
     return [b if is_code(b) else cache.get(block_key(b), b) for b in blocks]
