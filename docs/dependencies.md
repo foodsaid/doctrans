@@ -30,13 +30,13 @@ PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上�
 
 | 工具 | 用途 | 已验证版本 | doctrans 用到的接口 |
 |---|---|---|---|
-| MinerU | 本地解析 PDF | 4.1.3、4.2.2 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`、`read -f image` |
+| MinerU | 本地解析 PDF | 4.1.3、4.2.2、4.3.0 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`、`read -f image` |
 | Ollama | 本地运行翻译模型 | 0.40.x | OpenAI 兼容接口 `/v1/chat/completions`，参数 `reasoning_effort: "none"` |
 | 翻译模型 | 翻译 | qwen3.8:27b | 能按要求输出 JSON 数组即可 |
 | 系统库 Pango | WeasyPrint 的排版引擎 | 发行版自带 | — |
 | 中文字体 | 排版 | 微软雅黑 / Noto Sans CJK / 苹方 | 常规体 + 粗体 |
 
-推荐把 MinerU 装成独立工具，方便多个项目共用：`uv tool install mineru`，升级 `uv tool upgrade mineru`。
+推荐把 MinerU 装成独立工具，方便多个项目共用：`uv tool install mineru`，升级 `uv tool install --force mineru@latest`（装时指定过版本号的，`uv tool upgrade` 不会升级 MinerU 本身）。
 
 ## 3. 自动监控
 

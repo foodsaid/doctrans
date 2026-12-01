@@ -41,6 +41,10 @@
 - 手册 7.4：升级 MinerU 改用 `uv tool install --force mineru@latest`。装时指定过版本号的，`uv tool upgrade` 只升级依赖，不升级 MinerU 本身。
 - 原来的 `inspect`、`glossary`、`run`、`render`、`doctor` 子命令不变，作为分步的精细控制用法；手册第 4 节改为先讲 `dt`。
 
+### 依赖
+
+- MinerU 4.3.0 验证通过（外部工具，不在锁定清单里）：升级后本地模式和遥测设置保留，模型不用重新下载；抽样页的切段结果与 4.2.2 完全一致，已有文档的缓存不受影响。
+
 ### 升级须知
 
 - 重新安装一次命令行工具，`dt` 才会出现：`uv tool install --python 3.12 --editable ~/doctrans`（见手册 3.1）。
