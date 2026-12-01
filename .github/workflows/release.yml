@@ -16,6 +16,22 @@ jobs:
     uses: ./.github/workflows/ci.yml
     secrets: inherit
 
+  test-macos:
+    name: 测试 macOS（不阻塞发布）
+    # macOS 运行机常因 GitHub 容量不足排不上：单独跑，release 不依赖它。失败时在下一个修订版修复。
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: brew install pango
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - run: uv venv --clear .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
+      - run: .venv/bin/pytest -q
+        env:
+          DYLD_FALLBACK_LIBRARY_PATH: /opt/homebrew/lib
+
   release:
     needs: checks
     runs-on: ubuntu-latest

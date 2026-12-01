@@ -56,7 +56,7 @@ CI 的「变更记录检查」会拦下改了 `doctrans/`、`scripts/`、`pyproj
    ```
 
 7. 发布流程（`.github/workflows/release.yml`）自动完成以下步骤，任一步失败就不会发布：
-   1. 跑完整门禁：防泄露、变更记录、静态检查、漏洞审计、三平台测试。
+   1. 跑完整门禁：防泄露、静态检查、漏洞审计、Linux 三个 Python 版本和 Windows 测试。macOS 测试同时单独跑，**不阻塞发布**：GitHub 托管的 macOS 运行机常因容量不足排不上。它的结果在这次发布的运行页面里可见；失败了就在下一个修订版修复。日常的 macOS 覆盖来自 PR 和每周定时检查。
    2. 核对标签版本与 `pyproject.toml` 一致。
    3. 生成发版说明：CHANGELOG 的本版本章节，加上自动生成的「锁定依赖的版本变化」表（对比上一个版本标签的 `requirements.txt` 和 `requirements-dev.txt`）、提交列表和完整对比链接。CHANGELOG 里没有本版本章节就中止。
    4. 构建安装包，检查其中没有数据文件。
