@@ -116,6 +116,7 @@ A book of about 1000 pages on an RTX 4080 (16 GB) with a 27B model: parsing abou
 - [Operations manual](docs/manual.md): install, daily use, troubleshooting, upgrades, offline migration.
 - [Dependencies and upgrade procedures](docs/dependencies.md), [Security policy](SECURITY.md).
 - [Contributing](CONTRIBUTING.md): three non-negotiable rules, and which parts of the code are open for direct changes.
+- [Changelog](CHANGELOG.md) (in Chinese: what changed, what was added, dependency and security changes in each version) and the [release process](docs/releasing.md).
 - [Roadmap](docs/roadmap.md).
 
 ## License

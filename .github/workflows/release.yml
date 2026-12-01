@@ -1,5 +1,7 @@
 # 发布：推送形如 v0.2.0 的标签时，先跑完整门禁，再构建安装包并创建 GitHub Release。
-# 标签里的版本号必须和 pyproject.toml 一致。
+# 标签里的版本号必须和 pyproject.toml 一致，CHANGELOG.md 里必须有该版本的章节。
+# 发版说明 = CHANGELOG 的本版本章节 + 自动生成的锁定依赖变化和提交列表（scripts/release_notes.py）。
+# 流程说明见 docs/releasing.md。
 name: Release
 
 on:
@@ -19,11 +21,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # 发版说明要对比上一个版本标签
       - uses: astral-sh/setup-uv@v7
       - name: 版本号与标签一致
         run: |
           version=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
           [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "标签 $GITHUB_REF_NAME 与 pyproject.toml 的版本 $version 不一致"; exit 1; }
+      - name: 生成发版说明（CHANGELOG 里没有本版本章节时中止）
+        run: uv run --no-project python scripts/release_notes.py "$GITHUB_REF_NAME" > release-notes.md && cat release-notes.md
       - name: 构建安装包
         run: uv build
       - name: 安装包里不能有数据文件
@@ -32,4 +38,4 @@ jobs:
       - name: 创建 Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* requirements.txt --generate-notes --verify-tag
+        run: gh release create "$GITHUB_REF_NAME" dist/* requirements.txt --title "doctrans $GITHUB_REF_NAME" --notes-file release-notes.md --verify-tag

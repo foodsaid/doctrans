@@ -15,6 +15,7 @@
 !.github/workflows/*.yml
 !CONTRIBUTING.md
 !SECURITY.md
+!CHANGELOG.md
 !requirements.txt
 !requirements-dev.txt
 !doctrans/
@@ -22,6 +23,8 @@
 !doctrans/*.css
 !tests/
 !tests/*.py
+!scripts/
+!scripts/*.py
 !examples/
 !examples/*.toml
 !examples/*.csv

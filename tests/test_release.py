@@ -1,0 +1,36 @@
+"""发版管理：版本号必须有对应的变更记录；发版说明脚本的解析逻辑。"""
+import importlib.util
+import re
+import tomllib
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location("release_notes", ROOT / "scripts" / "release_notes.py")
+release_notes = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(release_notes)
+
+
+def test_current_version_has_a_dated_changelog_section():
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert re.search(rf"^## \[{re.escape(version)}\] - \d{{4}}-\d{{2}}-\d{{2}}$", text, re.M), version
+    assert release_notes.changelog_section(text, version)
+    assert "## [未发布]" in text
+
+
+def test_changelog_section_extraction_and_errors():
+    text = "# 变更记录\n\n## [未发布]\n\n## [1.1.0] - 2026-01-02\n\n### 新增\n\n- 甲\n\n## [1.0.0] - 2026-01-01\n\n- 乙\n"
+    assert release_notes.changelog_section(text, "1.1.0") == "### 新增\n\n- 甲"
+    assert release_notes.changelog_section(text, "1.0.0") == "- 乙"
+    with pytest.raises(SystemExit):
+        release_notes.changelog_section(text, "2.0.0")                 # 没有章节
+    with pytest.raises(SystemExit):
+        release_notes.changelog_section(text, "未发布")                 # 章节为空
+
+
+def test_pin_changes_lists_upgrades_additions_and_removals():
+    old = release_notes.pins("a==1.0\nB==2.0 ; sys_platform == 'win32'\n    # via x\nc==3.0\n")
+    new = release_notes.pins("a==1.1\nb==2.0\nd==4.0\n")
+    assert release_notes.pin_changes(old, new) == [("a", "1.0", "1.1"), ("c", "3.0", ""), ("d", "", "4.0")]

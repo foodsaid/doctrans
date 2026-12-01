@@ -28,13 +28,47 @@ jobs:
           DENYLIST: ${{ secrets.DENYLIST }}
         run: .githooks/check-tree
 
+  changelog:
+    name: 变更记录检查
+    # 改了代码、依赖或发布流程的提交，必须同时在 CHANGELOG.md 的「未发布」下补一条。
+    # Dependabot 的提交除外（发布时从锁定清单自动列出）；提交说明里写 [skip changelog] 也可跳过（如只改错别字）。
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: 检查
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BASE" 2>/dev/null; then
+            echo "没有可比较的基准提交，跳过"; exit 0
+          fi
+          range="$(git merge-base "$BASE" "$HEAD")..$HEAD"
+          need=0
+          for c in $(git log --no-merges --format=%H "$range"); do
+            author=$(git log -1 --format=%an "$c")
+            [ "$author" = "dependabot[bot]" ] && continue
+            git log -1 --format=%B "$c" | grep -qF '[skip changelog]' && continue
+            if git diff-tree --no-commit-id --name-only -r "$c" | grep -qE '^(doctrans/|scripts/|pyproject\.toml|requirements.*\.txt|\.github/workflows/)'; then
+              echo "需要变更记录: $(git log -1 --format='%h %s' "$c")"; need=1
+            fi
+          done
+          if [ "$need" = 1 ] && ! git diff --name-only "$range" | grep -qx 'CHANGELOG.md'; then
+            echo "::error::以上提交改了代码、依赖或发布流程，但 CHANGELOG.md 没有更新。请在「## [未发布]」下按分类补一条（见文件开头的写法约定）。"
+            exit 1
+          fi
+          echo "变更记录检查通过"
+
   lint:
     name: 静态检查
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
-      - run: uvx ruff@0.14 check doctrans tests
+      - run: uvx ruff@0.14 check doctrans tests scripts
 
   audit:
     name: 依赖漏洞检查

@@ -85,6 +85,7 @@ doctrans render configs/xxx.toml                   # 改了样式后只重排版
 - [操作手册](docs/manual.md)：安装、日常操作、排查、升级、离线迁移。
 - [依赖清单与升级流程](docs/dependencies.md)：依赖了什么、锁定在哪个版本、出安全问题怎么当天修。
 - [参与贡献](CONTRIBUTING.md)：三条不可变的原则，哪些代码可以直接改、哪些要先讨论。
+- [变更记录](CHANGELOG.md)（每个版本改了什么、新增了什么、依赖和安全变化）、[发版流程](docs/releasing.md)。
 - [安全策略](SECURITY.md)、[发布规划](docs/roadmap.md)。
 
 ## 实测过的文档

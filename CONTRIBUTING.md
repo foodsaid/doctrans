@@ -37,6 +37,7 @@ uv pip install --python .venv/bin/python -r requirements-dev.txt && uv pip insta
 
 ## PR 要求
 
+- 在 `CHANGELOG.md` 的 `## [未发布]` 下按分类（新增 / 修改 / 修复 / 依赖 / 安全 / 升级须知）补一条，写给使用者看。CI 会检查。发版流程见 [docs/releasing.md](docs/releasing.md)。
 - 一个 PR 做一件事。说明"遇到了什么样的文档结构、现在怎么处理"，用结构描述代替原文内容。
 - 新的切段或排版规则：先写一个会失败的合成测试，再改代码。
 - 不能让已有文档的翻译缓存大面积失效。切段结果变了，缓存键就变了，使用者要重新翻译几小时。确实需要改时，把转换放到翻译之后做（参考 `structure.listify`）。
