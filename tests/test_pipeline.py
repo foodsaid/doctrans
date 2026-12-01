@@ -26,6 +26,17 @@ def test_glossary_first_file_wins_and_longest_first(book):
     assert [len(s) for s, _ in gl] == sorted((len(s) for s, _ in gl), reverse=True)
 
 
+def test_term_matches_sentence_case_index_entries_but_keeps_the_rest_exact():
+    p = translate.term_pattern("Bin assignment")
+    assert p.search("check the bin assignment first") and p.search("Bin assignment is")
+    assert not p.search("bin Assignment") and not p.search("cabin assignment")
+    assert translate.term_pattern("XY Portal").search("in XY Portal apps")
+    assert not translate.term_pattern("XY Portal").search("in Xy portal apps")
+    assert translate.term_pattern("3D view").search("a 3D view")
+    misses = qa.glossary_misses(["the depot", "Depot data"] * 3, ["仓点"] * 6, [("Depot", "仓点")])
+    assert misses == []
+
+
 def test_translate_retries_bad_json_and_caches(book, monkeypatch):
     cfg = config.load(book)
     cfg.output.mkdir(parents=True, exist_ok=True)
@@ -222,3 +233,44 @@ def test_ui_labels_mode_retranslates_only_latin_labels(book, monkeypatch):
     assert "(Original)" in calls[0][0]
     translate.translate(cfg, blocks, [], lambda m: None)
     assert len(calls) == 1                                                            # 已按新模式翻过，不再反复重译
+
+
+def test_watermark_lines_dropped_and_captions_not_joined_across_pages():
+    mark = "Printed for internal review only, copy 0042 of 0100"
+    parts = []
+    for n in range(1, 41):
+        parts.append(f"Body text on page {n} runs on and on" if n == 7 else f"Paragraph number {n}.")
+        if n % 2 == 0:
+            parts.append(mark)
+        if n == 8:
+            parts.append("Figure 1.1 Layers of the Demo Tool")
+        parts.append(f"<!-- page {n} of 40 -->")
+    parts.insert(-1, "continues here.")  # 第 40 页的续段不受影响
+    blocks = to_blocks("\n\n".join(parts), ["Chapter"])
+    assert not any("internal review" in b for b in blocks)                # 隔页出现的长页脚去掉
+    assert "Body text on page 7 runs on and on Paragraph number 8." in blocks  # 水印不再挡住跨页续接
+    assert "Figure 1.1 Layers of the Demo Tool" in blocks                   # 页底图注不吞下一页的段落
+    assert "Paragraph number 9." in blocks
+
+
+def test_english_sentences_are_not_mistaken_for_code():
+    from doctrans.structure import is_code_line
+    assert not is_code_line("If you need to try it, open the XY Demo at [http://x.co/v1.](http://x.co/v1.)")
+    assert is_code_line("IF (@Count > 0)") and is_code_line("Set @x = (SELECT 1)")
+    md = ("```txt\nNote We suggest that you keep the demo server and the test server on one machine.\n```"
+          "\n\n```txt\nMean Bin Value\nTop 5% Top 15%\n```")
+    blocks = to_blocks(md, ["Chapter"])
+    assert blocks[0].startswith("Note We suggest")                     # 误包成代码块的正文解开，送去翻译
+    assert blocks[1].startswith("```")                                     # 截图里的界面文字仍按原样保留
+
+
+def test_captions_without_colon_are_found_but_text_references_are_not():
+    from doctrans import figures
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_text((72, 100), "The list in Figure 8.21 can be sorted in the same way.")
+    page.insert_text((72, 300), "Figure 8.21  Sorted Demo List")
+    page.insert_text((72, 400), "Figure 8.22: Drill Down")
+    found = figures.caption_lines(page, "Figure")
+    assert [n for n, _ in found] == ["8.21", "8.22"]
+    assert found[0][1].y0 > 250                                            # 定位到图注行，不是正文里的引用

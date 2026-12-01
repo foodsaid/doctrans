@@ -11,6 +11,7 @@ SENTENCE_END = re.compile(r"[.:!?)»“\"]$")
 PAGE_NUMBER = re.compile(r"^(?:\d{1,4}|\[ *(?:\d{1,4}|[ivxlc]{1,6}) *\])$")  # 「12」「[ 12 ]」「[ vi ]」
 SECTION = re.compile(r"^#*\s*((?:\d+|[A-Z])(?:\.\d+)+)\s+([^\n]{1,100})$")
 LIST_TITLE = re.compile(r"- \*\*[^\n]+\*\*")
+CAPTION = re.compile(r"^[^\W\d]+\.? (?:\d+|[A-Z])[.-]\d+\b[^\n]{0,150}$")  # 「Figure 1.1 标题」式图注，不带句末标点
 BULLET = "[◾▪•■●]"  # 各出版社的列表符号，MinerU 原样保留
 # 没被 MinerU 包进代码块的 SQL 行（多是跨页代码的续行）：大写关键字或表别名开头，
 # 或大小写混写的关键字开头且带代码符号；都不能像英文句子
@@ -19,11 +20,18 @@ CODE_LINE = re.compile(r"^(?:SELECT|FROM|WHERE|DECLARE|IF|INNER|LEFT|RIGHT|ORDER
 CODE_LINE_ANYCASE = re.compile(CODE_LINE.pattern, re.I)
 CODE_MARK = re.compile(r"[=@<>(]|\b[A-Z]\d\.\w")
 PROSE = re.compile(r"[a-z]{3,} [a-z]{3,} [a-z]{3,} [a-z]{3,}")
+# 英文虚词：「If you need to try it, open the XY …」这类句子凑不出连续四个小写长词，但虚词多
+FUNCTION_WORDS = re.compile(r"\b(?:the|you|your|is|are|to|of|this|that|can|will|with|we|it|be|for|isn’t|isn't)\b")
+FENCED_LINE = re.compile(r"^```\w*\n([^\n]+)\n```$")  # MinerU 包进代码块的单行
 LATEX_TEXT = re.compile(r"^\$\$\s*\\text\s*\{(SELECT|ORDER|WHERE|FROM|GROUP)", re.I)
 
 
+def is_prose(text):
+    return bool(PROSE.search(text)) or len(FUNCTION_WORDS.findall(text)) >= 3
+
+
 def is_code_line(block):
-    if PROSE.search(block):
+    if is_prose(block):
         return False
     return bool(CODE_LINE.match(block) or (CODE_LINE_ANYCASE.match(block) and CODE_MARK.search(block)))
 
@@ -197,14 +205,33 @@ def split_blocks(md):
     return [b for b in out if b]
 
 
+def drop_early_running_headers(raw):
+    """页眉印的是本页所在的小节：小节从页中开始时，页顶的页眉比真标题先出现。同页下文还有同号标题的，页顶那个是页眉。"""
+    out, top = [], False
+    for i, block in enumerate(raw):
+        if PAGE_MARK.match(block):
+            top = True
+        elif top and not PAGE_NUMBER.match(block):
+            top = False
+            m = SECTION.match(block)
+            if m:
+                rest = raw[i + 1:]
+                page = rest[:next((k for k, b in enumerate(rest) if PAGE_MARK.match(b)), len(rest))]
+                if any((n := SECTION.match(b)) and n.group(1) == m.group(1) for b in page):
+                    continue
+        out.append(block)
+    return out
+
+
 def to_blocks(md, chapter_words, outline=None):
     """outline 给出 PDF 书签（[(层级, 标题, 页)]）时按书签定标题层级，否则按编号。"""
     raw = split_blocks(md)
     # 一半以上的页面都出现的短块是页眉页脚里的版式文字（如密级标记「PUBLIC」）
     pages = sum(bool(PAGE_MARK.match(b)) for b in raw)
-    counts = collections.Counter(b for b in raw if len(b) <= 40 and not b.startswith(LIST_START))
-    boiler = {b for b, n in counts.items() if pages >= 20 and n >= pages / 2}
-    raw = [b for b in raw if b not in boiler]
+    # 较长的单行（如每隔一页印一次的页脚、版权行）原样重复这么多次，也只能是版式文字
+    counts = collections.Counter(b for b in raw if len(b) <= 150 and "\n" not in b and not b.startswith(LIST_START))
+    boiler = {b for b, n in counts.items() if pages >= 20 and n >= (pages / 2 if len(b) <= 40 else pages / 4)}
+    raw = drop_early_running_headers([b for b in raw if b not in boiler])
     normalize = OutlineNormalizer(outline, chapter_words) if outline else Normalizer(chapter_words)
     blocks, after_page_break = [], False
     for block in raw:
@@ -214,6 +241,9 @@ def to_blocks(md, chapter_words, outline=None):
         block = normalize(block)
         if block is None:
             continue
+        fenced = FENCED_LINE.match(block)
+        if fenced and is_prose(fenced.group(1)) and SENTENCE_END.search(fenced.group(1)):
+            block = fenced.group(1)  # MinerU 把整句正文（如提示框「Note …」）误包成了代码块
         block = re.sub(rf"^#+ ?{BULLET} ?", "- **", block)  # 带方块符号的小标题其实是列表项
         if block.startswith("- **") and "**" not in block[4:]:
             block += "**"
@@ -234,6 +264,7 @@ def to_blocks(md, chapter_words, outline=None):
             after_page_break and prev
             and not prev.startswith(("#", "![", "|", "```"))
             and not LIST_TITLE.fullmatch(prev)
+            and not CAPTION.match(prev)  # 页底的图注
             and not block.startswith(LIST_START + ("```",))
             and not SENTENCE_END.search(prev)
         ):

@@ -4,6 +4,8 @@ import re
 
 import pymupdf as fitz
 
+from .translate import term_pattern
+
 CJK = re.compile(r"[一-鿿]")
 LATIN = re.compile(r"[A-Za-zÀ-ÿ]")
 NOT_PROSE = re.compile(r"\]\([^)]*\)|https?://\S+|`[^`]*`|```.*?```|「[^」]*」|&lt;.*?&gt;|[A-Za-z]:\\\S+|\S+\.(?:exe|xml|ini|dll)\b",
@@ -53,7 +55,7 @@ def glossary_misses(blocks, zh, glossary, min_hits=5):
     for s, t in glossary:
         if s == t:
             continue
-        n_src = len(re.findall(rf"\b{re.escape(s)}\b", src_text))
+        n_src = len(term_pattern(s).findall(src_text))
         if n_src >= min_hits and zh_text.count(t) < n_src / 2:
             misses.append((s, t, n_src, zh_text.count(t)))
     return sorted(misses, key=lambda m: -m[2])

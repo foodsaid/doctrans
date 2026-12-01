@@ -39,6 +39,13 @@ def load_glossary(paths):
     return sorted(entries.items(), key=lambda kv: -len(kv[0]))
 
 
+def term_pattern(source):
+    """术语在原文里的匹配式：首字母不分大小写（索引词条首字母大写，正文里多为小写），其余部分精确匹配。"""
+    head, rest = source[:1], re.escape(source[1:])
+    head = f"[{re.escape(head.upper())}{re.escape(head.lower())}]" if head.upper() != head.lower() else re.escape(head)
+    return re.compile(rf"\b{head}{rest}\b")
+
+
 def shape(text):
     """段落的结构特征：标题层级、表格行数和单元格数、开头的列表/编号符号。译文必须和原文一致。"""
     marker = re.match(r"\s*(?:[-–◾▪•■●] |\d+\. |[a-z]\. )?", text).group()
@@ -89,7 +96,7 @@ def translate(cfg, blocks, glossary, log, offline=False):
     def run(ids):
         texts = [blocks[i] for i in ids]
         joined = "\n".join(texts)
-        terms = [f"{s} = {t}" for s, t in glossary if s != t and re.search(rf"\b{re.escape(s)}\b", joined)]
+        terms = [f"{s} = {t}" for s, t in glossary if s != t and term_pattern(s).search(joined)]
         system = system_base + ("\nGlossary:\n" + "\n".join(terms) if terms else "")
         user = json.dumps([{"i": k, "src": t} for k, t in enumerate(texts)], ensure_ascii=False)
         for attempt in range(3):

@@ -52,11 +52,23 @@ def figure_html(doc, md, out_dir):
     return figures
 
 
+def caption_lines(page, figure_word):
+    """页上的图注行 [(图号, 行框)]：「Abbildung 6.44:」或「Figure 8.21␣␣标题」（图号后是冒号或两个以上空格；单个空格的是正文引用）。"""
+    pattern = re.compile(rf"^{re.escape(figure_word)} (\d+\.\d+)(?::|\s{{2,}}|$)")
+    found = []
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            m = pattern.match("".join(s["text"] for s in line["spans"]))
+            if m:
+                found.append((m.group(1), fitz.Rect(line["bbox"])))
+    return found
+
+
 def caption_pages(doc, figure_word):
-    """{图号: 页索引}，按原文图注「Abbildung 6.44:」定位。"""
+    """{图号: 页索引}，按原文图注行定位。"""
     pages = {}
     for i, page in enumerate(doc):
-        for num in re.findall(rf"{re.escape(figure_word)} (\d+\.\d+):", page.get_text()):
+        for num, _ in caption_lines(page, figure_word):
             pages.setdefault(num, i)
     return pages
 
@@ -66,7 +78,7 @@ def screenshot_for_caption(doc, captions, figure_word, num, out_dir):
     if num not in captions:
         return None
     page = doc[captions[num]]
-    hits = page.search_for(f"{figure_word} {num}:")
+    hits = [rect for n, rect in caption_lines(page, figure_word) if n == num]
     if not hits:
         return None
     best = None
