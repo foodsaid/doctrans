@@ -15,6 +15,7 @@ test = ["pytest>=8", "ruff>=0.17.6"]
 
 [project.scripts]
 doctrans = "doctrans.cli:main"
+dt = "doctrans.cli:main"          # 简写
 
 [build-system]
 requires = ["setuptools>=69"]

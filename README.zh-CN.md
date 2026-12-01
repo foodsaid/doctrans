@@ -40,6 +40,7 @@
 git clone <本仓库> && cd doctrans
 git config core.hooksPath .githooks
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[test]"
+uv tool install --python 3.12 --editable .    # 把 dt 和 doctrans 装到 PATH 上
 ```
 
 - **MinerU 4.x** 装成独立工具（`uv tool install --python 3.12 mineru`），然后锁定本地模式：
@@ -64,6 +65,19 @@ url = "http://192.168.1.50:11434/v1/chat/completions"   # 那台机器的地址
 那台机器上的 Ollama 要监听局域网地址（环境变量 `OLLAMA_HOST=0.0.0.0`），防火墙放行 11434 端口。注意：这样文档内容会以明文在你的局域网里传输，只应指向你自己控制的机器。解析（MinerU）始终在运行 doctrans 的这台机器上本地完成。
 
 ## 使用
+
+把 PDF 放进工作区的 `inbox/`，然后在任意目录：
+
+```bash
+dt "书名.pdf"     # 翻译一本：到 inbox/ 里找（写书名的一部分也行），自动生成配置和术语表，后台运行
+dt inbox          # 按顺序翻译 inbox/ 里所有没完成的书
+dt status         # 看进度和 inbox/ 里每本书的状态
+dt stop           # 停止；已翻译的段落有缓存，重新执行同一条命令即续上
+```
+
+`dt` 是 `doctrans` 的简写。成品在 `work/<原文件名>/zh.pdf`。工作区默认 `~/doctrans-data`（环境变量 `DOCTRANS_HOME` 可改）。
+
+分步做法（精细控制时用）：
 
 ```bash
 cd ~/doctrans-data

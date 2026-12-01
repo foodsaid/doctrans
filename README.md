@@ -50,6 +50,7 @@ Three guards keep it that way: a whitelist `.gitignore`, a pre-commit hook that 
 git clone <this repo> && cd doctrans
 git config core.hooksPath .githooks
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[test]"
+uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
 ```
 
 - **MinerU 4.x** as a standalone tool: `uv tool install --python 3.12 mineru`, then lock it to local mode:
@@ -73,6 +74,19 @@ url = "http://192.168.1.50:11434/v1/chat/completions"   # address of that machin
 Ollama on that machine must listen on the LAN (`OLLAMA_HOST=0.0.0.0`) and port 11434 must be open in its firewall. Document text then travels unencrypted across your network, so only point this at a machine you control. Parsing (MinerU) always runs locally on the machine running doctrans.
 
 ## Usage
+
+Put PDFs into the workspace's `inbox/`, then from any directory:
+
+```bash
+dt "Some Book (2020, Publisher).pdf"   # one book: finds it in inbox/, writes the config and glossary, runs in the background
+dt inbox                               # every book in inbox/ that is not finished yet, in order
+dt status                              # progress, and the state of each book in inbox/
+dt stop                                # stop; translated paragraphs are cached, run the same command again to resume
+```
+
+`dt` is short for `doctrans`. Output goes to `work/<original file name>/zh.pdf`. The workspace defaults to `~/doctrans-data` (`DOCTRANS_HOME` changes it).
+
+Step by step, for finer control:
 
 ```bash
 cd ~/doctrans-data

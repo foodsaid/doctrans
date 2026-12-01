@@ -8,7 +8,11 @@ description: 用本地模型把长篇外文 PDF（书、手册）批量翻译成
 工具仓库在 `~/doctrans`（已装成命令 `doctrans`，可编辑安装，运行的就是仓库里的当前代码），用法见其 README，排查和升级见 `docs/manual.md`。
 数据放在仓库外的工作区（如 `~/doctrans-data`）：inbox/、configs/、glossary/、work/。**任何数据都不要放进仓库。**
 
-## 流程
+## 默认：一条命令
+
+`dt "书名.pdf"`（在 inbox/ 里按名字找）或 `dt inbox`（所有没完成的书，按顺序）。它会自动检查环境、生成配置（界面名称 both）和索引术语表，然后体检、翻译、排版、质检，全程在后台运行。用 `dt status` 看进度，`dt stop` 停止。跑完看 `work/<原文件名>/qa/preflight.md` 和 `qa/report.md`，有问题再按下面的分步流程精调。用户没要求精细控制时，用这条命令就够了。
+
+## 分步流程（精细控制）
 
 1. `doctrans doctor` 检查环境：MinerU 本地模式且遥测已关、模型服务在线、字体可用。
 2. `doctrans inspect inbox/x.pdf` 生成配置草稿。核对以下几项：

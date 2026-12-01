@@ -1,4 +1,8 @@
-"""命令行入口：
+"""命令行入口（doctrans 与 dt 等价）。日常只需要：
+  dt <PDF 文件名或路径>                       翻译一本（找不到时到工作区 inbox/ 里找），后台运行
+  dt inbox                                   按顺序翻译 inbox 里所有没完成的书
+  dt status / dt stop                        看进度 / 停止（已翻译的段落有缓存，重跑即续上）
+高级用法：
   doctrans inspect  <pdf>...                 体检并生成配置草稿（默认写到 ./configs/）
   doctrans glossary <配置> <索引起-止页> -o 输出.csv    从书后索引生成术语表
   doctrans run      <配置>...                 批量执行（逐份排队，一份失败不影响后面的）
@@ -46,39 +50,61 @@ def cmd_run(args, offline=False):
         sys.exit(1)
 
 
-def cmd_doctor(args):
+def env_check(cfg):
+    """检查 MinerU 本地模式和遥测、模型服务、字体、提交钩子。返回 (必要项是否都通过, 每项一行说明)。"""
     from .llm import list_models
     from .parse import check_local_only
     from .render import font_faces
-    cfg = config.load(args.config) if args.config else config.Config(input=Path("."), output=Path("."))
-    ok = True
+    ok, lines = True, []
     try:
         check_local_only(cfg.mineru)
-        print(f"MinerU   本地模式、遥测已关  ✓ ({cfg.mineru})")
+        lines.append(f"MinerU   本地模式、遥测已关  ✓ ({cfg.mineru})")
     except (SystemExit, FileNotFoundError) as e:
-        print(f"MinerU   ✗ {e}")
+        lines.append(f"MinerU   ✗ {e}")
         ok = False
     try:
         models_url, names = list_models(cfg.llm_url)
         mark = "✓" if cfg.model in names else f"✗ 未找到 {cfg.model}，现有 {names}"
-        print(f"模型服务 {models_url} {mark}")
+        lines.append(f"模型服务 {models_url} {mark}")
         ok &= cfg.model in names
     except OSError as e:
-        print(f"模型服务 ✗ {e}")
+        lines.append(f"模型服务 ✗ {e}（Ollama 没启动？）")
         ok = False
     faces = font_faces(cfg.font_regular, cfg.font_bold)
-    print("字体     " + ("按文件声明 ✓" if faces else "未找到字体文件，回退到系统字体族名（确认已装 Noto Sans CJK 或苹方）"))
+    lines.append("字体     " + ("按文件声明 ✓" if faces else "未找到字体文件，回退到系统字体族名（确认已装 Noto Sans CJK 或苹方）"))
     try:
         subprocess.run(["git", "-C", str(Path(__file__).parent), "config", "core.hooksPath"], check=True, capture_output=True)
-        print("提交检查 已启用 ✓")
+        lines.append("提交检查 已启用 ✓")
     except (subprocess.CalledProcessError, FileNotFoundError):
-        print("提交检查 未启用（在仓库里执行 git config core.hooksPath .githooks）")
+        lines.append("提交检查 未启用（在仓库里执行 git config core.hooksPath .githooks）")
+    return ok, lines
+
+
+def cmd_doctor(args):
+    cfg = config.load(args.config) if args.config else config.Config(input=Path("."), output=Path("."))
+    ok, lines = env_check(cfg)
+    print("\n".join(lines))
     sys.exit(0 if ok else 1)
 
 
 def main():
-    p = argparse.ArgumentParser(prog="doctrans", description="本地批量翻译长篇 PDF 为中文并按原书版式重排")
+    from . import auto
+    prog = Path(sys.argv[0]).stem if Path(sys.argv[0]).stem in ("dt", "doctrans") else "doctrans"
+    p = argparse.ArgumentParser(prog=prog, description="本地批量翻译长篇 PDF 为中文并按原书版式重排",
+                                epilog=f"常用：{prog} \"书名.pdf\"    {prog} inbox    {prog} status    {prog} stop")
     sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("translate", help="翻译 PDF 或目录里的所有 PDF（默认动作，可省略这个词）")
+    s.add_argument("target", nargs="+", help="PDF 文件名或路径，或目录（如 inbox）")
+    s.add_argument("--fg", action="store_true", help="在前台运行（默认转到后台）")
+    s.set_defaults(func=lambda a: auto.start(a.target, foreground=a.fg))
+    s = sub.add_parser("status", help="查看后台任务进度和 inbox 里各本书的状态")
+    s.set_defaults(func=lambda a: auto.status())
+    s = sub.add_parser("stop", help="停止后台任务")
+    s.set_defaults(func=lambda a: auto.stop())
+    s = sub.add_parser("worker", help="（内部使用）后台任务的执行进程")
+    s.add_argument("--log", required=True)
+    s.add_argument("pdf", nargs="+")
+    s.set_defaults(func=lambda a: auto.worker([Path(x) for x in a.pdf], a.log))
     s = sub.add_parser("inspect", help="体检 PDF，生成配置草稿")
     s.add_argument("pdf", nargs="+")
     s.add_argument("--configs", default="configs", help="配置草稿目录（默认 ./configs）")
@@ -97,7 +123,10 @@ def main():
     s = sub.add_parser("doctor", help="检查运行环境")
     s.add_argument("config", nargs="?")
     s.set_defaults(func=cmd_doctor)
-    args = p.parse_args()
+    argv = sys.argv[1:] or ["status"]
+    if argv[0] not in sub.choices and not argv[0].startswith("-"):
+        argv = ["translate", *argv]  # dt 书名.pdf 等同于 dt translate 书名.pdf
+    args = p.parse_args(argv)
     args.func(args)
 
 

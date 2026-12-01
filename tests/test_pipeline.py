@@ -340,3 +340,42 @@ def test_glossary_change_retranslates_only_affected_paragraphs(book, monkeypatch
     zh = translate.translate(cfg, blocks, [("Depot", "仓库")], print)
     assert sent == ["The depot is full."]                                 # 只重译命中改动术语的段
     assert zh[2] == "旧译文"                                              # 旧缓存行不受影响
+
+
+def test_dt_finds_files_generates_configs_and_skips_finished_books(tmp_path, monkeypatch):
+    import os
+    from doctrans import auto, glossary
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path))
+    built = []
+    monkeypatch.setattr(glossary, "build", lambda cfg, first, last, out: built.append((first, last, out)))
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    long_name = inbox / "Jane Roe - Demo Handbook (2020, Example Press) .pdf"
+    make_pdf(long_name)
+    make_pdf(inbox / "Another Book.pdf")
+    links = os.name != "nt"                                                # Windows 建软链接要管理员权限
+    if links:
+        os.symlink(long_name.name, inbox / "alias.pdf")                   # 指向同一文件的软链接只算一本
+
+    assert [p.name for p in auto.resolve("inbox")] == ["Another Book.pdf", long_name.name]
+    assert auto.resolve("demo handbook (2020, example press).pdf") == [long_name]  # 大小写、空格不敏感
+    with pytest.raises(SystemExit, match="匹配到多个"):
+        auto.resolve("book")                                               # 不擅自挑一个
+    with pytest.raises(SystemExit, match="找不到"):
+        auto.resolve("no such title")
+
+    path = auto.ensure_config(long_name)
+    assert path.name == "Jane Roe - Demo Handbook (2020, Example Press).toml"  # 原文件名，不另起短名
+    cfg = config.load(path)
+    assert cfg.ui_labels == "both" and cfg.domain == "Demo Handbook" and cfg.input == long_name.resolve()
+    assert cfg.output == tmp_path / "work" / path.stem
+    assert built and built[0][:2] == (5, 5)                                 # 有书后索引：自动生成术语表
+    assert auto.ensure_config(inbox / "alias.pdf" if links else long_name) == path  # 同一文件沿用已有配置
+
+    pdfs, skipped = auto.plan(["inbox"])
+    assert len(pdfs) == 2 and not skipped
+    cfg.output.mkdir(parents=True)
+    (cfg.output / "zh.pdf").write_bytes(b"%PDF")
+    pdfs, skipped = auto.plan(["inbox"])
+    assert [p.name for p in pdfs] == ["Another Book.pdf"] and skipped == [long_name.name]
+    assert len(auto.plan([str(long_name)])[0]) == 1                        # 点名的书照样处理（续跑、重排）

@@ -1,5 +1,6 @@
 """体检 PDF 并生成配置草稿：文字层、语言、开本、书签 → 建议页码范围（跳过原目录和索引）、章节词、图注词。"""
 import collections
+import glob
 import json
 import os
 import re
@@ -76,8 +77,10 @@ def suggest(doc):
     return pages, index, [] if bare else (found or None), headings
 
 
-def inspect(pdf, configs_dir):
-    pdf = Path(pdf).absolute()  # 不解析软链接，保留短别名作为配置名
+def inspect(pdf, configs_dir, name=None, domain="", ui_labels=None, extra_glossaries=()):
+    """生成配置草稿。name 为配置名和输出目录名（默认由文件名生成短名）；domain、ui_labels 给出时直接写入；
+    extra_glossaries 是额外的术语表目录（如共用的 glossary/common），列在本书术语表之后。"""
+    pdf = Path(pdf).absolute()  # 不解析软链接，保留别名作为配置名
     doc = fitz.open(pdf)
     with_text = sum(1 for p in doc if p.get_text().strip())
     lang = detect_language(doc)
@@ -88,7 +91,7 @@ def inspect(pdf, configs_dir):
           f"书签 {len(doc.get_toc())} 条，语言 {lang}")
     if with_text < doc.page_count * 0.8:
         print("  注意: 多数页没有文字层（扫描件），MinerU 会走 OCR，速度慢、需抽查识别质量")
-    slug = re.sub(r"[^A-Za-z0-9]+", "-", pdf.stem).strip("-").lower()[:40] or "doc"
+    slug = name or re.sub(r"[^A-Za-z0-9]+", "-", pdf.stem).strip("-").lower()[:40] or "doc"
     configs_dir = Path(configs_dir).resolve()
     configs_dir.mkdir(parents=True, exist_ok=True)
     out = configs_dir / f"{slug}.toml"
@@ -97,15 +100,19 @@ def inspect(pdf, configs_dir):
         return out
     rel = lambda p: Path(os.path.relpath(p, configs_dir)).as_posix()
     index_note = f"{index[0]}-{index[1]}" if index else "未识别"
+    q = lambda s: json.dumps(s, ensure_ascii=False)  # TOML 基本字符串：引号、反斜杠要转义
+    gloss = [f"{glob.escape(rel(configs_dir.parent / 'glossary' / slug))}/*.csv"]
+    gloss += [f"{glob.escape(rel(d))}/*.csv" for d in extra_glossaries]
+    ui_line = f'ui_labels = "{ui_labels}"     # 界面名称：中文后括号带原文\n' if ui_labels else ""
     out.write_text(f"""# doctrans 配置草稿（由 inspect 生成，请核对页码范围后再运行）
-input = "{rel(pdf)}"
-output = "{rel(configs_dir.parent / 'work' / slug)}"
+input = {q(rel(pdf))}
+output = {q(rel(configs_dir.parent / 'work' / slug))}
 # 要翻译的页：已跳过原目录和索引（索引在 {index_note}，可用 doctrans glossary 生成术语表）。
 # 前置页里的「概览/简明目录」类页面也建议去掉，生成的中文目录会替代它们。
 pages = "{pages}"
 source_lang = "{lang}"
-domain = ""            # 书的主题，如 "ERP software"，写进提示词帮助选术语
-glossaries = ["../glossary/{slug}/*.csv"]
+domain = {q(domain)}            # 书的主题，如 "ERP software"，写进提示词帮助选术语
+{ui_line}glossaries = {json.dumps(gloss, ensure_ascii=False)}
 
 [structure]
 chapter_words = {json.dumps(default_words if words is None else words, ensure_ascii=False)}
