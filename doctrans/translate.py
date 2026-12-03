@@ -3,8 +3,9 @@ import csv
 import functools
 import hashlib
 import json
+import os
 import re
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import CancelledError, ThreadPoolExecutor, as_completed
 
 from .llm import ask_json
 
@@ -88,24 +89,44 @@ def terms_key(text, glossary):
     return hashlib.sha1("\n".join(sorted(hits)).encode("utf-8")).hexdigest()[:12]
 
 
-def load_cache(path):
+def load_cache(path, log=print):
     """返回 {段落哈希: 译文}、{段落哈希: 翻译时的 ui_labels}、{段落哈希: 翻译时的术语摘要（旧缓存行没有）}。
-    同一段有多行时后写的生效。"""
+    同一段有多行时后写的生效。写坏的行（断电、被强行停止、磁盘满时写到一半）跳过：那几段下次重译。"""
     cache, modes, terms = {}, {}, {}
+    bad = 0
     if path.exists():
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             for line in f:
-                rec = json.loads(line)
-                cache[rec["k"]] = rec["zh"]
-                modes[rec["k"]] = rec.get("ui", "auto")
-                terms[rec["k"]] = rec.get("g")
+                try:
+                    rec = json.loads(line)
+                    k, zh = rec["k"], rec["zh"]
+                except (ValueError, KeyError, TypeError):
+                    bad += bool(line.strip())
+                    continue
+                cache[k] = zh
+                modes[k] = rec.get("ui", "auto")
+                terms[k] = rec.get("g")
+    if bad:
+        log(f"警告: 翻译缓存里有 {bad} 行写坏了（多半是上次运行被中断），已跳过，这些段落会重新翻译")
     return cache, modes, terms
+
+
+def open_cache_for_append(path):
+    """追加打开缓存。上次写到一半的行没有换行符：先补一个，免得新记录接在坏行后面一起作废。"""
+    if path.exists() and path.stat().st_size:
+        with open(path, "rb") as f:
+            f.seek(-1, os.SEEK_END)
+            needs_newline = f.read(1) != b"\n"
+        if needs_newline:
+            with open(path, "ab") as f:
+                f.write(b"\n")
+    return open(path, "a", encoding="utf-8")
 
 
 def translate(cfg, blocks, glossary, log, offline=False):
     """返回与 blocks 一一对应的译文。offline=True 时不调模型，缺译文的段保留原文（只重排版用）。"""
     cache_path = cfg.output / "translate_cache.jsonl"
-    cache, modes, terms = load_cache(cache_path)
+    cache, modes, terms = load_cache(cache_path, log)
     is_code = lambda b: b.startswith("```")  # 代码原样保留，不送模型
 
     def missing(b):
@@ -155,10 +176,22 @@ def translate(cfg, blocks, glossary, log, offline=False):
         return {ids[0]: None}  # 彻底失败：不进缓存，保留原文，下次运行再试
 
     chunks = [todo[k:k + cfg.batch] for k in range(0, len(todo), cfg.batch)]
-    with ThreadPoolExecutor(cfg.parallel) as pool, open(cache_path, "a", encoding="utf-8") as cf:
+    error = None
+    with ThreadPoolExecutor(cfg.parallel) as pool, open_cache_for_append(cache_path) as cf:
         futures = [pool.submit(run, c) for c in chunks]
         for n, fut in enumerate(as_completed(futures), 1):
-            for i, zh in fut.result().items():
+            try:
+                result = fut.result()
+            except CancelledError:
+                continue
+            except Exception as e:  # 第一个错误：不再开始新批次，已在跑的批次照常写进缓存，最后再抛出
+                if error is None:
+                    error = e
+                    for f in futures:
+                        f.cancel()
+                    log(f"出错，停止派发新批次，等待进行中的批次完成：{e}")
+                continue
+            for i, zh in result.items():
                 if zh is None:
                     log(f"  第 {i} 段翻译失败，保留原文")
                     continue
@@ -168,5 +201,8 @@ def translate(cfg, blocks, glossary, log, offline=False):
                 rec = {"k": block_key(blocks[i]), "zh": zh, "ui": cfg.ui_labels, "g": terms_key(blocks[i], glossary)}
                 cf.write(json.dumps(rec, ensure_ascii=False) + "\n")
             cf.flush()
+            os.fsync(cf.fileno())
             log(f"翻译 {n}/{len(chunks)} 批")
+    if error is not None:
+        raise error
     return [b if is_code(b) else cache.get(block_key(b), b) for b in blocks]

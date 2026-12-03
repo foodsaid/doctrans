@@ -1,0 +1,148 @@
+"""长时间任务的可用性：写坏的缓存、瞬时故障、并发运行、过期的后台任务状态。"""
+import io
+import json
+import os
+import subprocess
+import threading
+import time
+import urllib.error
+
+import pytest
+
+from doctrans import auto, config, llm, lock, parse, pipeline, translate
+
+from .conftest import fake_ask_json
+
+
+def quiet(msg):
+    pass
+
+
+def test_truncated_cache_line_is_skipped_and_new_records_start_on_a_fresh_line(book, monkeypatch):
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    cache = cfg.output / "translate_cache.jsonl"
+    good = {"k": translate.block_key("Erster Satz."), "zh": "第一句。", "ui": "auto", "g": None}
+    cache.write_text(json.dumps(good, ensure_ascii=False) + "\n" + '{"k": "abc", "zh": "写到一半', encoding="utf-8")
+    monkeypatch.setattr(translate, "ask_json", fake_ask_json)
+    logs = []
+    zh = translate.translate(cfg, ["Erster Satz.", "Zweiter Satz."], [], logs.append)
+    assert zh == ["第一句。", "译Zweiter Satz."]
+    assert any("写坏" in m for m in logs)
+    lines = cache.read_text(encoding="utf-8").splitlines()
+    assert json.loads(lines[-1])["zh"] == "译Zweiter Satz."          # 新记录没有接在坏行后面
+    assert translate.load_cache(cache, quiet)[0][translate.block_key("Zweiter Satz.")] == "译Zweiter Satz."
+
+
+class FakeResponse(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+
+def reply(content):
+    return FakeResponse(json.dumps({"choices": [{"message": {"content": content}}]}).encode())
+
+
+def test_transient_model_failures_are_retried_with_backoff(monkeypatch):
+    failures = [TimeoutError("timed out"), ConnectionResetError("reset"),
+                urllib.error.HTTPError("u", 503, "busy", {}, io.BytesIO(b"{}"))]
+    slept = []
+
+    def urlopen(req, timeout):
+        if failures:
+            raise failures.pop(0)
+        return reply('[{"i": 0, "zh": "好"}]')
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    monkeypatch.setattr(llm, "_sleep", slept.append)
+    assert llm.ask_json("http://localhost:11434/v1/chat/completions", "m", "s", "u", log=quiet) == [{"i": 0, "zh": "好"}]
+    assert slept == [10, 20, 40]
+
+
+def test_persistent_model_failure_stops_after_the_retry_budget(monkeypatch):
+    def urlopen(req, timeout):
+        raise urllib.error.HTTPError("u", 502, "bad gateway", {}, io.BytesIO(b"{}"))
+
+    slept = []
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    monkeypatch.setattr(llm, "_sleep", slept.append)
+    with pytest.raises(llm.ModelUnavailable, match="持续故障"):
+        llm.ask_json("http://localhost:11434/v1/chat/completions", "m", "s", "u", log=quiet)
+    assert sum(slept) >= llm.RETRY_BUDGET and max(slept) <= 120
+
+
+def test_finished_batches_are_cached_even_when_another_batch_fails(book, monkeypatch):
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    cfg.batch, cfg.parallel = 1, 2
+    started = threading.Event()
+
+    def model(url, model, system, user, timeout=900, **kw):
+        if "Langsam" in user:
+            started.set()
+            time.sleep(0.3)
+            return fake_ask_json(url, model, system, user)
+        started.wait(2)
+        raise llm.ModelUnavailable("Ollama 停了")
+
+    monkeypatch.setattr(translate, "ask_json", model)
+    with pytest.raises(llm.ModelUnavailable):
+        translate.translate(cfg, ["Langsam übersetzt.", "Schnell kaputt."], [], quiet)
+    cache = translate.load_cache(cfg.output / "translate_cache.jsonl", quiet)[0]
+    assert cache == {translate.block_key("Langsam übersetzt."): "译Langsam übersetzt."}
+
+
+def test_one_output_folder_one_process(book, tmp_path):
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    with lock.Lock(cfg.output / ".lock"):
+        with pytest.raises(lock.Busy):
+            pipeline.run(cfg, offline=True)
+        with pytest.raises(lock.Busy):
+            lock.Lock(cfg.output / ".lock").acquire()
+
+
+def test_stale_locks_are_taken_over(tmp_path):
+    path = tmp_path / ".lock"
+    dead = subprocess.Popen(["python3", "-c", "pass"])
+    dead.wait()
+    for holder in ({"pid": dead.pid, "start": "1"},                              # 进程已不在
+                   {"pid": os.getpid(), "start": "not-my-start-time"}):        # pid 被别的进程复用
+        if lock.start_time(os.getpid()) is None and holder["pid"] == os.getpid():
+            continue                                                            # 平台查不到启动时间
+        path.write_text(json.dumps(holder), encoding="utf-8")
+        with lock.Lock(path) as held:
+            assert held.holder()["pid"] == os.getpid()
+        assert not path.exists()
+
+
+def test_dt_stop_never_signals_a_process_whose_pid_was_reused(tmp_path, monkeypatch):
+    if lock.start_time(os.getpid()) is None:
+        pytest.skip("这个平台查不到进程启动时间")
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path))
+    state = {"pid": os.getpid(), "start": "from-an-earlier-boot", "group": True, "current": "x.pdf", "log": "l"}
+    auto.state_path().write_text(json.dumps(state), encoding="utf-8")
+    monkeypatch.setattr(auto.os, "killpg", lambda *a: pytest.fail("不该停别的进程"))
+    real_kill = os.kill
+    monkeypatch.setattr(auto.os, "kill", lambda pid, sig: real_kill(pid, 0) if sig == 0 else pytest.fail("不该停别的进程"))
+    auto.stop()
+    assert not auto.state_path().exists()
+
+
+def test_two_workers_cannot_run_at_once(tmp_path, monkeypatch):
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path))
+    with lock.Lock(tmp_path / auto.LOCK_NAME):
+        assert auto.worker([tmp_path / "a.pdf"], tmp_path / "log")[0][0] == "未开始"
+
+
+def test_hung_mineru_fails_the_check_instead_of_hanging(monkeypatch):
+    def run(cmd, **kwargs):
+        assert kwargs.get("timeout")
+        raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+
+    monkeypatch.setattr(parse.subprocess, "run", run)
+    with pytest.raises(SystemExit, match="超过"):
+        parse.check_local_only("mineru")

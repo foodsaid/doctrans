@@ -17,9 +17,10 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from . import config
+from . import config, lock
 
 STATE_NAME = ".dt-running.json"
+LOCK_NAME = ".dt.lock"
 
 
 def home():
@@ -126,28 +127,15 @@ def state_path():
     return home() / STATE_NAME
 
 
-def _alive(pid):
-    if os.name == "nt":
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
-        return str(pid) in out
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-
-
 def running():
-    """正在运行的后台任务状态（dict），没有则 None。"""
+    """正在运行的后台任务状态（dict），没有则 None。进程已不在、或 pid 已被别的进程复用时清掉残留状态。"""
     try:
         state = json.loads(state_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if _alive(state["pid"]):
+    if isinstance(state, dict) and lock.is_alive(state):
         return state
-    state_path().unlink(missing_ok=True)  # 进程已不在（被杀、断电），清掉残留状态
+    state_path().unlink(missing_ok=True)
     return None
 
 
@@ -176,7 +164,14 @@ def worker(pdfs, log_path):
     from .llm import ModelUnavailable
     from .pipeline import run
     from .preflight import PreflightFailed
-    state = {"pid": os.getpid(), "log": str(log_path), "started": time.time(),
+    worker_lock = lock.Lock(home() / LOCK_NAME, "后台任务")
+    try:
+        worker_lock.acquire()
+    except lock.Busy as e:
+        print(f"没有开始：{e}。用 dt status 查看。")
+        return [("未开始", "", str(e))]
+    group = os.name != "nt" and os.getpgid(0) == os.getpid()  # 自己是进程组长时 dt stop 才按组停（连同 MinerU）
+    state = {**lock.identity(), "group": group, "log": str(log_path), "started": time.time(),
              "todo": [p.name for p in pdfs], "current": None, "output": None}
     _write_state(state)
     results = []
@@ -193,6 +188,8 @@ def worker(pdfs, log_path):
                 results.append(("完成", pdf.name, f"{cfg.output / 'zh.pdf'}（质检见 qa/report.md）"))
             except PreflightFailed as e:
                 results.append(("体检未过", pdf.name, str(e)))
+            except lock.Busy as e:
+                results.append(("跳过", pdf.name, str(e)))
             except ModelUnavailable as e:
                 results.append(("停止", pdf.name, f"{e}；启动模型服务后重新执行同一条命令即可续上"))
                 break
@@ -201,6 +198,7 @@ def worker(pdfs, log_path):
                 results.append(("失败", pdf.name, f"{type(e).__name__}: {e}"))
     finally:
         state_path().unlink(missing_ok=True)
+        worker_lock.release()
     print("\n==== 汇总 ====")
     for status, name, detail in results:
         print(f"[{status}] {name}\n        {detail}")
@@ -297,9 +295,13 @@ def stop():
     if not busy:
         print("没有正在运行的任务。")
         return
+    pid = busy["pid"]
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(busy["pid"]), "/T", "/F"], capture_output=True)
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    elif busy.get("group") and os.getpgid(pid) == pid:
+        os.killpg(pid, signal.SIGTERM)  # 后台任务自成一组：连同它启动的 MinerU 一起停
     else:
-        os.killpg(busy["pid"], signal.SIGTERM)
+        os.kill(pid, signal.SIGTERM)
     state_path().unlink(missing_ok=True)
+    (home() / LOCK_NAME).unlink(missing_ok=True)
     print(f"已停止（当时在处理：{busy['current']}）。已翻译的段落都在缓存里，重新执行同一条命令即可续上。")

@@ -42,9 +42,22 @@ def fake_mineru(mode, telemetry):
     return run
 
 
-@pytest.mark.parametrize("mode, telemetry", [("remote", "disabled"), ("managed", "enabled"), ("remote", "enabled")])
+@pytest.mark.parametrize("mode, telemetry", [("remote", "disabled"), ("managed", "enabled"), ("remote", "enabled"),
+                                             ("unmanaged", "disabled"), ("managed", "not disabled"),
+                                             ("", "disabled"), ("managed", "")])
 def test_privacy_check_refuses_remote_mode_or_telemetry(monkeypatch, mode, telemetry):
     monkeypatch.setattr(parse.subprocess, "run", fake_mineru(mode, telemetry))
+    with pytest.raises(SystemExit):
+        parse.check_local_only("mineru")
+
+
+def test_privacy_check_refuses_output_it_cannot_read(monkeypatch):
+    """MinerU 改了输出格式、读不出设置时不能放行（以前是子串匹配，「managed」出现在哪都算）。"""
+    def run(cmd, **kwargs):
+        out = {"status": "running", "get": "Error: something managed went wrong", "telemetry": "telemetry disabled?"}
+        key = "telemetry" if cmd[1] == "telemetry" else cmd[2]
+        return subprocess.CompletedProcess(cmd, 0, stdout=out.get(key, ""), stderr="")
+    monkeypatch.setattr(parse.subprocess, "run", run)
     with pytest.raises(SystemExit):
         parse.check_local_only("mineru")
 

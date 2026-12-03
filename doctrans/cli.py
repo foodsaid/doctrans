@@ -33,13 +33,14 @@ def cmd_glossary(args):
 
 def cmd_run(args, offline=False):
     from .llm import ModelUnavailable
+    from .lock import Busy
     from .pipeline import run
     from .preflight import PreflightFailed
     failed = []
     for path in args.config:
         try:
             run(config.load(path), offline=offline)
-        except (ModelUnavailable, PreflightFailed) as e:
+        except (ModelUnavailable, PreflightFailed, Busy) as e:
             print(f"[{Path(path).stem}] {e}")
             failed.append(path)
         except Exception:
