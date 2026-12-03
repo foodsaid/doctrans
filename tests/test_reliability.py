@@ -125,7 +125,7 @@ def test_dt_stop_never_signals_a_process_whose_pid_was_reused(tmp_path, monkeypa
     monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path))
     state = {"pid": os.getpid(), "start": "from-an-earlier-boot", "group": True, "current": "x.pdf", "log": "l"}
     auto.state_path().write_text(json.dumps(state), encoding="utf-8")
-    monkeypatch.setattr(auto.os, "killpg", lambda *a: pytest.fail("不该停别的进程"))
+    monkeypatch.setattr(auto.os, "killpg", lambda *a: pytest.fail("不该停别的进程"), raising=False)  # Windows 没有 killpg
     real_kill = os.kill
     monkeypatch.setattr(auto.os, "kill", lambda pid, sig: real_kill(pid, 0) if sig == 0 else pytest.fail("不该停别的进程"))
     auto.stop()
