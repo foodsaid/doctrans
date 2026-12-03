@@ -62,7 +62,15 @@ uv tool install --python 3.12 --editable .    # 把 dt 和 doctrans 装到 PATH 
 url = "http://192.168.1.50:11434/v1/chat/completions"   # 那台机器的地址
 ```
 
-那台机器上的 Ollama 要监听局域网地址（环境变量 `OLLAMA_HOST=0.0.0.0`），防火墙放行 11434 端口。注意：这样文档内容会以明文在你的局域网里传输，只应指向你自己控制的机器。解析（MinerU）始终在运行 doctrans 的这台机器上本地完成。
+doctrans 只把书稿发往本机或私网地址（`192.168.x.x`、`10.x.x.x`、`172.16–31.x.x`、Tailscale 的 `100.64–127.x.x`、IPv6 的 `fd..`），也不走系统代理（`HTTP_PROXY` 等）。填了公网地址会拒绝运行；确需使用公网服务时，在 `[llm]` 里显式写 `allow_remote = true`。解析（MinerU）始终在运行 doctrans 的这台机器上本地完成。
+
+Ollama 的接口没有认证：只要连得上，谁都能调用显卡、下载或删除模型。按推荐程度：
+
+1. **SSH 隧道**（推荐，不用改 Ollama 设置）：GPU 机上的 Ollama 保持只监听本机，在跑 doctrans 的机器上执行 `ssh -N -L 11434:localhost:11434 用户@GPU机`，配置里的地址仍写 `http://localhost:11434/...`。传输加密，有认证。
+2. **Tailscale / WireGuard**：Ollama 只监听组网地址（`OLLAMA_HOST=100.x.y.z`），配置里写这个地址。
+3. **局域网直连**：`OLLAMA_HOST=0.0.0.0`，防火墙规则**只允许跑 doctrans 的那台机器的 IP** 访问 11434，不要对整个网络开放。文档内容会以明文在局域网里传输，只应指向你自己控制的机器。
+
+不要用 cloudflared 之类的隧道把 Ollama 暴露到公网。
 
 ## 使用
 

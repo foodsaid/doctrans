@@ -29,16 +29,16 @@
 
 ## 第 3 批：防泄露钩子、CI、杂项
 
-- [ ] 提交钩子：大小写不敏感，改为镜像 .gitignore 白名单
-- [ ] DENYLIST 缺失时 CI 打印警告
-- [ ] doctor 检查 hooksPath 的值、提示代理环境变量
+- [x] 提交钩子：大小写不敏感，改为镜像 .gitignore 白名单
+- [x] DENYLIST 缺失时 CI 打印警告
+- [x] doctor 检查 hooksPath 的值、提示代理环境变量
 - [x] MinerU 隐私检查改为精确解析
-- [ ] Actions 钉 SHA、最小权限、只传需要的 secret
-- [ ] ruff / pip-audit 版本固定
-- [ ] 锁定清单去掉本机路径注释；dependencies.md 版本范围与 pyproject 一致；WeasyPrint 加上限
-- [ ] env_check 对非 JSON 回复不崩溃；run.log 句柄关闭
-- [ ] 质检报告：译文里出现、原文里没有的 URL / HTML 标签
-- [ ] 文档：局域网模型服务的安全部署（SSH 隧道、Tailscale、防火墙限制来源）
+- [x] Actions 钉 SHA、最小权限、只传需要的 secret
+- [x] ruff / pip-audit 版本固定
+- [x] 锁定清单去掉本机路径注释；dependencies.md 版本范围与 pyproject 一致；WeasyPrint 加上限
+- [x] env_check 对非 JSON 回复不崩溃；run.log 句柄关闭
+- [x] 质检报告：译文里出现、原文里没有的 URL / HTML 标签
+- [x] 文档：局域网模型服务的安全部署（SSH 隧道、Tailscale、防火墙限制来源）
 
 ## 待办（合并后另开分支）
 
@@ -50,3 +50,6 @@
 - [ ] `dt purge`；文档说明 ~/.mineru/blobs 的保留策略
 - [ ] 可用性：心跳与卡死检测、磁盘预检、模型预热、完成通知、status.json
 - [ ] 可选 API key（`api_key_env`）
+- [ ] MinerU 本地服务监听地址检查（4.3.0 实测：主服务走 Unix 套接字、TCP 关闭，解析端监听 127.0.0.1:16580；可把这一项加进隐私检查）
+- [ ] 文档改为 `uv tool install mineru==<已验证版本>`，与 dependencies.md 的验证流程挂钩
+- [ ] doctor 提示 Ollama 的 `OLLAMA_NUM_PARALLEL` 与配置 `parallel` 的匹配（只能对本机 Ollama 做）

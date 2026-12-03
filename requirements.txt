@@ -11,9 +11,7 @@ cssselect2==0.10.1
 fonttools==4.69.1
     # via weasyprint
 markdown==3.11.4
-    # via
-    #   -c /tmp/claude-1000/-home-b-pdf/fbc98384-7045-48d3-af79-b038880e8f6b/scratchpad/tested.txt
-    #   doctrans (pyproject.toml)
+    # via doctrans (pyproject.toml)
 pillow==13.0.0
     # via weasyprint
 pycparser==3.12 ; implementation_name != 'PyPy'
@@ -21,9 +19,7 @@ pycparser==3.12 ; implementation_name != 'PyPy'
 pydyf==0.13.0
     # via weasyprint
 pymupdf==1.28.2
-    # via
-    #   -c /tmp/claude-1000/-home-b-pdf/fbc98384-7045-48d3-af79-b038880e8f6b/scratchpad/tested.txt
-    #   doctrans (pyproject.toml)
+    # via doctrans (pyproject.toml)
 pyphen==0.18.1
     # via weasyprint
 tinycss2==1.5.1
@@ -33,9 +29,7 @@ tinycss2==1.5.1
 tinyhtml5==2.1.0
     # via weasyprint
 weasyprint==70.0
-    # via
-    #   -c /tmp/claude-1000/-home-b-pdf/fbc98384-7045-48d3-af79-b038880e8f6b/scratchpad/tested.txt
-    #   doctrans (pyproject.toml)
+    # via doctrans (pyproject.toml)
 webencodings==0.6.1
     # via
     #   cssselect2

@@ -8,13 +8,15 @@ on:
   push:
     tags: ["v*"]
 
+# 默认只读；只有最后创建 Release 的任务拿写权限（复用的门禁和测试任务都拿不到）
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   checks:
     uses: ./.github/workflows/ci.yml
-    secrets: inherit
+    secrets:
+      DENYLIST: ${{ secrets.DENYLIST }}   # 只传防泄露检查需要的这一个
 
   test-macos:
     name: 测试 macOS（不阻塞发布）
@@ -22,9 +24,11 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - run: brew install pango
-      - uses: astral-sh/setup-uv@v7
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
         with:
           python-version: "3.12"
       - run: uv venv --clear .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
@@ -35,11 +39,14 @@ jobs:
   release:
     needs: checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0   # 发版说明要对比上一个版本标签
-      - uses: astral-sh/setup-uv@v7
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: 版本号与标签一致
         run: |
           version=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)

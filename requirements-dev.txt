@@ -15,9 +15,7 @@ fonttools==4.69.1
 iniconfig==2.3.1
     # via pytest
 markdown==3.11.4
-    # via
-    #   -c /tmp/claude-1000/-home-b-pdf/fbc98384-7045-48d3-af79-b038880e8f6b/scratchpad/tested.txt
-    #   doctrans (pyproject.toml)
+    # via doctrans (pyproject.toml)
 packaging==26.4
     # via pytest
 pillow==13.0.0
@@ -31,9 +29,7 @@ pydyf==0.13.0
 pygments==2.21.0
     # via pytest
 pymupdf==1.28.2
-    # via
-    #   -c /tmp/claude-1000/-home-b-pdf/fbc98384-7045-48d3-af79-b038880e8f6b/scratchpad/tested.txt
-    #   doctrans (pyproject.toml)
+    # via doctrans (pyproject.toml)
 pyphen==0.18.1
     # via weasyprint
 pytest==9.2.0
@@ -47,9 +43,7 @@ tinycss2==1.5.1
 tinyhtml5==2.1.0
     # via weasyprint
 weasyprint==70.0
-    # via
-    #   -c /tmp/claude-1000/-home-b-pdf/fbc98384-7045-48d3-af79-b038880e8f6b/scratchpad/tested.txt
-    #   doctrans (pyproject.toml)
+    # via doctrans (pyproject.toml)
 webencodings==0.6.1
     # via
     #   cssselect2

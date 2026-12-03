@@ -333,7 +333,8 @@ headings = "numbers"                      # numbers 或 bookmarks，见下
 url = "http://localhost:11434/v1/chat/completions"
 model = "qwen3.8:27b"
 batch = 8          # 每次请求的段数
-parallel = 4       # 并发请求数
+parallel = 4       # 并发请求数（Ollama 同时只处理 OLLAMA_NUM_PARALLEL 个，其余排队；排队时间也算进超时）
+# allow_remote = false  # 默认只允许本机或私网地址，公网地址会被拒绝；确需公网服务时才设 true
 
 [mineru]
 bin = "/home/你/.local/bin/mineru"

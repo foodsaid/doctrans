@@ -146,3 +146,11 @@ def test_hung_mineru_fails_the_check_instead_of_hanging(monkeypatch):
     monkeypatch.setattr(parse.subprocess, "run", run)
     with pytest.raises(SystemExit, match="超过"):
         parse.check_local_only("mineru")
+
+
+def test_qa_reports_urls_and_tags_the_model_added():
+    from doctrans import qa
+    blocks = ["Siehe https://example.org/doc.", "<table><tr><td>a</td></tr></table>", "Normaler Satz."]
+    zh = ["见 https://example.org/doc。", "<table><tr><td>甲</td></tr></table>",
+          '普通句子。<img src="http://evil.example/x?d=1">']
+    assert qa.added_markup(blocks, zh) == [(zh[2][:60], ["http://evil.example/x?d=1", "<img>"])]

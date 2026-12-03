@@ -48,6 +48,23 @@ def residue(pdf):
     return found
 
 
+URL = re.compile(r"(?:https?|ftp|file|data|javascript):[A-Za-z0-9\-._~:/?#@!$&*+,;=%]+", re.I)
+TAG = re.compile(r"<\s*([a-zA-Z][\w-]*)")
+
+
+def added_markup(blocks, zh):
+    """译文里有、原文里没有的网址和 HTML 标签 [(段落开头, 新出现的东西)]。
+    多半是模型幻觉或原文里藏的指令（提示注入）诱导模型输出的；排版时已无害化，但译文本身值得核对。"""
+    out = []
+    for src, cn in zip(blocks, zh):
+        urls = lambda text: {u.rstrip(".,;:") for u in URL.findall(text)}
+        new = sorted(urls(cn) - urls(src))
+        new += sorted({f"<{t.lower()}>" for t in TAG.findall(cn)} - {f"<{t.lower()}>" for t in TAG.findall(src)})
+        if new:
+            out.append((cn[:60], new))
+    return out
+
+
 BOLD = re.compile(r"\*\*([^*\n]{3,60})\*\*")
 
 
@@ -88,6 +105,7 @@ def report(cfg, blocks, zh, glossary):
     misses = glossary_misses(blocks, zh, glossary)
     code_prose = prose_in_code(blocks)
     labels = latin_labels(zh, glossary) if cfg.ui_labels != "auto" else []
+    added = added_markup(blocks, zh)
     lines = [f"# 质检报告：{cfg.name}", ""]
     pdf = fitz.open(cfg.output / "zh.pdf")
     leftovers = residue(pdf)
@@ -95,12 +113,16 @@ def report(cfg, blocks, zh, glossary):
     size_mb = (cfg.output / "zh.pdf").stat().st_size / 1e6
     lines += [f"- 页数 {pdf.page_count}，体积 {size_mb:.1f} MB，书签 {dict(sorted(levels.items()))}",
               f"- 段落 {len(blocks)}，疑似漏译 {len(left)}，术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，"
-              f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}",
+              f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}，"
+              f"译文里新出现的网址/标签 {len(added)}",
               "- 翻译前的结构体检见 qa/preflight.md", ""]
     if leftovers:
         lines += ["## 残留标记（成品里露出的排版符号，按页核对）", ""]
         lines += [f"- {name}：第 {'、'.join(map(str, pages[:20]))} 页{'…' if len(pages) > 20 else ''}"
                   for name, pages in leftovers.items()] + [""]
+    if added:
+        lines += ["## 译文里新出现的网址或 HTML 标签（原文没有：模型幻觉或原文里藏的指令，请核对）", ""]
+        lines += [f"- {head} … → {', '.join(new[:5])}" for head, new in added[:50]] + [""]
     if left:
         lines += ["## 疑似漏译", ""] + [f"- {b[:120]}" for b in left[:50]] + [""]
     if code_prose:
@@ -118,4 +140,5 @@ def report(cfg, blocks, zh, glossary):
     lines += ["## 抽样页", ""] + [f"- qa/page_{p + 1:04d}.png" for p in samples]
     (qa_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return (f"漏译 {len(left)}，术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，"
-            f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}，见 qa/report.md")
+            f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}，"
+            f"新出现的网址/标签 {len(added)}，见 qa/report.md")
