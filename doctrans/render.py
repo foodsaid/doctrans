@@ -1,10 +1,19 @@
-"""Markdown → HTML → PDF（WeasyPrint）。生成带页码的目录和书签（章/节/小节三级）。"""
+"""Markdown → HTML → PDF（WeasyPrint）。生成带页码的目录和书签（章/节/小节三级）。
+
+排版的输入（原文和模型译文）不可信：原文可能夹带 HTML，模型可能被原文里的指令诱导输出标签。所以
+- Markdown 转出的 HTML 按白名单过一遍：只留流水线自己会生成的标签和属性，其余标签作为文字显示；
+- 排版引擎只能读取输出目录下的图片和声明的字体文件，不联网、不读其它本地文件、不嵌入附件。
+"""
+import html
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 from string import Template
+from urllib.parse import unquote, urlsplit
 
 import markdown
 from weasyprint import HTML
+from weasyprint.urls import URLFetcher
 
 CSS = Template((Path(__file__).parent / "book.css").read_text(encoding="utf-8"))
 
@@ -15,15 +24,131 @@ FONT_CANDIDATES = [
 ]
 
 
-def font_faces(regular, bold):
+def font_files(regular, bold):
     if not regular:
         regular, bold = next(((r, b) for r, b in FONT_CANDIDATES if Path(r).exists()), ("", ""))
+    return [Path(f) for f in (regular, bold) if f]
+
+
+def font_faces(regular, bold):
+    files = font_files(regular, bold)
     faces = []
-    if regular:
-        faces.append(f"@font-face {{ font-family: DocFont; src: url({Path(regular).as_uri()}); }}")
-    if bold:
-        faces.append(f"@font-face {{ font-family: DocFont; font-weight: bold; src: url({Path(bold).as_uri()}); }}")
+    for k, f in enumerate(files):
+        weight = " font-weight: bold;" if k else ""
+        faces.append(f"@font-face {{ font-family: DocFont;{weight} src: url({f.resolve().as_uri()}); }}")
     return "\n".join(faces)
+
+
+# ---- HTML 白名单 ----
+
+ALLOWED = {  # 标签: 允许的属性
+    **{t: set() for t in ("p", "ul", "ol", "li", "strong", "em", "b", "i", "u", "s", "del", "ins", "sub", "sup",
+                          "blockquote", "hr", "br", "pre", "thead", "tbody", "tfoot", "tr", "caption", "dl", "dt",
+                          "dd", "span", "small", "mark", "abbr", "kbd", "var", "samp", "colgroup", "col")},
+    **{f"h{n}": {"id"} for n in range(1, 7)},
+    "code": {"class"},
+    "div": {"class"},
+    "table": set(),
+    "th": {"colspan", "rowspan", "align", "style"},
+    "td": {"colspan", "rowspan", "align", "style"},
+    "img": {"src", "alt", "style"},
+    "a": {"href", "id"},
+}
+VOID = {"br", "hr", "img", "col"}
+DIV_CLASSES = {"fig", "de", "front"}
+CELL_STYLE = re.compile(r"text-align:\s*(left|right|center);?")  # Markdown 表格的对齐
+IMG_STYLE = re.compile(r"width:\d+(?:\.\d+)?pt")                   # 图片按原书尺寸
+IMG_SRC = re.compile(r"images/[\w.-]+")                            # 只有流水线导出的图片
+SAFE_HREF = re.compile(r"(#|https?://|mailto:)", re.I)             # 链接只做跳转，不会被排版引擎读取
+CLASS = re.compile(r"[\w -]+")
+
+
+def allowed_value(tag, name, value):
+    if name in ("id", "alt", "align"):
+        return True
+    if name in ("colspan", "rowspan"):
+        return value.isdigit()
+    if name == "class":
+        return (value in DIV_CLASSES) if tag == "div" else bool(CLASS.fullmatch(value))
+    if name == "style":
+        return bool((IMG_STYLE if tag == "img" else CELL_STYLE).fullmatch(value.strip()))
+    if name == "src":
+        return bool(IMG_SRC.fullmatch(value)) and ".." not in value
+    if name == "href":
+        return bool(SAFE_HREF.match(value.strip()))
+    return False
+
+
+class Sanitizer(HTMLParser):
+    """白名单内的标签按规范重写（只留允许的属性），其余标签原样作为文字显示，注释丢弃。"""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out = []
+
+    def tag(self, tag, attrs, raw):
+        if tag not in ALLOWED or (tag == "img" and not any(k == "src" and allowed_value(tag, k, v or "")
+                                                          for k, v in attrs)):
+            self.out.append(html.escape(raw))
+            return
+        kept = "".join(f' {k}="{html.escape(v or "", quote=True)}"' for k, v in attrs
+                       if k in ALLOWED[tag] and allowed_value(tag, k, v or ""))
+        self.out.append(f"<{tag}{kept}>")
+
+    def handle_starttag(self, tag, attrs):
+        self.tag(tag, attrs, self.get_starttag_text())
+
+    def handle_startendtag(self, tag, attrs):
+        self.tag(tag, attrs, self.get_starttag_text())
+
+    def handle_endtag(self, tag):
+        if tag in ALLOWED and tag not in VOID:
+            self.out.append(f"</{tag}>")
+        elif tag not in ALLOWED:
+            self.out.append(html.escape(f"</{tag}>"))
+
+    def handle_data(self, data):
+        self.out.append(html.escape(data, quote=False))
+
+    def handle_decl(self, decl):
+        self.out.append(html.escape(f"<!{decl}>"))
+
+    def unknown_decl(self, data):
+        self.out.append(html.escape(f"<![{data}]>"))
+
+    def handle_pi(self, data):
+        self.out.append(html.escape(f"<?{data}>"))
+
+
+def sanitize(fragment):
+    s = Sanitizer()
+    s.feed(fragment)
+    s.close()
+    return "".join(s.out)
+
+
+# ---- 排版引擎只能读的文件 ----
+
+class LocalOnlyFetcher(URLFetcher):
+    """只允许 data: 和指定目录/文件下的 file:。其余（http、https、ftp、目录外的本地文件）一律拒绝。"""
+
+    def __init__(self, folders, files):
+        super().__init__(allowed_protocols={"file", "data"}, allow_redirects=False)
+        self.folders = [Path(f).resolve() for f in folders]
+        self.files = {Path(f).resolve() for f in files}
+
+    def fetch(self, url, headers=None):
+        parts = urlsplit(url)
+        if parts.scheme.lower() == "file":
+            if parts.netloc not in ("", "localhost"):
+                raise ValueError(f"排版不读取网络路径: {url}")
+            path = Path(unquote(parts.path.lstrip("/") if re.match(r"/[A-Za-z]:", parts.path) else parts.path))
+            real = path.resolve()
+            if real not in self.files and not any(real.is_relative_to(d) for d in self.folders):
+                raise ValueError(f"排版不读取输出目录以外的文件: {url}")
+        elif parts.scheme.lower() != "data":
+            raise ValueError(f"排版不联网: {url}")
+        return super().fetch(url, headers)
 
 
 def build_toc(body):
@@ -38,15 +163,16 @@ def build_toc(body):
 
 def to_html(text):
     text = re.sub(r"\\\\(?=[_*])", "", text)  # MinerU 偶尔在表格里输出双重转义（\\\\_）
-    html = markdown.markdown(text, extensions=["tables", "md_in_html", "toc", "fenced_code"])
-    return re.sub(r"<p>((?:图|表) \d+\.\d+\s*[：:])", r'<p class="cap">\1', html)
+    html_text = sanitize(markdown.markdown(text, extensions=["tables", "md_in_html", "toc", "fenced_code"]))
+    return re.sub(r"<p>((?:图|表) \d+\.\d+\s*[：:])", r'<p class="cap">\1', html_text)
 
 
 def render(front_md, body_md, out_path, title, page_size, fonts):
     """front_md：第一章之前的内容（封面、版权页、前言），排在生成的目录前面。写出 .html 和 .pdf。"""
     css = CSS.substitute(font_faces=font_faces(*fonts), page_width=f"{page_size[0]:.0f}", page_height=f"{page_size[1]:.0f}")
     front, body = to_html(front_md), to_html(body_md)
-    html = (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>{title}</title>'
-            f'<style>{css}</style></head><body>{front}{build_toc(body)}{body}</body></html>')
-    out_path.with_suffix(".html").write_text(html, encoding="utf-8")
-    HTML(string=html, base_url=str(out_path.parent)).write_pdf(out_path.with_suffix(".pdf"))
+    html_doc = (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>{html.escape(title)}</title>'
+                f'<style>{css}</style></head><body>{front}{build_toc(body)}{body}</body></html>')
+    out_path.with_suffix(".html").write_text(html_doc, encoding="utf-8")
+    fetcher = LocalOnlyFetcher(folders=[out_path.parent / "images"], files=font_files(*fonts))
+    HTML(string=html_doc, base_url=str(out_path.parent), url_fetcher=fetcher).write_pdf(out_path.with_suffix(".pdf"))

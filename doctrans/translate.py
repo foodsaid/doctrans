@@ -138,7 +138,8 @@ def translate(cfg, blocks, glossary, log, offline=False):
         user = json.dumps([{"i": k, "src": t} for k, t in enumerate(texts)], ensure_ascii=False)
         for attempt in range(3):
             try:
-                out = {int(x["i"]): x["zh"] for x in ask_json(cfg.llm_url, cfg.model, system, user)}
+                out = {int(x["i"]): x["zh"] for x in ask_json(cfg.llm_url, cfg.model, system, user,
+                                                                 allow_remote=cfg.allow_remote, log=log)}
                 if set(out) != set(range(len(texts))):
                     log(f"  条数不符 {len(out)}/{len(texts)}，重试")
                     continue

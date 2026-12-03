@@ -1,0 +1,52 @@
+# 加固进度（v0.4.0）
+
+2026-12-03 的安全与可用性评估之后的加固工作。决策：
+
+- HTML 处理：自己写白名单，不加依赖。
+- 模型地址：默认只允许本机和私网地址（项目为离线服务），公网地址需在配置里显式 `allow_remote = true`。
+- 先做代码层加固（方案 A + D），随后做容器化与网络隔离（方案 B）。
+- 全部在一个分支 `hardening`、一个 PR 里完成；未完成的项留在本文件，合并后另开分支继续。
+
+状态：`[x]` 完成，`[ ]` 待办，`[-]` 决定不做（写明原因）。
+
+## 第 1 批：排版与模型请求
+
+- [x] 排版只读取本地图片和字体：自定义 url_fetcher，拒绝 http/https、工作目录外的 file:、附件
+- [x] Markdown 转 HTML 前按白名单处理原始 HTML（只放行流水线自己生成的标签和属性）
+- [x] HTML 标题转义
+- [x] 模型请求不走系统代理，只允许 http/https，不跟随重定向
+- [x] 模型地址默认只允许本机/私网（`[llm] allow_remote`）
+- [x] 守护测试：渲染恶意载荷时没有任何网络连接、PDF 无附件、HTML 无脚本；端到端测试里除模型地址外禁止联网
+
+## 第 2 批：长任务可用性
+
+- [ ] 缓存行写坏时跳过并告警，不再卡死整本书
+- [ ] 超时、连接中断、429/5xx 指数退避重试，持续失败才停下
+- [ ] 外部命令（MinerU）加超时
+- [ ] 一批失败时先写入已完成批次的结果
+- [ ] 每个输出目录一个运行锁；后台任务用锁代替状态文件判断
+- [ ] `dt stop` 校验进程身份后再终止，前台模式不杀进程组
+
+## 第 3 批：防泄露钩子、CI、杂项
+
+- [ ] 提交钩子：大小写不敏感，改为镜像 .gitignore 白名单
+- [ ] DENYLIST 缺失时 CI 打印警告
+- [ ] doctor 检查 hooksPath 的值、提示代理环境变量
+- [ ] MinerU 隐私检查改为精确解析
+- [ ] Actions 钉 SHA、最小权限、只传需要的 secret
+- [ ] ruff / pip-audit 版本固定
+- [ ] 锁定清单去掉本机路径注释；dependencies.md 版本范围与 pyproject 一致；WeasyPrint 加上限
+- [ ] env_check 对非 JSON 回复不崩溃；run.log 句柄关闭
+- [ ] 质检报告：译文里出现、原文里没有的 URL / HTML 标签
+- [ ] 文档：局域网模型服务的安全部署（SSH 隧道、Tailscale、防火墙限制来源）
+
+## 待办（合并后另开分支）
+
+- [ ] 方案 B：docker compose（internal 网络、非 root、只读根文件系统、cap_drop）
+- [ ] 锁定清单带哈希、安装时 `--require-hashes`
+- [ ] 发布产物来源证明（attest-build-provenance）与 SHA256SUMS；发布任务放进需人工批准的 environment
+- [ ] gitleaks 密钥扫描
+- [ ] 对 MinerU 工具环境跑 pip-audit
+- [ ] `dt purge`；文档说明 ~/.mineru/blobs 的保留策略
+- [ ] 可用性：心跳与卡死检测、磁盘预检、模型预热、完成通知、status.json
+- [ ] 可选 API key（`api_key_env`）
