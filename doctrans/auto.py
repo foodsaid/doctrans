@@ -298,10 +298,14 @@ def stop():
     pid = busy["pid"]
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
-    elif busy.get("group") and os.getpgid(pid) == pid:
-        os.killpg(pid, signal.SIGTERM)  # 后台任务自成一组：连同它启动的 MinerU 一起停
     else:
-        os.kill(pid, signal.SIGTERM)
+        try:
+            if busy.get("group") and os.getpgid(pid) == pid:
+                os.killpg(pid, signal.SIGTERM)  # 后台任务自成一组：连同它启动的 MinerU 一起停
+            else:
+                os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass  # 恰好刚结束
     state_path().unlink(missing_ok=True)
     (home() / LOCK_NAME).unlink(missing_ok=True)
     print(f"已停止（当时在处理：{busy['current']}）。已翻译的段落都在缓存里，重新执行同一条命令即可续上。")
