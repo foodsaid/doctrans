@@ -71,7 +71,15 @@ The translation model does not have to run where doctrans runs. A common setup i
 url = "http://192.168.1.50:11434/v1/chat/completions"   # address of that machine
 ```
 
-Ollama on that machine must listen on the LAN (`OLLAMA_HOST=0.0.0.0`) and port 11434 must be open in its firewall. Document text then travels unencrypted across your network, so only point this at a machine you control. Parsing (MinerU) always runs locally on the machine running doctrans.
+doctrans only sends document text to loopback or private addresses (`192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`, Tailscale's `100.64–127.x.x`, IPv6 `fd..`), and it ignores system proxies (`HTTP_PROXY` etc.). A public address is refused; if you really mean to use a public service, set `allow_remote = true` under `[llm]`. Parsing (MinerU) always runs locally on the machine running doctrans.
+
+The Ollama API has no authentication: anyone who can reach it can use the GPU and pull or delete models. In order of preference:
+
+1. **SSH tunnel** (recommended, Ollama settings unchanged): keep Ollama on the GPU machine listening on localhost only, run `ssh -N -L 11434:localhost:11434 user@gpu-box` on the doctrans machine, and keep `http://localhost:11434/...` in the config. Encrypted and authenticated.
+2. **Tailscale / WireGuard**: let Ollama listen only on the tailnet address (`OLLAMA_HOST=100.x.y.z`) and use that address in the config.
+3. **Plain LAN**: `OLLAMA_HOST=0.0.0.0`, with a firewall rule that allows port 11434 **only from the doctrans machine's IP**, not from the whole network. Document text travels unencrypted, so only point this at a machine you control.
+
+Do not expose Ollama to the internet through cloudflared or similar tunnels.
 
 ## Usage
 

@@ -1,4 +1,5 @@
 """单份文档：解析 → 切段 → 翻译 → 图片换原图 → 排版（纯中文 + 对照）→ 质检报告。"""
+import contextlib
 import re
 import time
 
@@ -6,25 +7,31 @@ import pymupdf as fitz
 
 from . import figures, preflight, qa
 from .parse import export_images, parse_pdf
+from .lock import Lock
 from .render import render
 from .structure import chapter_pattern, listify, to_blocks
 from .translate import load_glossary, translate
 
 
+@contextlib.contextmanager
 def make_logger(cfg):
-    log_file = open(cfg.output / "run.log", "a", encoding="utf-8")
-
-    def log(msg):
-        line = f"{time.strftime('%H:%M:%S')} {msg}"
-        print(line, flush=True)
-        log_file.write(line + "\n")
-        log_file.flush()
-    return log
+    with open(cfg.output / "run.log", "a", encoding="utf-8") as log_file:
+        def log(msg):
+            line = f"{time.strftime('%H:%M:%S')} {msg}"
+            print(line, flush=True)
+            log_file.write(line + "\n")
+            log_file.flush()
+        yield log
 
 
 def run(cfg, offline=False):
+    """同一个输出目录同时只能有一个进程在跑（锁在 输出目录/.lock），另一个进程会得到 lock.Busy。"""
     cfg.output.mkdir(parents=True, exist_ok=True)
-    log = make_logger(cfg)
+    with Lock(cfg.output / ".lock", f"输出目录 {cfg.output}"), make_logger(cfg) as log:
+        _run(cfg, log, offline)
+
+
+def _run(cfg, log, offline):
     doc = fitz.open(cfg.input)
     pages = cfg.pages if cfg.pages != "all" else f"1-{doc.page_count}"
     cover, pages = figures.cover(doc, pages, cfg.output)

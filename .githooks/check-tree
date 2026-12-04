@@ -2,12 +2,13 @@
 # 全库防泄露检查（CI 用；规则与 pre-commit 相同，但检查所有已入库文件而不是本次暂存的）。
 # 可选：环境变量 DENYLIST 给出敏感词（每行一个），命中即失败。词表本身不入库，CI 里放在仓库 Secret。
 set -euo pipefail
+shopt -s nocasematch   # Book.PDF、shot.PNG 同样拦下
 fail=0
 while IFS= read -r -d '' f; do
   case "$f" in
     blobs/*|*/blobs/*)
       echo "拒绝: $f（MinerU 的文档副本目录）"; fail=1 ;;
-    *.pdf|*.docx|*.xlsx|*.pptx|*.epub|*.jsonl|*.png|*.jpg|*.jpeg)
+    *.pdf|*.doc|*.docx|*.odt|*.rtf|*.xls|*.xlsx|*.pptx|*.epub|*.mobi|*.jsonl|*.html|*.htm|*.png|*.jpg|*.jpeg|*.gif|*.webp|*.tif|*.tiff|*.bmp|*.zip|*.7z|*.rar|*.tar|*.gz)
       echo "拒绝: $f（文档/图片/缓存不入库）"; fail=1 ;;
     *.csv|*.toml)
       [[ "$f" == examples/* || "$f" == pyproject.toml ]] || { echo "拒绝: $f（配置和术语表只允许放 examples/）"; fail=1; } ;;
@@ -16,7 +17,15 @@ while IFS= read -r -d '' f; do
   if [ "$size" -gt 300000 ]; then echo "拒绝: $f（${size} 字节，超过 300KB）"; fail=1; fi
 done < <(git ls-files -z)
 
-if [ -n "${DENYLIST:-}" ]; then
+# 白名单以外却已入库的文件（被 git add -f 强行加入）
+while IFS= read -r f; do
+  [ -n "$f" ] && { echo "拒绝: $f（不在 .gitignore 白名单里）"; fail=1; }
+done < <(git ls-files -ci --exclude-standard)
+
+if [ -z "${DENYLIST:-}" ]; then
+  # 来自 fork 的 PR 拿不到仓库 Secret：敏感词检查没跑，要明确说出来，不能静默通过
+  echo "::warning::没有提供 DENYLIST（来自 fork 的 PR 拿不到仓库 Secret），本次未做敏感词检查。合并前请维护者在本地跑一次 DENYLIST=... .githooks/check-tree"
+else
   # 只报文件名和行号，不回显命中的内容（CI 日志里不能出现敏感词）
   hits=$(git grep -n -i -F -f <(printf '%s\n' "$DENYLIST" | sed '/^$/d') -- . ':!LICENSE' | cut -d: -f1,2 || true)
   if [ -n "$hits" ]; then echo "拒绝: 以下位置命中 denylist:"; echo "$hits" | head -20; fail=1; fi

@@ -8,9 +8,9 @@
 
 | 包 | 用途 | 允许范围 | 已验证版本 | 许可证 |
 |---|---|---|---|---|
-| PyMuPDF | 读 PDF：书签、原图、封面、成品质检 | `>=1.24,<2` | 1.25.2、1.28.2 | AGPL-3.0 |
-| WeasyPrint | HTML → PDF 排版 | `>=62` | 70.0 | BSD-3 |
-| Markdown | Markdown → HTML | `>=3.5` | 3.11.2、3.11.3 | BSD-3 |
+| PyMuPDF | 读 PDF：书签、原图、封面、成品质检 | `>=1.28.2,<2` | 1.28.2 | AGPL-3.0 |
+| WeasyPrint | HTML → PDF 排版 | `>=70,<71` | 70.0 | BSD-3 |
+| Markdown | Markdown → HTML | `>=3.11.4` | 3.11.4 | BSD-3 |
 
 开发依赖：pytest（测试）、ruff（静态检查）。
 
@@ -24,7 +24,7 @@ uv pip compile pyproject.toml --universal --python-version 3.11 -o requirements.
 uv pip compile pyproject.toml --extra test --universal --python-version 3.11 -o requirements-dev.txt --no-header
 ```
 
-PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上限设为 `<2`。验证步骤见第 4 节，通过后再放开。
+PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上限设为 `<2`。WeasyPrint 几乎每次发版都升大版本、常有破坏性变化，同样设上限 `<71`；下限 70 是因为排版只读本地文件的防护用到了 70 起才有的 `URLFetcher` 类。验证步骤见第 4 节，通过后再放开。
 
 ## 2. 外部工具（不随 doctrans 安装，各自独立升级）
 

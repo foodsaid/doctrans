@@ -33,13 +33,14 @@ def cmd_glossary(args):
 
 def cmd_run(args, offline=False):
     from .llm import ModelUnavailable
+    from .lock import Busy
     from .pipeline import run
     from .preflight import PreflightFailed
     failed = []
     for path in args.config:
         try:
             run(config.load(path), offline=offline)
-        except (ModelUnavailable, PreflightFailed) as e:
+        except (ModelUnavailable, PreflightFailed, Busy) as e:
             print(f"[{Path(path).stem}] {e}")
             failed.append(path)
         except Exception:
@@ -52,7 +53,9 @@ def cmd_run(args, offline=False):
 
 def env_check(cfg):
     """检查 MinerU 本地模式和遥测、模型服务、字体、提交钩子。返回 (必要项是否都通过, 每项一行说明)。"""
-    from .llm import list_models
+    import os
+
+    from .llm import ModelUnavailable, check_endpoint, list_models
     from .parse import check_local_only
     from .render import font_faces
     ok, lines = True, []
@@ -63,19 +66,28 @@ def env_check(cfg):
         lines.append(f"MinerU   ✗ {e}")
         ok = False
     try:
+        check_endpoint(cfg.llm_url, cfg.allow_remote)
         models_url, names = list_models(cfg.llm_url)
         mark = "✓" if cfg.model in names else f"✗ 未找到 {cfg.model}，现有 {names}"
         lines.append(f"模型服务 {models_url} {mark}")
         ok &= cfg.model in names
+    except (ModelUnavailable, ValueError) as e:
+        lines.append(f"模型服务 ✗ {e}")
+        ok = False
     except OSError as e:
         lines.append(f"模型服务 ✗ {e}（Ollama 没启动？）")
         ok = False
+    proxies = sorted(k for k in os.environ if k.lower() in ("http_proxy", "https_proxy", "all_proxy"))
+    if proxies:
+        lines.append(f"代理     检测到 {', '.join(proxies)}：doctrans 不走代理，书稿直接发往模型地址 ✓")
     faces = font_faces(cfg.font_regular, cfg.font_bold)
     lines.append("字体     " + ("按文件声明 ✓" if faces else "未找到字体文件，回退到系统字体族名（确认已装 Noto Sans CJK 或苹方）"))
     try:
-        subprocess.run(["git", "-C", str(Path(__file__).parent), "config", "core.hooksPath"], check=True, capture_output=True)
-        lines.append("提交检查 已启用 ✓")
-    except (subprocess.CalledProcessError, FileNotFoundError):
+        hooks = subprocess.run(["git", "-C", str(Path(__file__).parent), "config", "core.hooksPath"], check=True,
+                               capture_output=True, text=True, timeout=10).stdout.strip()
+        lines.append("提交检查 已启用 ✓" if hooks == ".githooks" else
+                     f"提交检查 core.hooksPath 是 {hooks!r}，不是 .githooks（在仓库里执行 git config core.hooksPath .githooks）")
+    except (subprocess.SubprocessError, FileNotFoundError):
         lines.append("提交检查 未启用（在仓库里执行 git config core.hooksPath .githooks）")
     return ok, lines
 

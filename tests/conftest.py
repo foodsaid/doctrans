@@ -1,9 +1,26 @@
 """测试只用脚本生成的合成 PDF 和伪造的 MinerU 输出，不依赖真实文档、MinerU 或模型服务。"""
 import random
 import re
+import socket
 
 import pymupdf as fitz
 import pytest
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    """所有测试里禁止任何网络连接：谁要连接就记下地址并失败。测试结束时断言没有连接被尝试过
+    （需要检查连接行为的测试从这个列表里取走记录）。这样任何模块、任何依赖库联网都会被测试抓到。"""
+    attempts = []
+
+    def connect(self, address):
+        attempts.append(address)
+        raise ConnectionRefusedError(f"测试中禁止联网: {address}")
+
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    monkeypatch.setattr(socket.socket, "connect_ex", lambda self, address: connect(self, address))
+    yield attempts
+    assert not attempts, f"测试过程中有代码尝试联网: {attempts}"
+
 
 W, H = 477, 680
 GERMAN = ("Die Software unterstützt die Verwaltung der Rechnungen und Lieferanten. "
@@ -80,7 +97,7 @@ Abbildung 2.1: Bericht
 """
 
 
-def fake_ask_json(url, model, system, user, timeout=900):
+def fake_ask_json(url, model, system, user, timeout=900, **kw):
     """伪模型：把「Abbildung」换成「图」，其余前面加「译」，保留 Markdown 标题前缀。"""
     import json
     items = json.loads(user)

@@ -4,28 +4,51 @@ import subprocess
 import time
 from pathlib import Path
 
+PARSE_WAIT = 14400  # 秒：单个页范围的解析最多等这么久
 IMAGE = re.compile(r"^!\[[^\]]*\]\((doc:[^)]+)\)$")
+
+
+QUICK = 120  # 秒：查状态、读配置、启动本地服务这类命令。MinerU 卡死时不至于让任务永远挂着
+
+
+def _run(cmd, timeout, **kw):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw)
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"MinerU 命令 {' '.join(map(str, cmd[1:4]))} 超过 {timeout} 秒没有结束，"
+                           "可能卡住了：执行 mineru server stop 后重试") from e
+
+
+def setting(text, key):
+    """从 MinerU 的输出里精确取出某一项的值（「key = value [来源]」或「key: value」）。取不到返回 None。"""
+    m = re.search(rf"^\s*{re.escape(key)}\s*[=:]\s*(\S+)", text, re.M)
+    return m.group(1).lower() if m else None
 
 
 def check_local_only(mineru):
     """MinerU 支持远程解析和遥测。书稿不能外传：本地模式未设成 managed 或遥测未关时拒绝运行。
+    设置按键名精确比较；输出格式变了、读不出来时同样拒绝（宁可停下，不能误放行）。
     本地 server 空闲会自动退出，它不在时连配置都读不出来，所以先确保它在运行。
     server 会把解析过的文件存一份副本到「启动它时的当前目录/blobs」：固定从 ~/.mineru 启动，
     免得文档副本散落到工作目录甚至代码仓库里。"""
-    status = subprocess.run([mineru, "server", "status"], capture_output=True, text=True)
-    if "not running" in status.stdout + status.stderr:
-        home = Path.home() / ".mineru"
-        home.mkdir(exist_ok=True)
-        subprocess.run([mineru, "server", "start"], check=True, capture_output=True, cwd=home)
-    mode = subprocess.run([mineru, "config", "get", "parse_server.local.mode"], capture_output=True, text=True).stdout
-    tele = subprocess.run([mineru, "telemetry", "status"], capture_output=True, text=True).stdout
+    try:
+        status = _run([mineru, "server", "status"], QUICK)
+        if "not running" in status.stdout + status.stderr:
+            home = Path.home() / ".mineru"
+            home.mkdir(exist_ok=True)
+            _run([mineru, "server", "start"], QUICK, check=True, cwd=home)
+        mode = setting(_run([mineru, "config", "get", "parse_server.local.mode"], QUICK).stdout,
+                       "parse_server.local.mode")
+        tele = setting(_run([mineru, "telemetry", "status"], QUICK).stdout, "state")
+    except (RuntimeError, subprocess.CalledProcessError) as e:
+        raise SystemExit(f"MinerU 隐私设置检查没能完成：{e}") from e
     problems = []
-    if "managed" not in mode:
+    if mode != "managed":
         problems.append("mineru config set parse_server.local.mode managed")
-    if "disabled" not in tele:
+    if tele != "disabled":
         problems.append("mineru telemetry disable")
     if problems:
-        raise SystemExit("MinerU 未锁定为本地模式，请先执行:\n  " + "\n  ".join(problems))
+        raise SystemExit("MinerU 未锁定为本地模式（或读不出设置），请先执行:\n  " + "\n  ".join(problems))
 
 
 def parse_pdf(cfg, pages):
@@ -35,9 +58,9 @@ def parse_pdf(cfg, pages):
         md_path = cfg.output / f"source_{rng}.md"
         if not md_path.exists():
             check_local_only(cfg.mineru)
-            cmd = [cfg.mineru, "parse", cfg.input, "--pages", rng, "--tier", "standard", "--wait", "14400", "-o", md_path]
+            cmd = [cfg.mineru, "parse", cfg.input, "--pages", rng, "--tier", "standard", "--wait", str(PARSE_WAIT), "-o", md_path]
             for _ in range(30):  # 本地服务刚启动的头几秒解析端还没就绪，等一等再试
-                result = subprocess.run(cmd, capture_output=True, text=True)
+                result = _run(cmd, PARSE_WAIT + 600)
                 if "not ready" not in result.stdout + result.stderr:
                     break
                 time.sleep(6)
@@ -58,8 +81,9 @@ def export_images(cfg, md):
         if m:
             name = re.sub(r"[^\w]+", "_", m.group(1).split("/", 2)[-1]) + ".png"
             if not (img_dir / name).exists():
-                subprocess.run([cfg.mineru, "read", m.group(1), "-f", "image", "-o", img_dir / name],
-                               check=True, capture_output=True)
+                result = _run([cfg.mineru, "read", m.group(1), "-f", "image", "-o", img_dir / name], 600)
+                if result.returncode:
+                    raise RuntimeError(f"MinerU 导出图片 {m.group(1)} 失败: {(result.stderr or result.stdout).strip()[-300:]}")
             if (img_dir / name).stat().st_size < 1024:
                 continue
             line = f"![](images/{name})"

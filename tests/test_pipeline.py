@@ -42,7 +42,7 @@ def test_translate_retries_bad_json_and_caches(book, monkeypatch):
     cfg.output.mkdir(parents=True, exist_ok=True)
     calls = []
 
-    def flaky(url, model, system, user, timeout=900):
+    def flaky(url, model, system, user, timeout=900, **kw):
         calls.append(system)
         if len(calls) == 1:
             raise ValueError("Expecting ',' delimiter")
@@ -201,7 +201,7 @@ def test_translate_retries_when_markup_is_lost(book, monkeypatch):
     cfg.output.mkdir(parents=True, exist_ok=True)
     calls = []
 
-    def drops_heading(url, model, system, user, timeout=900):
+    def drops_heading(url, model, system, user, timeout=900, **kw):
         calls.append(1)
         out = fake_ask_json(url, model, system, user)
         if len(calls) == 1:
@@ -223,7 +223,7 @@ def test_ui_labels_mode_retranslates_only_latin_labels(book, monkeypatch):
 
     cfg.ui_labels, calls = "both", []
 
-    def second(url, model, system, user, timeout=900):
+    def second(url, model, system, user, timeout=900, **kw):
         calls.append((system, json.loads(user)))
         return [{"i": 0, "zh": "打开「Security」选项卡。"}]          # 模型坚持不译（如产品名）
 
@@ -323,7 +323,7 @@ def test_glossary_change_retranslates_only_affected_paragraphs(book, monkeypatch
     cfg.output.mkdir(parents=True, exist_ok=True)
     sent = []
 
-    def model(url, model, system, user, timeout=900):
+    def model(url, model, system, user, timeout=900, **kw):
         sent.extend(x["src"] for x in json.loads(user))
         return fake_ask_json(url, model, system, user)
 
@@ -390,16 +390,16 @@ def test_rejected_request_fails_only_its_batch_and_huge_tables_send_only_the_hea
     def reject(*a, **k):
         raise urllib.error.HTTPError("u", 400, "Bad Request", {},
                                      io.BytesIO(b'{"error":{"message":"the prompt is longer than the context length"}}'))
-    monkeypatch.setattr(llm.urllib.request, "urlopen", reject)
+    monkeypatch.setattr(llm, "urlopen", reject)
     with pytest.raises(llm.RequestRejected, match="context length"):    # 按格式错误处理：只影响这一批
-        llm.ask_json("http://x/v1/chat/completions", "m", "s", "u")
+        llm.ask_json("http://localhost:11434/v1/chat/completions", "m", "s", "u")
     assert issubclass(llm.RequestRejected, ValueError)
 
     cfg = config.load(book)
     cfg.output.mkdir(parents=True, exist_ok=True)
     sent = []
 
-    def model(url, model, system, user, timeout=900):
+    def model(url, model, system, user, timeout=900, **kw):
         sent.extend(x["src"] for x in json.loads(user))
         return fake_ask_json(url, model, system, user)
 

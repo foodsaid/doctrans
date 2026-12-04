@@ -8,21 +8,23 @@ import pytest
 
 from doctrans import parse
 
+
 PACKAGE = Path(parse.__file__).parent
+PURE_PARSING = {"urllib.parse"}  # 只解析字符串、不联网的子模块
 NETWORK_MODULES = {"urllib", "http", "socket", "ssl", "requests", "httpx", "aiohttp", "ftplib", "smtplib", "websockets"}
 
 
 def imported_modules(path):
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.Import):
-            yield from (alias.name.split(".")[0] for alias in node.names)
+            yield from (alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
-            yield node.module.split(".")[0]
+            yield node.module
 
 
 def test_only_llm_module_may_touch_the_network():
     """唯一允许联网的模块是 llm.py（发往使用者配置的模型服务）。别的模块引入网络库就失败。"""
-    offenders = {p.name: sorted(set(imported_modules(p)) & NETWORK_MODULES)
+    offenders = {p.name: sorted(m for m in imported_modules(p) if m.split(".")[0] in NETWORK_MODULES and m not in PURE_PARSING)
                  for p in PACKAGE.glob("*.py") if p.name != "llm.py"}
     assert not {name: mods for name, mods in offenders.items() if mods}
 
@@ -40,9 +42,22 @@ def fake_mineru(mode, telemetry):
     return run
 
 
-@pytest.mark.parametrize("mode, telemetry", [("remote", "disabled"), ("managed", "enabled"), ("remote", "enabled")])
+@pytest.mark.parametrize("mode, telemetry", [("remote", "disabled"), ("managed", "enabled"), ("remote", "enabled"),
+                                             ("unmanaged", "disabled"), ("managed", "not disabled"),
+                                             ("", "disabled"), ("managed", "")])
 def test_privacy_check_refuses_remote_mode_or_telemetry(monkeypatch, mode, telemetry):
     monkeypatch.setattr(parse.subprocess, "run", fake_mineru(mode, telemetry))
+    with pytest.raises(SystemExit):
+        parse.check_local_only("mineru")
+
+
+def test_privacy_check_refuses_output_it_cannot_read(monkeypatch):
+    """MinerU 改了输出格式、读不出设置时不能放行（以前是子串匹配，「managed」出现在哪都算）。"""
+    def run(cmd, **kwargs):
+        out = {"status": "running", "get": "Error: something managed went wrong", "telemetry": "telemetry disabled?"}
+        key = "telemetry" if cmd[1] == "telemetry" else cmd[2]
+        return subprocess.CompletedProcess(cmd, 0, stdout=out.get(key, ""), stderr="")
+    monkeypatch.setattr(parse.subprocess, "run", run)
     with pytest.raises(SystemExit):
         parse.check_local_only("mineru")
 
@@ -90,3 +105,107 @@ def test_parsing_always_runs_the_privacy_check_and_never_goes_remote(monkeypatch
     with pytest.raises(SystemExit):
         parse.parse_pdf(cfg, "3-4")                                          # 模式不对时不解析
     assert not (tmp_path / "source_3-4.md").exists()
+
+
+# ---- 排版环节：不联网、不读输出目录以外的文件、不执行脚本 ----
+
+PAYLOADS = """正文段落。
+
+<img src="http://127.0.0.1:8765/raw-img?doc=CONFIDENTIAL">
+
+![](http://127.0.0.1:8765/md-image)
+
+<style>@import url(http://127.0.0.1:8765/css);</style>
+
+<link rel="attachment" href="file://{secret}">
+
+<a rel="attachment" href="file://{secret}">附件</a>
+
+<img src="file://{secret}">
+
+<img src="images/../../secret.txt">
+
+<script>alert(1)</script>
+
+<div style="background: url(http://127.0.0.1:8765/bg)" onclick="x()">x</div>
+
+<iframe src="http://127.0.0.1:8765/frame"></iframe>
+"""
+
+
+def test_render_never_fetches_remote_or_outside_files(tmp_path, no_network):
+    """原文或模型输出里夹带的 URL、本地文件引用、附件和脚本：排版时一律不生效。"""
+    import pymupdf as fitz
+
+    from doctrans.render import render
+    secret = tmp_path / "secret.txt"
+    secret.write_text("TOP-SECRET-KEY", encoding="utf-8")
+    out = tmp_path / "work" / "book"
+    (out / "images").mkdir(parents=True)
+    body = "# Kapitel 1\n\n" + PAYLOADS.format(secret=secret.as_posix())
+    render("", body, out / "zh", "T</title><script>alert(2)</script>", (400, 600), ("", ""))
+    assert no_network == []                                             # 没有任何连接尝试
+    pdf = fitz.open(out / "zh.pdf")
+    assert pdf.embfile_count() == 0                                     # 没有嵌入附件
+    assert not any(a.type[0] == fitz.PDF_ANNOT_FILE_ATTACHMENT for page in pdf for a in page.annots())
+    assert b"TOP-SECRET-KEY" not in (out / "zh.pdf").read_bytes()
+    html = (out / "zh.html").read_text(encoding="utf-8")
+    assert "<script" not in html and "<iframe" not in html and "<link" not in html and "onclick" not in html
+    assert "<style>@import" not in html and "127.0.0.1" not in html.split("<body>")[0]
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html             # 作为文字保留，不执行
+
+
+def test_render_keeps_the_markup_the_pipeline_generates(tmp_path):
+    from doctrans.render import to_html
+    md = ('<div class="fig"><img src="images/fig_1_1_orig.png" style="width:300pt"></div>\n\n'
+          '<table><tr><td colspan="2">A</td></tr><tr><td>b</td><td>c</td></tr></table>\n\n'
+          '| a | b |\n|:--|--:|\n| 1 | 2 |\n\n'
+          '<div class="de" markdown="1">\n\nOriginal **bold**\n\n</div>\n\n## 1.1 标题\n\n[link](https://example.org)')
+    html = to_html(md)
+    assert '<div class="fig"><img src="images/fig_1_1_orig.png" style="width:300pt"></div>' in html
+    assert '<td colspan="2">A</td>' in html and 'style="text-align: right;"' in html
+    assert '<div class="de">' in html and "<strong>bold</strong>" in html
+    assert '<h2 id="11-标题">' in html or "<h2 id=" in html
+    assert '<a href="https://example.org">' in html
+
+
+# ---- 模型请求：只发往配置的地址 ----
+
+def test_model_requests_ignore_system_proxy(monkeypatch, no_network):
+    """配了 HTTP_PROXY（WSL 里常见）时，书稿也必须直接发往模型地址，不能先到代理软件。"""
+    from doctrans import llm
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:8765")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:8765")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:8765")
+    monkeypatch.setattr(llm, "RETRY_BUDGET", 0)
+    with pytest.raises(llm.ModelUnavailable):
+        llm.ask_json("http://127.0.0.1:11434/v1/chat/completions", "m", "s", "u", log=lambda m: None)
+    assert {a[1] for a in no_network} == {11434}                        # 只连过模型地址
+    no_network.clear()
+
+
+@pytest.mark.parametrize("url", ["http://localhost:11434/v1/chat/completions", "http://127.0.0.1:1/v1",
+                                 "http://192.168.1.50:11434/v1", "http://10.0.0.2/v1", "http://100.101.102.103/v1",
+                                 "http://[fd00::1]:11434/v1", "http://[::1]/v1"])
+def test_local_and_private_model_addresses_are_allowed(url):
+    from doctrans import llm
+    llm.check_endpoint(url)
+
+
+@pytest.mark.parametrize("url", ["http://8.8.8.8/v1/chat/completions", "https://1.1.1.1:443/v1",
+                                 "http://[2001:4860:4860::8888]/v1"])
+def test_public_model_addresses_need_allow_remote(url):
+    from doctrans import llm
+    with pytest.raises(llm.RemoteNotAllowed):
+        llm.check_endpoint(url)
+    llm.check_endpoint(url, allow_remote=True)
+
+
+def test_public_model_address_stops_before_sending_anything(book, monkeypatch, no_network):
+    from doctrans import config, llm, translate
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    cfg.llm_url = "http://8.8.8.8:11434/v1/chat/completions"
+    with pytest.raises(llm.RemoteNotAllowed):
+        translate.translate(cfg, ["Die Rechnungen."], [], lambda m: None)
+    assert no_network == []

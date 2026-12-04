@@ -1,5 +1,6 @@
 """每份文档一个 TOML 配置。相对路径以配置文件所在目录为基准。字段说明见 examples/example.toml。"""
 import glob
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,6 +22,7 @@ class Config:
     model: str = "qwen3.8:27b"
     batch: int = 8
     parallel: int = 4
+    allow_remote: bool = False  # 模型地址默认只能是本机或私网；公网服务要显式打开
     mineru: str = "mineru"
     bilingual: bool = True
     preflight: str = "stop"  # 翻译前结构体检发现严重问题时：stop 停下（不调模型）；warn 只记录
@@ -46,7 +48,7 @@ def load(path):
         if key in raw:
             setattr(cfg, key, raw[key])
     for section, keys in ((s, ("chapter_words", "figure_word", "headings")),
-                          (llm, ("model", "batch", "parallel")),
+                          (llm, ("model", "batch", "parallel", "allow_remote")),
                           (render, ("bilingual", "font_regular", "font_bold")),
                           (qa, ("preflight",))):
         for key in keys:
@@ -58,6 +60,10 @@ def load(path):
         cfg.mineru = str(rel(mineru["bin"])) if "/" in mineru["bin"] else mineru["bin"]
     if cfg.ui_labels not in ("auto", "translate", "both"):
         raise SystemExit(f"{path}: ui_labels 只能是 auto、translate 或 both，现在是 {cfg.ui_labels!r}")
+    if not isinstance(cfg.allow_remote, bool):
+        raise SystemExit(f"{path}: [llm] allow_remote 只能是 true 或 false")
+    if not re.match(r"https?://[^/\s]+", cfg.llm_url):
+        raise SystemExit(f"{path}: [llm] url 必须是 http:// 或 https:// 开头的完整地址，现在是 {cfg.llm_url!r}")
     if cfg.preflight not in ("stop", "warn"):
         raise SystemExit(f"{path}: [qa] preflight 只能是 stop 或 warn，现在是 {cfg.preflight!r}")
     return cfg
