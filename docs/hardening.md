@@ -40,7 +40,7 @@
 - [x] 质检报告：译文里出现、原文里没有的 URL / HTML 标签
 - [x] 文档：局域网模型服务的安全部署（SSH 隧道、Tailscale、防火墙限制来源）
 
-## 待办（合并后另开分支）
+## 待办（分支 hardening-2，跟踪 issue #9）
 
 - [ ] 方案 B：docker compose（internal 网络、非 root、只读根文件系统、cap_drop）
 - [ ] 锁定清单带哈希、安装时 `--require-hashes`
