@@ -48,7 +48,13 @@ def residue(pdf):
     return found
 
 
-URL = re.compile(r"(?:https?|ftp|file|data|javascript):[A-Za-z0-9\-._~:/?#@!$&*+,;=%]+", re.I)
+URL = re.compile(r"\b(https?|ftp|file|data|javascript):(?://([A-Za-z0-9.-]*))?", re.I)
+
+
+def hosts(text):
+    """文中网址的「协议://主机」。只比主机：网址里的占位符被翻译、Markdown 强调符粘在网址上都不算新网址，
+    而把正文外传必须指向一个原文里没有的主机。"""
+    return {f"{scheme.lower()}://{host.lower().rstrip('.')}" for scheme, host in URL.findall(text)}
 TAG = re.compile(r"<\s*([a-zA-Z][\w-]*)")
 
 
@@ -57,8 +63,7 @@ def added_markup(blocks, zh):
     多半是模型幻觉或原文里藏的指令（提示注入）诱导模型输出的；排版时已无害化，但译文本身值得核对。"""
     out = []
     for src, cn in zip(blocks, zh):
-        urls = lambda text: {u.rstrip(".,;:") for u in URL.findall(text)}
-        new = sorted(urls(cn) - urls(src))
+        new = sorted(hosts(cn) - hosts(src))
         new += sorted({f"<{t.lower()}>" for t in TAG.findall(cn)} - {f"<{t.lower()}>" for t in TAG.findall(src)})
         if new:
             out.append((cn[:60], new))
