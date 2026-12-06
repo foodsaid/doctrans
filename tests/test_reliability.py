@@ -155,3 +155,19 @@ def test_qa_reports_urls_and_tags_the_model_added():
     zh = ["见 *https://example.org/doc*。您", "<table><tr><td>甲</td></tr></table>",
           '普通句子。<img src="http://evil.example/x?d=1">', "登录：https://&lt;客户名称&gt;.eu10.example.cloud"]
     assert qa.added_markup(blocks, zh) == [(zh[2][:60], ["http://evil.example", "<img>"])]
+
+
+def test_qa_does_not_flag_translated_metadata_in_book_catalog_entries():
+    from doctrans import qa
+    blocks = [
+        "A. Example Sample Handbook 2024, 608 pages, hardcover and e-book "
+        "[example.invalid/book](http://example.invalid/book)",
+        "Copyright 2024 Example Publishing, Boston, first edition 2024",
+    ]
+    zh = [
+        "A. Example Sample Handbook 2024, 608 页，精装版和电子书 "
+        "[example.invalid/book](http://example.invalid/book)",
+        blocks[1],
+    ]
+
+    assert qa.untranslated(blocks, zh) == [blocks[1]]

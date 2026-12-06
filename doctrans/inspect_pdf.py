@@ -40,7 +40,10 @@ def suggest(doc):
     hits = collections.Counter(level for w in chapter_words for level, _ in numbers[w])
     bare = False
     if not hits:  # 章名直接以编号开头（「5 Installing …」）、没有章节词：取这种书签最多的一层
-        hits = collections.Counter(level for level, t, _ in toc_entries if re.match(r"^\d{1,2} \S", t.strip()))
+        hits = collections.Counter(
+            level for level, t, _ in toc_entries
+            if re.match(r"^\d{1,2}(?:[.:—–-]\s+|\s+)\S", t.strip())
+        )
         bare = bool(hits)
     depth = max(hits, key=hits.get) if hits else 1
     top = [(title.strip(), page) for level, title, page in toc_entries if level <= depth]

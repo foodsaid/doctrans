@@ -67,6 +67,17 @@ def test_inspect_suggests_ranges_and_writes_draft(tmp_path):
     assert cfg.pages == "1,3-4" and cfg.source_lang == "German" and cfg.chapter_words == ["Kapitel"]
 
 
+def test_suggest_includes_content_after_contents_for_numbered_bookmarks():
+    doc = fitz.open()
+    for _ in range(30):
+        doc.new_page()
+    doc.set_toc([[1, "Cover", 1], [1, "Contents", 7], [2, "Preface", 13],
+                 [2, "1: Introduction", 19], [3, "1.1 Overview", 20],
+                 [2, "2: Replication", 25], [3, "2.1 Setup", 26]])
+
+    assert suggest(doc) == ("1-6,13-30", None, [], "bookmarks")
+
+
 def test_end_to_end_with_fake_model(book, monkeypatch):
     monkeypatch.setattr(translate, "ask_json", fake_ask_json)
     cfg = config.load(book)

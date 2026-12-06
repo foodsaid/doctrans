@@ -15,9 +15,12 @@ NOT_PROSE = re.compile(r"\]\([^)]*\)|https?://\S+|`[^`]*`|```.*?```|「[^」]*�
 def untranslated(blocks, zh):
     """拉丁字母多、中文极少的正文段视为疑似漏译（标题、图片、表格、代码除外）。"""
     out = []
-    for cn in zh:
+    for src, cn in zip(blocks, zh):
         if cn.startswith(("![", "<", "#", "```", "|", "[")) or "<table" in cn:
             continue  # 图片、表格、代码、链接里的原文多是界面数据，不算漏译
+        catalog = re.search(r"\b(\d+)\s+pages?,\s*hardcover and e-book\b", src, re.I)
+        if catalog and re.search(rf"(?<!\d){catalog.group(1)}\s*页.{{0,20}}精装版和电子书", cn):
+            continue  # 书目标题、作者名保留原文；已翻译的页数和装帧信息不算漏译
         prose = NOT_PROSE.sub(" ", cn)  # 链接、网址、路径、代码、界面标签本来就保留原文
         if len(LATIN.findall(prose)) >= 40 and len(CJK.findall(prose)) < len(prose) * 0.1:
             out.append(cn)
