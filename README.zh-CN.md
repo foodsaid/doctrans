@@ -2,7 +2,7 @@
 
 [English](README.md) | **中文**
 
-本地批量把长篇外文 PDF（书、手册）翻译成中文，并按原书版式重新排版。全程离线：本地 MinerU 解析，本地模型（Ollama 等 OpenAI 兼容接口）翻译，WeasyPrint 排版。
+本地批量把长篇外文 PDF（书、手册）翻译成中文，并按原书版式重新排版。MinerU 解析和 WeasyPrint 排版都在本机运行；翻译发送到配置的模型服务。默认只允许本机或私网模型地址，公网地址需在配置中显式设置 `allow_remote = true`；请求不走系统代理。
 
 输出（每份文档一个目录）：
 
@@ -43,7 +43,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[te
 uv tool install --python 3.12 --editable .    # 把 dt 和 doctrans 装到 PATH 上
 ```
 
-- **MinerU 4.x** 装成独立工具（`uv tool install --python 3.12 mineru`），然后锁定本地模式：
+- **MinerU 4.x** 装成独立工具，当前已验证版本为 4.3.0：`uv tool install --python 3.12 mineru==4.3.0`（其他版本先按[依赖升级流程](docs/dependencies.md)验证），然后锁定本地模式：
   `mineru config set parse_server.local.mode managed`、`mineru telemetry disable`、`mineru-kit models download --tier standard`。
   `~/.local/bin` 不在 PATH 时，在配置里用 `[mineru] bin` 写绝对路径。
 - **模型服务**：Ollama（Windows/macOS/Linux 均可），推荐 27B 级模型。程序会关闭思考模式。
@@ -90,7 +90,8 @@ dt stop           # 停止；已翻译的段落有缓存，重新执行同一条
 ```bash
 cd ~/doctrans-data
 doctrans inspect inbox/*.pdf                       # 1. 体检，生成 configs/<名>.toml 草稿
-#    核对草稿：页码范围（原目录、索引、简明目录已跳过）、domain、章节词
+#    核对建议页码范围：能识别「1: Introduction」等编号书签；确认正文页完整，原目录和识别到的索引页已跳过
+#    同名配置不会覆盖；检查 domain、章节词
 doctrans glossary configs/xxx.toml 1035-1052 -o glossary/xxx/index.csv   # 2. 可选：从书后索引生成术语表
 #    另建 glossary/xxx/manual.csv 写核心术语（文件名排序在前的优先）
 doctrans run configs/xxx.toml                      # 3. 先把 pages 改成一章试跑，满意后改回全书

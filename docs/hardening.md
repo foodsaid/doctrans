@@ -51,5 +51,5 @@
 - [ ] 可用性：心跳与卡死检测、磁盘预检、模型预热、完成通知、status.json
 - [ ] 可选 API key（`api_key_env`）
 - [ ] MinerU 本地服务监听地址检查（4.3.0 实测：主服务走 Unix 套接字、TCP 关闭，解析端监听 127.0.0.1:16580；可把这一项加进隐私检查）
-- [ ] 文档改为 `uv tool install mineru==<已验证版本>`，与 dependencies.md 的验证流程挂钩
+- [x] 文档按已验证版本安装 MinerU（当前为 4.3.0），并与 `docs/dependencies.md` 的验证流程挂钩
 - [ ] doctor 提示 Ollama 的 `OLLAMA_NUM_PARALLEL` 与配置 `parallel` 的匹配（只能对本机 Ollama 做）

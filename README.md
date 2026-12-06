@@ -2,7 +2,7 @@
 
 **English** | [中文](README.zh-CN.md)
 
-Translate long PDFs (books, manuals) into Chinese and re-typeset them as a readable book, entirely on your own machine. Parsing runs on a local [MinerU](https://github.com/opendatalab/MinerU), translation on a local model (Ollama or any OpenAI-compatible endpoint), layout on WeasyPrint. No document content leaves your computer.
+Translate long PDFs (books, manuals) into Chinese and re-typeset them as a readable book. Parsing and layout run locally; translation is sent to the configured model endpoint. By default, only loopback and private-network endpoints are allowed; public endpoints require explicitly setting `allow_remote = true`. Requests bypass system proxies.
 
 > Status: alpha. The target language is currently fixed to Simplified Chinese; source documents in German and English have been tested. Most of the documentation is in Chinese for now.
 
@@ -53,7 +53,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[te
 uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
 ```
 
-- **MinerU 4.x** as a standalone tool: `uv tool install --python 3.12 mineru`, then lock it to local mode:
+- **MinerU 4.x** as a standalone tool: install the currently verified version with `uv tool install --python 3.12 mineru==4.3.0` (see [the dependency guide](docs/dependencies.md)), then lock it to local mode:
   `mineru config set parse_server.local.mode managed`, `mineru telemetry disable`, `mineru-kit models download --tier standard`.
 - **Model server**: Ollama on Windows, macOS or Linux. A 27B-class model is recommended (about 16 GB of VRAM); smaller models work with lower quality. Thinking mode is switched off by doctrans.
 - **Fonts**: Microsoft YaHei on WSL/Windows, PingFang or Noto Sans CJK on macOS/Linux, or set font files in the config.
@@ -99,7 +99,9 @@ Step by step, for finer control:
 ```bash
 cd ~/doctrans-data
 doctrans inspect inbox/*.pdf                # 1. inspect, write a draft configs/<name>.toml
-#    review the draft: page ranges (original TOC and index are skipped), domain, chapter words
+#    review the suggested page range: numbered bookmarks such as "1: Introduction" are recognized;
+#    confirm all body pages are included (recognized original TOC and index are skipped)
+#    existing configs are not overwritten
 doctrans glossary configs/xxx.toml 1035-1052 -o glossary/xxx/index.csv   # 2. optional: glossary from the index pages
 doctrans run configs/xxx.toml               # 3. try one chapter first, then the whole book
 doctrans run configs/*.toml                 # 4. batch: documents are queued, one failure does not stop the rest

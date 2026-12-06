@@ -36,7 +36,13 @@ PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上�
 | 系统库 Pango | WeasyPrint 的排版引擎 | 发行版自带 | — |
 | 中文字体 | 排版 | 微软雅黑 / Noto Sans CJK / 苹方 | 常规体 + 粗体 |
 
-推荐把 MinerU 装成独立工具，方便多个项目共用：`uv tool install mineru`，升级 `uv tool install --force mineru@latest`（装时指定过版本号的，`uv tool upgrade` 不会升级 MinerU 本身）。
+推荐把 MinerU 装成独立工具，方便多个项目共用，并固定到已验证版本。当前已验证版本为 4.3.0：
+
+```bash
+uv tool install --python 3.12 mineru==4.3.0
+```
+
+升级时按[操作手册第 7.4 节](manual.md)验证候选版本；确认通过后更新上表，再用 `uv tool install --force --python 3.12 mineru==4.3.0` 安装（把 `4.3.0` 换成上表中的已验证版本）。不要在常规安装流程中使用未固定版本的 `mineru` 或 `@latest`。
 
 ## 3. 自动监控
 
