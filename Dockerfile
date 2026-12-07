@@ -3,7 +3,7 @@
 # doctrans 本身不打包安装（打包要临时下载 setuptools，版本不受锁定清单约束），直接把源码放进 PYTHONPATH。
 # 升级：改下面的 digest（Dependabot 会提 PR）；MinerU 版本按 docs/dependencies.md 验证后重新生成 docker/requirements-mineru.txt。
 
-FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+FROM python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
