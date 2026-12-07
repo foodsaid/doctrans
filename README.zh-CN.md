@@ -39,7 +39,7 @@
 ```bash
 git clone <本仓库> && cd doctrans
 git config core.hooksPath .githooks
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[test]"
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
 uv tool install --python 3.12 --editable .    # 把 dt 和 doctrans 装到 PATH 上
 ```
 

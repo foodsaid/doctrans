@@ -31,7 +31,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
-      - run: uv venv --clear .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
+      - run: uv venv --clear .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
       - run: .venv/bin/pytest -q
         env:
           DYLD_FALLBACK_LIBRARY_PATH: /opt/homebrew/lib

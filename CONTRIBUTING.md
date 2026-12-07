@@ -28,7 +28,7 @@ git config core.hooksPath .githooks     # 启用本地防泄露钩子（克隆�
 ```
 
 ```bash
-uv pip install --python .venv/bin/python -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
+uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
 ```
 
 ```bash

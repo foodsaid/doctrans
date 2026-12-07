@@ -43,7 +43,7 @@
 ## 待办（合并后另开分支）
 
 - [ ] 方案 B：docker compose（internal 网络、非 root、只读根文件系统、cap_drop）
-- [ ] 锁定清单带哈希、安装时 `--require-hashes`
+- [x] 锁定清单带哈希、安装时 `--require-hashes`
 - [ ] 发布产物来源证明（attest-build-provenance）与 SHA256SUMS；发布任务放进需人工批准的 environment
 - [ ] gitleaks 密钥扫描
 - [ ] 对 MinerU 工具环境跑 pip-audit

@@ -49,7 +49,7 @@ Three guards keep it that way: a whitelist `.gitignore`, a pre-commit hook that 
 ```bash
 git clone <this repo> && cd doctrans
 git config core.hooksPath .githooks
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[test]"
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
 uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
 ```
 

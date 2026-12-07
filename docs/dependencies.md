@@ -17,12 +17,14 @@
 **锁定清单**：`requirements.txt`（运行）和 `requirements-dev.txt`（运行 + 开发）把上面三个包连同它们的间接依赖全部钉死到具体版本。CI 用锁定清单安装，所以"测试通过"指的就是这一组版本。两个文件由工具生成，不要手改：
 
 ```bash
-uv pip compile pyproject.toml --universal --python-version 3.11 -o requirements.txt --no-header
+uv pip compile pyproject.toml --universal --python-version 3.11 -o requirements.txt --no-header --generate-hashes
 ```
 
 ```bash
-uv pip compile pyproject.toml --extra test --universal --python-version 3.11 -o requirements-dev.txt --no-header
+uv pip compile pyproject.toml --extra test --universal --python-version 3.11 -o requirements-dev.txt --no-header --generate-hashes
 ```
+
+锁定清单里每个包都带下载文件的 SHA256。安装时加 `--require-hashes`（CI、发布流程和 README 里的安装命令都这样做）：下载到的文件和生成清单时的不一致（镜像被篡改、同版本号被替换）就拒绝安装。Dependabot 升级时会一并更新哈希。
 
 PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上限设为 `<2`。WeasyPrint 几乎每次发版都升大版本、常有破坏性变化，同样设上限 `<71`；下限 70 是因为排版只读本地文件的防护用到了 70 起才有的 `URLFetcher` 类。验证步骤见第 4 节，通过后再放开。
 
@@ -56,7 +58,7 @@ uv tool install --python 3.12 mineru==4.3.0
 ## 4. 正常升级（每月或按需）
 
 1. 重新生成两个锁定清单（第 1 节的两条命令）。
-2. `uv pip install --python .venv/bin/python -r requirements-dev.txt`，跑 `pytest -q` 和 `ruff check`。
+2. `uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt`，跑 `pytest -q` 和 `ruff check`。
 3. 拿一份已翻译完的文档做回归：`doctrans render`，对比质检报告里的页数、书签数、残留标记数。排版依赖升级后页数可能有 ±1% 的变化，属正常。
 4. 更新本文件的"已验证版本"，提 PR。
 
@@ -70,11 +72,11 @@ uv tool install --python 3.12 mineru==4.3.0
 2. **只升这一个包**（不顺带升别的，缩小变更面）：
 
    ```bash
-   uv pip compile pyproject.toml --universal --python-version 3.11 -o requirements.txt --no-header --upgrade-package 包名
+   uv pip compile pyproject.toml --universal --python-version 3.11 -o requirements.txt --no-header --generate-hashes --upgrade-package 包名
    ```
 
    ```bash
-   uv pip compile pyproject.toml --extra test --universal --python-version 3.11 -o requirements-dev.txt --no-header --upgrade-package 包名
+   uv pip compile pyproject.toml --extra test --universal --python-version 3.11 -o requirements-dev.txt --no-header --generate-hashes --upgrade-package 包名
    ```
 
 3. 本地跑测试，提 PR，标题以 `security:` 开头。CI 全绿即可合并，不必等例行评审排期。

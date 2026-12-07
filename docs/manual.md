@@ -94,7 +94,7 @@ git config core.hooksPath .githooks
 ```
 
 ```bash
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[test]"
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
 ```
 
 把命令装到 PATH 上（之后在任何目录都能用 `dt` 和 `doctrans`，且运行的就是仓库里的当前代码）：
@@ -411,7 +411,7 @@ doctrans render configs/某文档.toml
 ### 7.3 升级 doctrans 本身
 
 ```bash
-cd $DOCTRANS && git pull && uv pip install --python .venv/bin/python -e ".[test]"
+cd $DOCTRANS && git pull && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
 ```
 
 回退：`git log --oneline` 找到之前的提交，`git checkout <提交号>`。
