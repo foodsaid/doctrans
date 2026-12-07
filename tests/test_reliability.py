@@ -418,3 +418,12 @@ def test_purge_refuses_while_something_is_running(tmp_path, monkeypatch):
         with pytest.raises(lock.Busy):
             auto.purge(["Book"], yes=True)
     assert (out / "translate_cache.jsonl").exists()
+
+
+def test_llm_url_environment_variable_overrides_the_config(book, monkeypatch):
+    """容器方式里 DOCTRANS_LLM_URL 指向 compose 里的 ollama，宿主机上生成的配置（写的 localhost）不用改。"""
+    monkeypatch.delenv("DOCTRANS_LLM_URL", raising=False)
+    assert config.load(book).llm_url.startswith("http://localhost:")
+    monkeypatch.setenv("DOCTRANS_LLM_URL", "http://ollama:11434/v1/chat/completions")
+    assert config.load(book).llm_url == "http://ollama:11434/v1/chat/completions"
+    assert config.Config(input=".", output=".").llm_url == "http://ollama:11434/v1/chat/completions"

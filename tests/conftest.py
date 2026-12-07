@@ -27,6 +27,7 @@ def quiet_notifications(monkeypatch):
     """测试里不弹桌面通知、不执行使用者配置的通知命令。"""
     monkeypatch.setenv("DOCTRANS_NOTIFY", "off")
     monkeypatch.delenv("DOCTRANS_NOTIFY_CMD", raising=False)
+    monkeypatch.delenv("DOCTRANS_LLM_URL", raising=False)   # 在容器里跑测试时，不让 compose 设的模型地址影响结果
 
 
 @pytest.fixture(autouse=True)

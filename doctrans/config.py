@@ -1,5 +1,6 @@
 """每份文档一个 TOML 配置。相对路径以配置文件所在目录为基准。字段说明见 examples/example.toml。"""
 import glob
+import os
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -18,7 +19,8 @@ class Config:
     chapter_words: list[str] = field(default_factory=lambda: ["Kapitel", "Anhang"])
     figure_word: str = "Abbildung"
     headings: str = "numbers"  # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签
-    llm_url: str = "http://localhost:11434/v1/chat/completions"
+    # 环境变量 DOCTRANS_LLM_URL 优先于配置里的 [llm] url：容器方式里统一指向 http://ollama:11434，宿主机生成的配置不用改
+    llm_url: str = field(default_factory=lambda: os.environ.get("DOCTRANS_LLM_URL", "http://localhost:11434/v1/chat/completions"))
     model: str = "qwen3.8:27b"
     batch: int = 8
     parallel: int = 4
@@ -57,6 +59,8 @@ def load(path):
                 setattr(cfg, key, section[key])
     if "url" in llm:
         cfg.llm_url = llm["url"]
+    if os.environ.get("DOCTRANS_LLM_URL"):
+        cfg.llm_url = os.environ["DOCTRANS_LLM_URL"]
     if "bin" in mineru:
         cfg.mineru = str(rel(mineru["bin"])) if "/" in mineru["bin"] else mineru["bin"]
     if cfg.ui_labels not in ("auto", "translate", "both"):
