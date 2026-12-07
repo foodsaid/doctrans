@@ -337,7 +337,9 @@ def test_notify_command_gets_the_summary_and_desktop_can_be_turned_off(monkeypat
                       "os.environ['DOCTRANS_RESULT'] + '|' + sys.stdin.read())\n", encoding="utf-8")
     monkeypatch.setenv("DOCTRANS_NOTIFY_CMD", f'"{sys.executable}" "{script}" "{out}"')
     monkeypatch.setattr(notify, "_desktop", lambda *a: pytest.fail("DOCTRANS_NOTIFY=off 时不弹桌面通知"))
-    notify.send("doctrans：1 本完成", "[完成] a.pdf", ok=True, log=quiet)
+    errors = []
+    notify.send("doctrans：1 本完成", "[完成] a.pdf", ok=True, log=errors.append)
+    assert not errors
     assert out.read_text(encoding="utf-8") == "ok|doctrans：1 本完成\n[完成] a.pdf\n"
 
 
@@ -366,7 +368,7 @@ def _purge_workspace(tmp_path, monkeypatch):
     (blobs / "abc").write_bytes(b"copy")
     later = time.time() + 5
     os.utime(out / "zh.pdf", (later, later))                              # 成品比原文和配置新：算完成
-    monkeypatch.setattr(auto.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "Server is not running.", ""))
+    monkeypatch.setattr(auto, "_mineru_running", lambda cfg_paths: None)   # 不替换全局 subprocess.run：锁的存活判断要用
     return pdf, out, blobs
 
 
@@ -391,9 +393,25 @@ def test_purge_all_and_mineru_blobs(tmp_path, monkeypatch):
     assert pdf.exists() and blobs.is_dir() and not any(blobs.iterdir())
 
 
+def test_notify_command_keeps_quoted_windows_paths(monkeypatch):
+    from doctrans import notify
+    monkeypatch.setattr(notify.os, "name", "nt")
+    assert notify.split_command(r'"C:\Program Files\Py\python.exe" "C:\a b\hook.py" --x') == \
+        [r"C:\Program Files\Py\python.exe", r"C:\a b\hook.py", "--x"]
+
+
+def test_mineru_server_state_is_read_from_its_status_command(monkeypatch):
+    def run(text):
+        return lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, text, "")
+    monkeypatch.setattr(auto.subprocess, "run", run("Server is running (pid 9)"))
+    assert auto._mineru_running([]) == "mineru"
+    monkeypatch.setattr(auto.subprocess, "run", run("Server is not running."))
+    assert auto._mineru_running([]) is None
+
+
 def test_purge_refuses_while_something_is_running(tmp_path, monkeypatch):
     pdf, out, blobs = _purge_workspace(tmp_path, monkeypatch)
-    monkeypatch.setattr(auto.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "Server is running (pid 9)", ""))
+    monkeypatch.setattr(auto, "_mineru_running", lambda cfg_paths: "mineru")
     with pytest.raises(SystemExit, match="server stop"):
         auto.purge([], mineru=True, yes=True)
     with lock.Lock(out / ".lock"):                                         # 有进程正在写这本书

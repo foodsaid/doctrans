@@ -45,6 +45,14 @@ def json_str(text):
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def split_command(text):
+    """把 DOCTRANS_NOTIFY_CMD 拆成参数列表。Windows 上按非 POSIX 规则拆（反斜杠是路径分隔符），
+    但那样拆出来的参数还带着两侧引号，要去掉，否则 "C:\\Program Files\\...\\x.exe" 这类带引号的路径执行不了。"""
+    if os.name != "nt":
+        return shlex.split(text)
+    return [a[1:-1] if len(a) >= 2 and a[0] == a[-1] == '"' else a for a in shlex.split(text, posix=False)]
+
+
 def send(title, body, ok=True, log=print):
     if os.environ.get("DOCTRANS_NOTIFY", "").lower() not in ("off", "0", "false", "no"):
         cmd = _desktop(title, body)
@@ -56,9 +64,9 @@ def send(title, body, ok=True, log=print):
     custom = os.environ.get("DOCTRANS_NOTIFY_CMD", "").strip()
     if custom:
         try:
-            argv = shlex.split(custom, posix=os.name != "nt")
+            argv = split_command(custom)
             env = {**os.environ, "DOCTRANS_SUMMARY": f"{title}\n{body}", "DOCTRANS_RESULT": "ok" if ok else "failed"}
-            r = subprocess.run(argv, input=f"{title}\n{body}\n", text=True, env=env, capture_output=True, timeout=60)
+            r = subprocess.run(argv, input=f"{title}\n{body}\n", text=True, encoding="utf-8", env=env, capture_output=True, timeout=60)
             if r.returncode:
                 log(f"通知命令退出码 {r.returncode}：{(r.stderr or r.stdout).strip()[-200:]}")
         except (OSError, ValueError, subprocess.SubprocessError) as e:
