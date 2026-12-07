@@ -438,3 +438,48 @@ def test_mineru_bin_environment_variable_overrides_the_config(book, monkeypatch)
     monkeypatch.setenv("DOCTRANS_MINERU_BIN", "mineru")
     assert config.load(book).mineru == "mineru"
     assert config.Config(input=".", output=".").mineru == "mineru"
+
+
+def _other_container(monkeypatch):
+    """模拟本进程在一个容器里；记录里的 pid 属于同一台机器上的另一个 PID 命名空间。"""
+    monkeypatch.setattr(lock, "namespace", lambda: ("boot-1", "pid:[1111]"))
+    return {"pid": 7, "start": "x", "boot": "boot-1", "pidns": "pid:[2222]", "since": time.time()}
+
+
+def test_lock_held_in_another_container_is_judged_by_its_heartbeat(tmp_path, monkeypatch):
+    holder = _other_container(monkeypatch)
+    path = tmp_path / ".lock"
+    path.write_text(json.dumps(holder), encoding="utf-8")
+    with pytest.raises(lock.Busy, match="另一个容器"):   # 心跳新鲜：pid 在这里查不到也不能抢
+        lock.Lock(path).acquire()
+    old = time.time() - 4 * lock.HEARTBEAT
+    os.utime(path, (old, old))
+    with lock.Lock(path) as held:                         # 3 分钟没心跳：对方已不在
+        assert held.holder()["pidns"] == "pid:[1111]"
+    path.write_text(json.dumps({**holder, "boot": "boot-0"}), encoding="utf-8")
+    with lock.Lock(path):                                 # 机器重启过：直接失效
+        pass
+
+
+def test_lock_heartbeat_refreshes_the_lock_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(lock, "HEARTBEAT", 0.05)
+    path = tmp_path / ".lock"
+    with lock.Lock(path):
+        old = time.time() - 600
+        os.utime(path, (old, old))
+        time.sleep(0.3)
+        assert time.time() - path.stat().st_mtime < 60
+
+
+def test_status_and_stop_leave_a_task_in_another_container_alone(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path))
+    state = {**_other_container(monkeypatch), "group": True, "current": "x.pdf", "log": "l",
+             "started": time.time(), "todo": [], "output": None}
+    auto.state_path().write_text(json.dumps(state), encoding="utf-8")
+    (tmp_path / auto.LOCK_NAME).write_text(json.dumps(state), encoding="utf-8")
+    monkeypatch.setattr(auto.os, "killpg", lambda *a: pytest.fail("不该停别的进程"), raising=False)
+    monkeypatch.setattr(auto.os, "kill", lambda *a: pytest.fail("不该停别的进程"))
+    assert auto.running()["current"] == "x.pdf"
+    auto.stop()
+    assert "另一个容器" in capsys.readouterr().out
+    assert auto.state_path().exists() and (tmp_path / auto.LOCK_NAME).exists()

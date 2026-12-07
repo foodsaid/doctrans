@@ -490,3 +490,8 @@ def test_rejected_request_fails_only_its_batch_and_huge_tables_send_only_the_hea
     assert sent == ["| Name | Date |", "<table><tr><td>Name</td><td>Date</td></tr></table>"]
     assert zh[0].startswith("译| Name | Date |\n| --- | --- |\n| x | 12/22/08 |") and zh[0].count("\n") == pipe.count("\n")
     assert zh[1].count("<tr>") == html.count("<tr>")
+
+
+def test_numbered_chapters_without_chapter_words_or_bookmarks():
+    md = "## 2 Implementing Successful Dashboards\n\nBody.\n\n## 2.1 Scenario\n\nText."
+    assert to_blocks(md, []) == ["# 2 Implementing Successful Dashboards", "Body.", "## 2.1 Scenario", "Text."]

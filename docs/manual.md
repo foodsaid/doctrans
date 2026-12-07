@@ -215,7 +215,7 @@ $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
 - 下载新的 Ollama 模型：临时启动宿主机服务 `sudo systemctl start ollama && ollama pull 模型名 && sudo systemctl stop ollama`，再 `docker compose restart ollama`。
 - Ollama 在局域网另一台机器上时：`.env` 里改 `COMPOSE_PROFILES=ollama-gateway` 并设 `OLLAMA_UPSTREAM=IP:11434`。网关只转发到这一个地址。
 - `~/.mineru` 必须只有你自己可写（`chmod 700 ~/.mineru`），否则 MinerU 拒绝启动。
-- 前台命令把实时输出显示在当前终端，完整日志写入 `work/<书名>/run.log`。这是一次性容器；不要另开一个 `docker compose run --rm doctrans status` 来查看运行中的任务，新容器有独立 PID namespace，可能误判并清除共享状态。需要观察时查看运行命令的终端、`run.log` 或 `docker ps`。
+- 前台命令把实时输出显示在当前终端，完整日志写入 `work/<书名>/run.log`。可以另开一个 `docker compose run --rm doctrans status` 查看运行中的任务：别的容器里的任务按锁文件心跳判断（每分钟刷新，3 分钟没刷新才算已退出）。要停任务，到运行它的终端按 Ctrl+C，或 `docker stop` 那个容器。
 - 完成通知的桌面弹窗在容器里不可用。
 
 ## 4. 日常操作：翻译一份新文档
