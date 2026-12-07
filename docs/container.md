@@ -1,6 +1,6 @@
-# 方案 B：容器化与网络隔离（待决策）
+# 方案 B：容器化与网络隔离
 
-状态：**方案已定，未实施**。决策见第 4 节（D0–D7 均已确定），实施后在本机（WSL2 + Docker Engine + NVIDIA）充分验证；第 7 节是验证时要实测的点。
+状态：**已实施，待本机验证**。决策见第 4 节；实现在 `Dockerfile`、`compose.yaml`、`compose.gpu.yaml`、`docker/`，用法见操作手册 3.6 节。合并前在本机（WSL2 + Docker Engine + NVIDIA）按第 7 节验证。
 
 ## 1. 目标
 
@@ -32,7 +32,7 @@ doctrans 用子进程调用 `mineru` 命令行，命令行再通过 Unix 套接�
   Ollama 模型始终在宿主机上下载（ollama pull），容器只读挂载（D7）
 ```
 
-`compose.yaml` 要点（草稿，未验证）：
+下面是最初的草稿，实际文件以仓库里的 `compose.yaml` 为准（第 8 节记录了实施时的调整）：
 
 ```yaml
 networks:
@@ -155,3 +155,16 @@ volumes: {mineru-home: {}}
 | V6 | 成品一致：同一本书容器方式和本机方式的质检报告（页数、书签数、残留标记）一致 | 不一致时先查字体（容器里装 Noto Sans CJK，本机 WSL 用微软雅黑） |
 
 镜像来源（D4）：先本地构建；以后需要再考虑发布到 GHCR。
+
+## 8. 实施记录（2026-12-07）
+
+实施时在没有 GPU 的 Linux 环境里实测过的结论，和对草稿的调整：
+
+- **MinerU 4.3.0 不依赖 torch**：用 onnxruntime 和 llama.cpp，镜像不含 apt 依赖时约 1.6GB，比估计的 10GB 小得多。GPU 加速可能走 Vulkan（onnxruntime 的 WebGPU 执行器），所以 `compose.gpu.yaml` 给 doctrans 容器开了 `graphics` 能力；能否真的用上 GPU 是 V3 要验证的。
+- **MinerU 的设置存在 `~/.mineru/config.yaml`**：挂载宿主机的 `~/.mineru`，本地模式和遥测设置随之带进容器。只读根文件系统、非 root 用户下服务能正常启动。目录必须只有本人可写，否则 MinerU 拒绝启动（安全设计，文档已注明）。
+- **不打包安装 doctrans**：打包要临时下载 setuptools，版本不受锁定清单约束；改为把源码放进 `PYTHONPATH`。依赖用 pip 按带哈希的锁定清单安装（不额外引入 uv 镜像）。
+- **模型地址**：新增环境变量 `DOCTRANS_LLM_URL`，优先于配置里的 `[llm] url`，容器里指向 `http://ollama:11434`，宿主机生成的配置不用改。
+- **Ollama 容器**：模型目录只读挂载时，目录里必须已有 `blobs/` 和 `manifests/`（宿主机下载过模型就有）；加了 `OLLAMA_NOPRUNE=1`（启动不清理）和 `OLLAMA_NO_CLOUD=1`（关掉默认开启的云端模型功能，书稿不能发往 ollama.com）。
+- **隔离实测通过（V5 部分）**：两种模式下 doctrans 容器连不上公网（IP 直连和域名都不行），连得上 `ollama:11434`；网关模式只转发到 `OLLAMA_UPSTREAM`。CI 的 `Container` 工作流每次改动和每周都会重测。
+- 未实测：GPU（V1–V3）、真实文档（V6），以及完整镜像里的排版（实测环境拿不到 Debian 软件源，由 CI 构建验证）。
+

@@ -1,0 +1,15 @@
+# NVIDIA 显卡（WSL2 / Linux + NVIDIA Container Toolkit）。由 .env 里的 COMPOSE_FILE=compose.yaml:compose.gpu.yaml 带上。
+# MinerU 4.3.0 用 onnxruntime 和 llama.cpp，GPU 加速可能走 Vulkan，所以 doctrans 容器要 graphics 能力（见 docs/container.md V3）
+services:
+  doctrans:
+    environment:
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility,graphics
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]

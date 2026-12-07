@@ -45,6 +45,7 @@ def test_every_documented_mineru_install_uses_the_verified_version():
     """CI 的 mineru-audit 从 dependencies.md 的「当前已验证版本为」读版本；各处安装命令必须和它一致。"""
     deps = (ROOT / "docs" / "dependencies.md").read_text(encoding="utf-8")
     verified = re.search(r"当前已验证版本为 ([0-9][0-9.]*[0-9])", deps).group(1)
-    for name in ("README.md", "README.zh-CN.md", "docs/manual.md", "docs/dependencies.md", "skill/SKILL.md"):
+    for name in ("README.md", "README.zh-CN.md", "docs/manual.md", "docs/dependencies.md", "skill/SKILL.md",
+                 "docker/requirements-mineru.txt"):
         for version in re.findall(r"mineru==([0-9][0-9.]*[0-9])", (ROOT / name).read_text(encoding="utf-8")):
             assert version == verified, f"{name} 里写的是 mineru=={version}，已验证版本是 {verified}"

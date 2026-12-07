@@ -26,6 +26,8 @@
 
 ### 新增
 
+- **容器方式（方案 B，可选，只用于 WSL2 / Linux）**：`Dockerfile`、`compose.yaml`、`compose.gpu.yaml`。doctrans 和 MinerU 在一个容器里，Ollama 在另一个容器里（只读挂载宿主机已下载的模型，关闭云端模型功能），两者所在网络没有出口；Ollama 在局域网另一台机器上时，用只转发到那一个地址的网关。容器非 root、只读根文件系统、去掉全部 capability；基础镜像按 digest 钉死，Python 依赖（含新增的 MinerU 锁定清单 `docker/requirements-mineru.txt`）带哈希安装。新增 CI 工作流 `Container`：构建镜像，确认排版和 MinerU 可用、容器连不上公网只连得上 Ollama。用法见操作手册 3.6 节。
+- 环境变量 `DOCTRANS_LLM_URL`：优先于配置里的 `[llm] url`（容器方式里统一指向 compose 里的 Ollama）。
 - 隐私检查新增一项：MinerU 本地服务只能监听本机地址。发现它监听在 0.0.0.0 或局域网地址（同一网络里的机器能提交解析、取回文档）时拒绝运行。Linux/WSL 读 `/proc`，macOS 用 `lsof`；原生 Windows 暂不支持，`doctrans doctor` 会注明。
 - `doctrans doctor`：模型服务在本机时，读取 Ollama 的 `OLLAMA_NUM_PARALLEL`，和配置的 `parallel` 不匹配时提示（多出的请求会排队，排队时间算进超时）。
 - 配置 `[llm] api_key_env`：模型服务需要 API key 时，写存放 key 的环境变量名（如 `DOCTRANS_API_KEY`）。key 只从环境变量读取，以 `Authorization: Bearer` 发送，不写进配置、日志和缓存；变量没设置时在发出任何内容前停下。服务返回 401/403 时提示检查 key。

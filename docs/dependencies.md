@@ -33,7 +33,7 @@ PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上�
 | 工具 | 用途 | 已验证版本 | doctrans 用到的接口 |
 |---|---|---|---|
 | MinerU | 本地解析 PDF | 4.1.3、4.2.2、4.3.0 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`、`read -f image` |
-| Ollama | 本地运行翻译模型 | 0.40.x | OpenAI 兼容接口 `/v1/chat/completions`，参数 `reasoning_effort: "none"` |
+| Ollama | 本地运行翻译模型（容器方式用镜像 `ollama/ollama:0.40.9`，按 digest 钉死） | 0.40.x | OpenAI 兼容接口 `/v1/chat/completions`，参数 `reasoning_effort: "none"` |
 | 翻译模型 | 翻译 | qwen3.8:27b | 能按要求输出 JSON 数组即可 |
 | 系统库 Pango | WeasyPrint 的排版引擎 | 发行版自带 | — |
 | 中文字体 | 排版 | 微软雅黑 / Noto Sans CJK / 苹方 | 常规体 + 粗体 |
@@ -46,6 +46,19 @@ uv tool install --python 3.12 mineru==4.3.0
 
 升级时按[操作手册第 7.4 节](manual.md)验证候选版本；确认通过后更新上表，再用 `uv tool install --force --python 3.12 mineru==4.3.0` 安装（把 `4.3.0` 换成上表中的已验证版本）。不要在常规安装流程中使用未固定版本的 `mineru` 或 `@latest`。
 
+### 2.1 容器方式的依赖
+
+容器方式（[container.md](container.md)）把同样的东西钉死在镜像里：
+
+- 基础镜像 `python:3.12-slim-bookworm`、`ollama/ollama`、`alpine/socat` 都按 digest 钉死在 `Dockerfile` 和 `compose.yaml` 里，Dependabot 每周检查（Ollama 只自动跟修订版）。
+- doctrans 的依赖用 `requirements.txt`；MinerU 用单独的锁定清单 `docker/requirements-mineru.txt`，都带哈希、`--require-hashes` 安装。MinerU 换已验证版本时重新生成（把 `4.3.0` 换成新版本号）：
+
+```bash
+echo "mineru==4.3.0" | uv pip compile - --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --generate-hashes --no-header -o docker/requirements-mineru.txt
+```
+
+测试会检查这份清单里的 MinerU 版本和本节的已验证版本一致。
+
 ## 3. 自动监控
 
 | 机制 | 做什么 | 频率 |
@@ -54,7 +67,8 @@ uv tool install --python 3.12 mineru==4.3.0
 | Dependabot 版本更新 | Python 依赖和 GitHub Actions 有新版本时开 PR（同类合并成一个） | 每周 |
 | CI `audit` 任务 | 用 pip-audit 按锁定清单查已知漏洞 | 每次推送 + 每周 |
 | CI `latest-deps` 任务 | 不用锁定清单、装最新版跑测试，提前发现即将到来的不兼容 | 每周 |
-| CI `mineru-audit` 任务 | 按本文件第 2 节的已验证版本解析 MinerU 的全部依赖，用 pip-audit 查已知漏洞（不作门禁，失败时评估是否升级 MinerU） | 每周 |
+| CI `mineru-audit` 任务 | 按本文件第 2 节的已验证版本解析 MinerU 的全部依赖，连同容器用的 `docker/requirements-mineru.txt`，用 pip-audit 查已知漏洞（不作门禁，失败时评估是否升级 MinerU） | 每周 |
+| CI `Container` 工作流 | 构建镜像，确认排版和 MinerU 可用、doctrans 容器连不上公网只连得上 Ollama | 改了容器相关文件时 + 每周 |
 
 本机实际安装的 MinerU 工具环境（可能和 CI 解析的不完全相同，比如安装时间不同）用下面两条命令检查。只把包名和版本号发给漏洞数据库，不涉及任何文档：
 

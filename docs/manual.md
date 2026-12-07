@@ -165,6 +165,58 @@ $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
 - **并发**：模型服务在本机时，读取 Ollama 的 `OLLAMA_NUM_PARALLEL` 和配置的 `parallel` 对照。Ollama 同时只处理这么多请求，多出的排队，排队时间也算进超时。提示不一致时，按提示改其中一边（在 Linux 的 systemd 下：`sudo systemctl edit ollama`，加 `Environment="OLLAMA_NUM_PARALLEL=4"`，再 `sudo systemctl restart ollama`）。
 - **监听地址**：MinerU 解析端监听在 0.0.0.0 或局域网地址时，局域网里别的机器能提交解析、取回文档，doctrans 会拒绝运行。Linux/WSL 读 `/proc`，macOS 用 `lsof`；原生 Windows 上查不了，会注明。
 
+### 3.6 容器方式（可选，只用于 WSL2 / Linux）
+
+在本机安装之外的第二种运行方式：doctrans 和 MinerU 在一个容器里，Ollama 在另一个容器里，两者所在的网络**没有出口**。即使某个依赖或 MinerU 自己想联网，也发不出去，书稿最多只能到达 Ollama。设计和决策见 [container.md](container.md)。macOS 继续用本机安装（容器里用不到 Apple 显卡）。
+
+前提：WSL2 / Linux 里装了 Docker Engine 和 NVIDIA Container Toolkit（不用 Docker Desktop），本机已经按 3.2、3.3 节装过 MinerU 模型和 Ollama 模型（容器直接用这些目录，不重复下载）。
+
+1. 停掉宿主机的 ollama 服务（容器里的 Ollama 只读挂载同一个模型目录，两边同时跑会多占一份显存）：
+
+   ```bash
+   sudo systemctl disable --now ollama
+   ```
+
+2. 准备设置文件，按注释改路径（工作区、`~/.mineru`、Ollama 模型目录、`id -u`/`id -g`）：
+
+   ```bash
+   cd $DOCTRANS && cp docker/env.example .env
+   ```
+
+3. 构建镜像（需要联网，约十分钟）：
+
+   ```bash
+   docker compose build
+   ```
+
+4. 检查隔离和环境：
+
+   ```bash
+   docker compose up -d ollama && docker compose run --rm --entrypoint python doctrans /opt/check/isolation_check.py --expect-ollama
+   ```
+
+   ```bash
+   docker compose run --rm doctrans doctor
+   ```
+
+5. 日常使用（命令和 `dt` 一样，容器里用前台模式）：
+
+   ```bash
+   docker compose run --rm doctrans inbox --fg
+   ```
+
+   ```bash
+   docker compose run --rm doctrans "书名.pdf" --fg
+   ```
+
+说明：
+
+- 书的配置不用改：容器里用环境变量 `DOCTRANS_LLM_URL` 把模型地址统一指向 `http://ollama:11434`，覆盖配置里的 `[llm] url`。
+- 下载新的 Ollama 模型：临时启动宿主机服务 `sudo systemctl start ollama && ollama pull 模型名 && sudo systemctl stop ollama`，再 `docker compose restart ollama`。
+- Ollama 在局域网另一台机器上时：`.env` 里改 `COMPOSE_PROFILES=ollama-gateway` 并设 `OLLAMA_UPSTREAM=IP:11434`。网关只转发到这一个地址。
+- `~/.mineru` 必须只有你自己可写（`chmod 700 ~/.mineru`），否则 MinerU 拒绝启动。
+- 完成通知的桌面弹窗在容器里不可用；`dt status` 换成 `docker compose run --rm doctrans status`。
+
 ## 4. 日常操作：翻译一份新文档
 
 ### 4.0 最简用法：一条命令

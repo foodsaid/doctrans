@@ -1,0 +1,8 @@
+# 白名单：构建上下文里只放镜像需要的文件，书稿、配置、输出即使误放进仓库目录也进不了镜像
+*
+!doctrans/
+!pyproject.toml
+!requirements.txt
+!docker/requirements-mineru.txt
+!docker/isolation_check.py
+doctrans/__pycache__

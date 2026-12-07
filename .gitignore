@@ -18,6 +18,14 @@
 !CHANGELOG.md
 !requirements.txt
 !requirements-dev.txt
+!Dockerfile
+!.dockerignore
+!compose.yaml
+!compose.gpu.yaml
+!docker/
+!docker/requirements-mineru.txt
+!docker/*.py
+!docker/env.example
 !doctrans/
 !doctrans/*.py
 !doctrans/*.css
