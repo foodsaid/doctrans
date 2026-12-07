@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - run: brew install pango
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
       - run: uv venv --clear .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
@@ -46,7 +46,7 @@ jobs:
         with:
           fetch-depth: 0   # 发版说明要对比上一个版本标签
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: 版本号与标签一致
         run: |
           version=$(grep -m1 '^version = ' pyproject.toml | cut -d'"' -f2)
