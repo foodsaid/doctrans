@@ -544,12 +544,12 @@ distro==1.9.0 \
     --hash=sha256:2fa77c6fd8940f116ee1d6b94a2f90b13b5ea8d019b98bc8bafdcabcdd9bdbed \
     --hash=sha256:7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2
     # via openai
-docvortex==0.7.2 \
-    --hash=sha256:6419ef2ea54fccab23337e7edb40483d9c294274e3dc618a8dc98e983aa40c44 \
-    --hash=sha256:952187e57af69aa4f501111691eae1e28b6e8d8427ef963b020b3cbcdce52e33 \
-    --hash=sha256:d2bd00b1e55dd6da49ae41e708a90cea63aa9abda70fc115f6c35a9f11a3444b \
-    --hash=sha256:db80398e01af5af07238cddc8901b4ab583d751106b941ec3952a29f99a9233b \
-    --hash=sha256:fcecfeeba9515f4ded5b6675510293b482aba34ed3a24d076a99392ec93c7d84
+docvortex==0.8.0 \
+    --hash=sha256:0543ed52b921dfe1de04efd4ef8315e6d0e9992a36d570da6dbea438c92808ef \
+    --hash=sha256:80eafb3e8eee1a3e7dc21c2c59d772e5f6ed4f2a59e4d02a44022f6e269384a9 \
+    --hash=sha256:c1cf0f8ca824e5e2c4cb2f5e9be656efe7ec4d0e207c4a3f8313976e33a01b25 \
+    --hash=sha256:c333fd4bbbb189058ce4cf809faa7d6e10fb09f37b42bca1970049a4b8e498dd \
+    --hash=sha256:c618e9c3be5cfd0dbe3c15dc51d89473932355516a930bd4aa1252a63acfc8b0
     # via mineru
 et-xmlfile==2.0.0 \
     --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa \
@@ -2167,9 +2167,9 @@ rl-accel==0.9.3 \
     --hash=sha256:e6ba029e732d58acecb6957c13ccb678d0bfc0b96a26ec14a8482b11fc137513 \
     --hash=sha256:e83b60140254807ee2bede17906b1c19d4dd7073310576172c8a296c2888eb0d
     # via reportlab
-safehttpx==0.1.7 \
-    --hash=sha256:c4f4a162db6993464d7ca3d7cc4af0ffc6515a606dfd220b9f82c6945d869cde \
-    --hash=sha256:db201c0978c41eddb8bb480f3eee59dd67304fdd91646035e9d9a720049a9d23
+safehttpx==0.2.0 \
+    --hash=sha256:bd698a5a1730777040ccfdac0aef7a7bdb10f59931796c4c99c003dc90dff281 \
+    --hash=sha256:ffb8a246ea541abd79febba40591e3fc380380636f75376c0dff0aed6e3d7e29
     # via gradio
 semantic-version==2.10.0 \
     --hash=sha256:bdabb6d336998cbb378d4b9db3a4b56a1e3235701dc05ea2690d9a997ed5041c \
@@ -2293,9 +2293,9 @@ tokenizers==0.23.3 \
     --hash=sha256:ec82e80e65a862275b97c3d90b7a523df8d9519ee48aeb4e9625b2cc909274e0 \
     --hash=sha256:efa3d7318406b4d115dce61ad5061953f1f44b128e79c020ce4615d763e23b6e
     # via mineru
-tomlkit==0.14.0 \
-    --hash=sha256:592064ed85b40fa213469f81ac584f67a4f2992509a7c3ea2d632208623a3680 \
-    --hash=sha256:cf00efca415dbd57575befb1f6634c4f42d2d87dbba376128adb42c121b87064
+tomlkit==0.15.3 \
+    --hash=sha256:a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1 \
+    --hash=sha256:b3c3020ec1a4bd469d12e31fb4da938e7f6ba758cdbec3fd9047db63120eaf81
     # via gradio
 tqdm==4.70.1 \
     --hash=sha256:c293e525e6fef9c20e8728fd4612df02a0aa31bb5fe91ecd93e123b1b7bffa73 \
