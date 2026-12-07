@@ -20,7 +20,7 @@ pydyf==0.13.0
     # via weasyprint
 pymupdf==1.28.2
     # via doctrans (pyproject.toml)
-pyphen==0.18.1
+pyphen==0.19.0
     # via weasyprint
 tinycss2==1.5.1
     # via
