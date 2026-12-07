@@ -21,6 +21,7 @@
 
 - 锁定清单 `requirements.txt`、`requirements-dev.txt` 带上每个包的 SHA256，CI、发布流程和文档里的安装命令都用 `--require-hashes` 安装：下载到的文件与锁定时不一致就拒绝安装。
 - CI 新增「密钥扫描」：用 gitleaks 扫全部提交历史里的 API key、令牌和私钥（二进制按版本下载并校验 SHA256，输出打码）。提交钩子在本机装了 gitleaks 时也扫描暂存内容。
+- 发布：Release 附带 `SHA256SUMS`，安装包和 `requirements.txt` 都有来源证明（SLSA build provenance，可用 `gh attestation verify` 验证）；发布任务放进 `release` environment，需维护者批准后才创建 Release。验证方法见 `docs/releasing.md` 第 5 节。
 
 ### 修复
 
