@@ -42,7 +42,7 @@
 
 ## 第二轮（issue #9）
 
-- [ ] 方案 B：docker compose（internal 网络、非 root、只读根文件系统、cap_drop）。**方案已出，待决策**，见 [container.md](container.md)
+- [ ] 方案 B：docker compose（internal 网络、非 root、只读根文件系统、cap_drop）。**方案已定（2026-12-07），待实施和本机验证**，见 [container.md](container.md)
 - [x] 锁定清单带哈希、安装时 `--require-hashes`
 - [x] 发布产物来源证明（actions/attest，attest-build-provenance 的后继）与 SHA256SUMS；发布任务放进需人工批准的 environment（批准人要在仓库设置里配，见 releasing.md 第 5 节）
 - [x] gitleaks 密钥扫描（CI 扫全部历史；本机装了 gitleaks 时提交钩子也扫）
@@ -58,5 +58,5 @@
 
 - 仓库设置里给 `release` environment 配 Required reviewers 和 `v*` 标签规则（[releasing.md](releasing.md) 第 5 节）。不配时发布流程照常跑，但没有人工批准这一道。
 - gitleaks 的作者已宣布只做安全修复、转向 Betterleaks。目前 gitleaks 仍可用；Betterleaks 成熟后再评估是否换。
-- 方案 B 的决策（[container.md](container.md) 第 4 节）。
+- 方案 B 实施后的本机验证（[container.md](container.md) 第 7 节）。
 

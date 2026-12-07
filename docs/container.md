@@ -1,6 +1,6 @@
 # 方案 B：容器化与网络隔离（待决策）
 
-状态：**方案已定大方向，未实施**。D1–D3 已决策（见第 4 节），实施前在本机充分验证；第 7 节是剩下的待决问题。
+状态：**方案已定，未实施**。决策见第 4 节（D0–D7 均已确定），实施后在本机（WSL2 + Docker Engine + NVIDIA）充分验证；第 7 节是验证时要实测的点。
 
 ## 1. 目标
 
@@ -28,7 +28,8 @@ doctrans 用子进程调用 `mineru` 命令行，命令行再通过 Unix 套接�
               │          cap_drop: ALL、no-new-privileges                    │
               └──────────────────────────────────────────────────────────────┘
 
-  一次性 setup profile（有出口的普通网络）：下载 MinerU 模型、ollama pull，完成后退出
+  一次性 setup profile（有出口的普通网络）：只在全新机器上下载 MinerU 模型，完成后退出。
+  Ollama 模型始终在宿主机上下载（ollama pull），容器只读挂载（D7）
 ```
 
 `compose.yaml` 要点（草稿，未验证）：
@@ -62,7 +63,7 @@ services:
     networks: [dt-internal]
     environment:
       OLLAMA_NUM_PARALLEL: "4"           # 与配置 parallel 一致（doctor 在容器里也会核对）
-    volumes: [ollama-models:/root/.ollama]
+    volumes: ["${OLLAMA_MODELS_DIR}:/root/.ollama/models:ro"]   # 宿主机已下载的模型（D1、D7）
     deploy: {resources: {reservations: {devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]}}}
 
   setup:                                 # docker compose --profile setup run --rm setup
@@ -70,9 +71,9 @@ services:
     build: .
     networks: [setup, dt-internal]
     volumes: [mineru-home:/home/app/.mineru]
-    command: ["sh", "-c", "mineru-kit models download --tier standard && curl -s http://ollama:11434/api/pull -d '{\"model\":\"qwen3.8:27b\"}'"]
+    command: ["mineru-kit", "models", "download", "--tier", "standard"]
 
-volumes: {mineru-home: {}, ollama-models: {}}
+volumes: {mineru-home: {}}
 ```
 
 日常用法：`docker compose run --rm doctrans dt inbox --fg`（容器里用前台模式，容器本身就是后台）。配置里的模型地址写 `http://ollama:11434/v1/chat/completions`，它解析到私网地址，现有的地址检查照常放行。
@@ -87,28 +88,30 @@ volumes: {mineru-home: {}, ollama-models: {}}
 | D3 | 和本机安装的关系 | 容器方式是可选的第二种运行方式，本机安装保留 |
 | D4 | 镜像怎么来 | 先本地构建（建议，待确认） |
 | D5 | 单显卡显存 | 保持先解析、后翻译的串行流程；必要时给 Ollama 设 `OLLAMA_KEEP_ALIVE` |
+| D6 | macOS | **Mac 继续本机安装**（doctrans + MinerU 本机运行，MinerU 用 Apple 显卡），不用容器：Mac 上的容器用不到 Apple 显卡。翻译用 Mac 本机 Ollama 或局域网里的 Windows 显卡机，现有的地址检查照常生效（2026-12-07 确认） |
+| D7 | 宿主机的 Ollama 服务 | 用容器方式时**停掉宿主机的 ollama 服务**（`sudo systemctl stop ollama`、`sudo systemctl disable ollama`），避免多占一份显存、两边同时写模型目录。模型目录只读挂载进 Ollama 容器；下载新模型时临时启动宿主机服务 `ollama pull`，再停掉（2026-12-07 确认） |
 
 ### 4.1 按环境切换的设置
 
-同一份 `compose.yaml`，用 `.env` 和 compose profile 区分环境。doctrans 容器里的模型地址始终是 `http://ollama:11434/v1/chat/completions`，换环境不用改书的配置。
+容器方式只用于 WSL2 / Linux（D6）。同一份 `compose.yaml`，用 `.env` 和 compose profile 区分 Ollama 在哪。doctrans 容器里的模型地址始终是 `http://ollama:11434/v1/chat/completions`，换环境不用改书的配置。
 
-| 设置（`.env`） | 含义 | WSL2 / Linux（主环境） | macOS |
+| 设置（`.env`） | 含义 | 默认：Ollama 在 compose 里 | 可选：Ollama 在局域网另一台机器 |
 |---|---|---|---|
-| `COMPOSE_PROFILES` | 用哪种 Ollama | `ollama-gpu`：compose 里的 Ollama 容器，用 NVIDIA 显卡 | `ollama-gateway`：转发到容器外的 Ollama |
+| `COMPOSE_PROFILES` | 用哪种 Ollama | `ollama-gpu`：compose 里的 Ollama 容器，用 NVIDIA 显卡 | `ollama-gateway`：转发到容器外的那一个 Ollama |
 | `OLLAMA_MODELS_DIR` | 宿主机的 Ollama 模型目录，挂进 Ollama 容器 | systemd 安装是 `/usr/share/ollama/.ollama/models`，用户安装是 `~/.ollama/models` | 不用 |
-| `OLLAMA_UPSTREAM` | 网关转发的目标 | 不用 | `host.docker.internal:11434`（Mac 本机用 Metal 跑的 Ollama），或 `192.168.x.x:11434`（局域网里的 Windows 显卡机） |
+| `OLLAMA_UPSTREAM` | 网关转发的目标 | 不用 | `192.168.x.x:11434`（局域网里的显卡机） |
 | `MINERU_HOME` | MinerU 模型和 blobs 目录 | `~/.mineru` | `~/.mineru` |
 | `DOCTRANS_DATA` | 工作区 | `~/doctrans-data` | `~/doctrans-data` |
-| `MINERU_DEVICE` | MinerU 用的设备 | `cuda` | `cpu`（容器里用不到 Apple 显卡，见第 7 节） |
+| `UID` / `GID` | doctrans 容器的用户 | 宿主机当前用户（`id -u` / `id -g`） | 同左 |
 
-**网关模式**（macOS）：`ollama-gateway` 是一个极小的转发容器（如 socat），同时接入没有出口的 `dt-internal` 和一个普通网络，网络别名也叫 `ollama`，只把 11434 端口转发到 `OLLAMA_UPSTREAM` 这一个地址。doctrans 容器仍然只在 `dt-internal` 上，它唯一能到的外部地址就是这个 Ollama。隔离程度和 GPU 模式相同：书稿只能到达这个 Ollama。
+**网关模式**（Ollama 不在本机时）：`ollama-gateway` 是一个极小的转发容器（如 socat），同时接入没有出口的 `dt-internal` 和一个普通网络，网络别名也叫 `ollama`，只把 11434 端口转发到 `OLLAMA_UPSTREAM` 这一个地址。doctrans 容器仍然只在 `dt-internal` 上，它唯一能到的外部地址就是这个 Ollama。隔离程度和 GPU 模式相同：书稿只能到达这个 Ollama。
 
 ```yaml
   ollama-gpu:
     profiles: [ollama-gpu]
     image: ollama/ollama@sha256:...
     networks: {dt-internal: {aliases: [ollama]}}
-    volumes: ["${OLLAMA_MODELS_DIR}:/root/.ollama/models"]   # 宿主机已下载的模型
+    volumes: ["${OLLAMA_MODELS_DIR}:/root/.ollama/models:ro"]   # 宿主机已下载的模型，只读
     environment: {OLLAMA_NUM_PARALLEL: "4"}
     deploy: {resources: {reservations: {devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]}}}
 
@@ -138,12 +141,17 @@ volumes: {mineru-home: {}, ollama-models: {}}
 - 镜像体积大（torch + CUDA），首次构建慢，磁盘占用多（磁盘预检不覆盖 Docker 的存储目录）。
 - 容器里用 `dt` 后台模式意义不大：用 `--fg`，由 `docker compose run -d` 或 `docker compose up` 托管。完成通知的桌面弹窗在容器里不可用，改用 `DOCTRANS_NOTIFY_CMD`（而容器没有出口，只能通知到同一网络里的服务，或写文件由宿主机监控）。
 
-## 7. 还需要决策的问题
+## 7. 本机验证时要实测的点
 
-| # | 问题 | 背景 | 建议 |
-|---|---|---|---|
-| Q1 | macOS 上 MinerU 也进容器吗 | macOS 上的容器（Docker Desktop、Colima 都一样）用不到 Apple 显卡，MinerU 只能用 CPU 跑，standard 档解析一本书可能慢几倍到十几倍 | macOS 上 **MinerU 和 doctrans 继续用本机安装**（MinerU 本机能用 Metal），只在 WSL2/Linux 上用容器。若坚持 Mac 也用容器，需先实测 CPU 解析速度 |
-| Q2 | macOS 的容器运行时 | Docker Desktop 有商业许可限制（你提到一般不用）；Colima（MIT 许可）可替代，compose 用法相同 | 若 Q1 选「Mac 也用容器」，用 **Colima**；验证 `host.docker.internal` 在 Colima 下可用（不可用时改填宿主机网关 IP） |
-| Q3 | 宿主机的 Ollama 服务怎么处理 | Ollama 容器挂载宿主机的模型目录。宿主机的 ollama 服务若同时运行，会多占一份显存，且两者同时写模型目录（如 `ollama pull`）可能冲突 | 用容器方式时 **停掉宿主机的 ollama 服务**（`sudo systemctl stop ollama`）；模型目录在容器里只读挂载，下载新模型仍在宿主机上做。只读挂载能否正常加载需实测 |
-| Q4 | 文件属主 | systemd 安装的模型目录属于 `ollama` 用户；doctrans 容器用 uid 1000 写工作区 | Ollama 容器只读挂载，不涉及属主；doctrans 容器的 uid 取宿主机当前用户（`.env` 里 `UID`/`GID`） |
-| Q5 | 第一次 setup 的出口 | 下载 MinerU 模型、构建镜像要联网；模型已在宿主机时可直接挂载 | 宿主机已有 `~/.mineru` 模型时 **直接挂载，不需要 setup 联网**；只有全新机器才跑 setup profile |
+决策都已定。下面几项只能在真机上确认，实施时逐项验证并把结果写回本节：
+
+| # | 要确认什么 | 预期 / 不符合时怎么办 |
+|---|---|---|
+| V1 | Ollama 容器只读挂载宿主机模型目录后能否正常加载模型 | 预期可以。不行时改为读写挂载，并保证宿主机服务停着（D7） |
+| V2 | systemd 安装的模型目录属于 `ollama` 用户，容器能否读 | Ollama 容器以 root 运行，只读挂载可以读；不行时给目录加组读权限 |
+| V3 | MinerU 在容器里能否用上 GPU、解析速度和本机安装是否一致 | 用同一份公开 PDF 对比耗时；可能需要 `shm_size: 8gb` |
+| V4 | 宿主机已有的 `~/.mineru` 模型直接挂载能否用 | 预期可以，不需要 setup 联网下载；只有全新机器才跑 setup profile |
+| V5 | 隔离：doctrans 容器连公网失败、连 `ollama:11434` 成功；MinerU 只监听本机 | 写成脚本，CI 里也跑（不含 GPU） |
+| V6 | 成品一致：同一本书容器方式和本机方式的质检报告（页数、书签数、残留标记）一致 | 不一致时先查字体（容器里装 Noto Sans CJK，本机 WSL 用微软雅黑） |
+
+镜像来源（D4）：先本地构建；以后需要再考虑发布到 GHCR。
