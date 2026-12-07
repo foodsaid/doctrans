@@ -1,6 +1,6 @@
 # 方案 B：容器化与网络隔离
 
-状态：**已实施，待本机验证**。决策见第 4 节；实现在 `Dockerfile`、`compose.yaml`、`compose.gpu.yaml`、`docker/`，用法见操作手册 3.6 节。合并前在本机（WSL2 + Docker Engine + NVIDIA）按第 7 节验证。
+状态：**已实施，已在本机（WSL2 + Docker Engine + RTX 4080）验证**（第 7 节）。决策见第 4 节；实现在 `Dockerfile`、`compose.yaml`、`compose.gpu.yaml`、`docker/`，用法见操作手册 3.6 节。MinerU 在 WSL2 上用 CPU 解析，原因见 V3。
 
 ## 1. 目标
 
@@ -141,18 +141,26 @@ volumes: {mineru-home: {}}
 - 镜像体积大（torch + CUDA），首次构建慢，磁盘占用多（磁盘预检不覆盖 Docker 的存储目录）。
 - 容器里用 `dt` 后台模式意义不大：用 `--fg`，由 `docker compose run -d` 或 `docker compose up` 托管。完成通知的桌面弹窗在容器里不可用，改用 `DOCTRANS_NOTIFY_CMD`（而容器没有出口，只能通知到同一网络里的服务，或写文件由宿主机监控）。
 
-## 7. 本机验证时要实测的点
+## 7. 本机验证结果（2026-12-07，WSL2 + Docker Engine + RTX 4080）
 
-决策都已定。下面几项只能在真机上确认，实施时逐项验证并把结果写回本节：
-
-| # | 要确认什么 | 预期 / 不符合时怎么办 |
+| # | 要确认什么 | 结果 |
 |---|---|---|
-| V1 | Ollama 容器只读挂载宿主机模型目录后能否正常加载模型 | 预期可以。不行时改为读写挂载，并保证宿主机服务停着（D7） |
-| V2 | systemd 安装的模型目录属于 `ollama` 用户，容器能否读 | Ollama 容器以 root 运行，只读挂载可以读；不行时给目录加组读权限 |
-| V3 | MinerU 在容器里能否用上 GPU、解析速度和本机安装是否一致 | 用同一份公开 PDF 对比耗时；可能需要 `shm_size: 8gb` |
-| V4 | 宿主机已有的 `~/.mineru` 模型直接挂载能否用 | 预期可以，不需要 setup 联网下载；只有全新机器才跑 setup profile |
-| V5 | 隔离：doctrans 容器连公网失败、连 `ollama:11434` 成功；MinerU 只监听本机 | 写成脚本，CI 里也跑（不含 GPU） |
-| V6 | 成品一致：同一本书容器方式和本机方式的质检报告（页数、书签数、残留标记）一致 | 不一致时先查字体（容器里装 Noto Sans CJK，本机 WSL 用微软雅黑） |
+| V1 | Ollama 容器只读挂载宿主机模型目录后能否正常加载模型 | 通过 |
+| V2 | systemd 安装的模型目录属于 `ollama` 用户，容器能否读 | 通过 |
+| V3 | MinerU 在容器里能否用上 GPU、解析速度和本机安装是否一致 | **GPU 用不上，按 CPU 收尾**（见下）。同一份 PDF 第 2–6 页：结果一致，本机 5.62 秒、容器 6.61 秒 |
+| V4 | 宿主机已有的 `~/.mineru` 模型直接挂载能否用 | 通过，不需要 setup 联网下载 |
+| V5 | 隔离：doctrans 容器连公网失败、连 `ollama:11434` 成功；MinerU 只监听本机 | 通过（CI 每次改动和每周重测） |
+| V6 | 成品一致：同一本书容器方式和本机方式的结果一致 | 通过 |
+
+**V3 为什么用不上 GPU**：MinerU 4.3.0 的 GPU 加速走 onnxruntime 的 WebGPU 执行器（`onnxruntime-ep-webgpu`），底层是 Vulkan。
+
+- WSL2 里显卡经 `/dev/dxg` 转发，NVIDIA 只提供 CUDA、D3D12、DirectML，**没有 Vulkan 驱动**。`nvidia-smi` 能看到显卡只说明 CUDA 可用，与 Vulkan 无关。
+- 本机：MinerU 的 Vulkan 设备选择返回 None。日志里的 `/dev/dri/renderD128 (VK_ERROR_INCOMPATIBLE_DRIVER)` 是 Mesa 驱动在探测 WSLg 的虚拟设备，属于噪音，不是原因。
+- 容器：缺 `libvulkan.so.1`。但只加 Vulkan loader 不够：loader 找不到 NVIDIA 的驱动描述文件，NVIDIA Container Toolkit 的 `graphics` 能力在 WSL2 上也带不进来。再装 Mesa 反而可能让 WebGPU 选中 lavapipe（CPU 模拟的 Vulkan），比直接用 CPU 还慢，日志却像启用了 GPU。
+- 唯一可能的路径是 Mesa 的 dzn（Vulkan 转 D3D12），仍是实验性的，WebGPU 是否接受它未验证。
+- 收益很小：CPU 解析约 1.1–1.3 秒/页，400 页约 8–9 分钟；整本书的耗时主要在翻译（Ollama，已用 GPU）。
+
+处理：`compose.gpu.yaml` 只给 Ollama 分配显卡，doctrans 容器不分配（暴露面更小）。不换 CUDA 版 onnxruntime：它会替换 MinerU 锁定的依赖、镜像大几 GB，MinerU 4.3.0 能否用它也未验证。以后 NVIDIA 在 WSL2 提供 Vulkan、或 MinerU 支持别的加速方式时再看；原生 Linux 机器要试，按 V3 的思路先用 `vulkaninfo --summary` 确认有 NVIDIA 设备，再给 doctrans 容器加显卡。
 
 镜像来源（D4）：先本地构建；以后需要再考虑发布到 GHCR。
 
@@ -160,11 +168,11 @@ volumes: {mineru-home: {}}
 
 实施时在没有 GPU 的 Linux 环境里实测过的结论，和对草稿的调整：
 
-- **MinerU 4.3.0 不依赖 torch**：用 onnxruntime 和 llama.cpp，镜像不含 apt 依赖时约 1.6GB，比估计的 10GB 小得多。GPU 加速可能走 Vulkan（onnxruntime 的 WebGPU 执行器），所以 `compose.gpu.yaml` 给 doctrans 容器开了 `graphics` 能力；能否真的用上 GPU 是 V3 要验证的。
+- **MinerU 4.3.0 不依赖 torch**：用 onnxruntime 和 llama.cpp，镜像不含 apt 依赖时约 1.6GB，比估计的 10GB 小得多。GPU 加速走 Vulkan（onnxruntime 的 WebGPU 执行器）；本机验证后 WSL2 上用不上，doctrans 容器不再分配显卡（V3）。
 - **MinerU 的设置存在 `~/.mineru/config.yaml`**：挂载宿主机的 `~/.mineru`，本地模式和遥测设置随之带进容器。只读根文件系统、非 root 用户下服务能正常启动。目录必须只有本人可写，否则 MinerU 拒绝启动（安全设计，文档已注明）。
 - **不打包安装 doctrans**：打包要临时下载 setuptools，版本不受锁定清单约束；改为把源码放进 `PYTHONPATH`。依赖用 pip 按带哈希的锁定清单安装（不额外引入 uv 镜像）。
 - **模型地址**：新增环境变量 `DOCTRANS_LLM_URL`，优先于配置里的 `[llm] url`，容器里指向 `http://ollama:11434`，宿主机生成的配置不用改。
 - **MinerU 命令**：容器设置 `DOCTRANS_MINERU_BIN=mineru`，覆盖配置里可能指向宿主机的 `[mineru] bin` 绝对路径，原配置不用改。
 - **Ollama 容器**：模型目录只读挂载时，目录里必须已有 `blobs/` 和 `manifests/`（宿主机下载过模型就有）；加了 `OLLAMA_NOPRUNE=1`（启动不清理）和 `OLLAMA_NO_CLOUD=1`（关掉默认开启的云端模型功能，书稿不能发往 ollama.com）。
 - **隔离实测通过（V5 部分）**：两种模式下 doctrans 容器连不上公网（IP 直连和域名都不行），连得上 `ollama:11434`；网关模式只转发到 `OLLAMA_UPSTREAM`。CI 的 `Container` 工作流每次改动和每周都会重测。
-- 未实测：GPU（V1–V3）、真实文档（V6），以及完整镜像里的排版（实测环境拿不到 Debian 软件源，由 CI 构建验证）。
+- 当时未实测的 GPU（V1–V3）和真实文档（V6）已在本机验证，结果见第 7 节；完整镜像里的排版由 CI 构建验证。

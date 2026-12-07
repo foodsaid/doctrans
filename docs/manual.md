@@ -167,7 +167,7 @@ $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
 
 ### 3.6 容器方式（可选，只用于 WSL2 / Linux）
 
-在本机安装之外的第二种运行方式：doctrans 和 MinerU 在一个容器里，Ollama 在另一个容器里，两者所在的网络**没有出口**。即使某个依赖或 MinerU 自己想联网，也发不出去，书稿最多只能到达 Ollama。设计和决策见 [container.md](container.md)。macOS 继续用本机安装（容器里用不到 Apple 显卡）。
+在本机安装之外的第二种运行方式：doctrans 和 MinerU 在一个容器里，Ollama 在另一个容器里，两者所在的网络**没有出口**。即使某个依赖或 MinerU 自己想联网，也发不出去，书稿最多只能到达 Ollama。设计和决策见 [container.md](container.md)。macOS 继续用本机安装（容器里用不到 Apple 显卡）。显卡只分配给 Ollama；MinerU 在 WSL2 上用 CPU 解析（WSL2 里 NVIDIA 没有 Vulkan 驱动，MinerU 的 GPU 加速用不上，见 container.md V3），速度和本机安装一致。
 
 前提：WSL2 / Linux 里装了 Docker Engine 和 NVIDIA Container Toolkit（不用 Docker Desktop），本机已经按 3.2、3.3 节装过 MinerU 模型和 Ollama 模型（容器直接用这些目录，不重复下载）。
 
