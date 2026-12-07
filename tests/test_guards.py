@@ -209,3 +209,50 @@ def test_public_model_address_stops_before_sending_anything(book, monkeypatch, n
     with pytest.raises(llm.RemoteNotAllowed):
         translate.translate(cfg, ["Die Rechnungen."], [], lambda m: None)
     assert no_network == []
+
+
+# ---- MinerU 本地服务只监听本机 ----
+
+PROC_TCP = """  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:40C4 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 111 1 0 100 0 0 10 0
+   1: 00000000:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 222 1 0 100 0 0 10 0
+   2: 3201A8C0:0050 0101A8C0:D431 01 00000000:00000000 00:00000000 00000000  1000        0 333 1 0 100 0 0 10 0
+"""
+PROC_TCP6 = """  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 00000000000000000000000001000000:40C4 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 444 1 0 100 0 0 10 0
+"""
+
+
+def test_listening_addresses_are_read_from_proc_and_lsof():
+    from doctrans import sysinfo
+    v4 = [(str(a), p, i) for a, p, i in sysinfo.parse_proc_net_tcp(PROC_TCP)]
+    assert v4 == [("127.0.0.1", 16580, "111"), ("0.0.0.0", 8080, "222")]   # 已建立的连接（状态 01）不算
+    v6 = sysinfo.parse_proc_net_tcp(PROC_TCP6)
+    assert str(v6[0][0]) == "::1" and sysinfo.is_local(v6[0][0])
+    lsof = "p42\nf7\nn127.0.0.1:16580\nf8\nn*:8080\np43\nf3\nn[::1]:11434\n"
+    assert [(str(a), p, pid) for a, p, pid in sysinfo.parse_lsof(lsof)] == \
+        [("127.0.0.1", 16580, 42), ("0.0.0.0", 8080, 42), ("::1", 11434, 43)]
+    assert not sysinfo.is_local(sysinfo.parse_lsof("p1\nn*:1\n")[0][0])
+
+
+def test_privacy_check_refuses_mineru_listening_beyond_localhost(monkeypatch):
+    import ipaddress
+    monkeypatch.setattr(parse.subprocess, "run", fake_mineru("managed", "disabled"))
+    exposed = [(ipaddress.ip_address("0.0.0.0"), 16580, 4242)]
+    monkeypatch.setattr(parse.sysinfo, "exposed_listeners", lambda program: exposed if program == "mineru" else [])
+    with pytest.raises(SystemExit, match="0.0.0.0:16580"):
+        parse.check_local_only("mineru")
+    monkeypatch.setattr(parse.sysinfo, "exposed_listeners", lambda program: [])
+    assert parse.check_local_only("mineru") is True
+    monkeypatch.setattr(parse.sysinfo, "exposed_listeners", lambda program: None)   # 平台查不了：不拦，doctor 里说明
+    assert parse.check_local_only("mineru") is False
+
+
+def test_only_listeners_of_the_named_program_count(monkeypatch):
+    import ipaddress
+
+    from doctrans import sysinfo
+    any4, lo = ipaddress.ip_address("0.0.0.0"), ipaddress.ip_address("127.0.0.1")
+    monkeypatch.setattr(sysinfo, "tcp_listeners", lambda: [(any4, 8080, 1), (lo, 16580, 2), (any4, 16581, 2)])
+    monkeypatch.setattr(sysinfo, "_cmdline", lambda pid: {1: "nginx", 2: "/home/u/.local/bin/mineru server"}[pid])
+    assert sysinfo.exposed_listeners("mineru") == [(any4, 16581, 2)]

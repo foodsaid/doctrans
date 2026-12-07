@@ -60,8 +60,8 @@ def env_check(cfg):
     from .render import font_faces
     ok, lines = True, []
     try:
-        check_local_only(cfg.mineru)
-        lines.append(f"MinerU   本地模式、遥测已关  ✓ ({cfg.mineru})")
+        listen = "只监听本机" if check_local_only(cfg.mineru) else "监听地址本平台查不了"
+        lines.append(f"MinerU   本地模式、遥测已关、{listen}  ✓ ({cfg.mineru})")
     except (SystemExit, FileNotFoundError) as e:
         lines.append(f"MinerU   ✗ {e}")
         ok = False
@@ -77,6 +77,7 @@ def env_check(cfg):
     except OSError as e:
         lines.append(f"模型服务 ✗ {e}（Ollama 没启动？）")
         ok = False
+    lines += ollama_parallel_hint(cfg)
     proxies = sorted(k for k in os.environ if k.lower() in ("http_proxy", "https_proxy", "all_proxy"))
     if proxies:
         lines.append(f"代理     检测到 {', '.join(proxies)}：doctrans 不走代理，书稿直接发往模型地址 ✓")
@@ -90,6 +91,34 @@ def env_check(cfg):
     except (subprocess.SubprocessError, FileNotFoundError):
         lines.append("提交检查 未启用（在仓库里执行 git config core.hooksPath .githooks）")
     return ok, lines
+
+
+def ollama_parallel_hint(cfg):
+    """本机 Ollama 同时只处理 OLLAMA_NUM_PARALLEL 个请求，多出的排队，排队时间也算进每个请求的超时。
+    只对本机地址做（别的机器上的设置读不到）；只提示，不算失败。"""
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    from .sysinfo import service_env
+    host = urlsplit(cfg.llm_url).hostname or ""
+    try:
+        local = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        local = False
+    if not local:
+        return []
+    value = service_env("ollama", "OLLAMA_NUM_PARALLEL")
+    if value is None:
+        return [f"并发     未读到 Ollama 的 OLLAMA_NUM_PARALLEL（用的是默认值，常为 1）；配置 parallel = {cfg.parallel}，"
+                f"多出的请求会排队。建议给 Ollama 设 OLLAMA_NUM_PARALLEL={cfg.parallel}（显存不够时把 parallel 调小）"]
+    try:
+        n = int(value)
+    except ValueError:
+        return [f"并发     Ollama 的 OLLAMA_NUM_PARALLEL={value!r} 不是整数"]
+    if n < cfg.parallel:
+        return [f"并发     Ollama 同时只处理 {n} 个请求，配置 parallel = {cfg.parallel}：多出的排队，排队时间算进超时。"
+                f"把 parallel 改成 {n}，或给 Ollama 设 OLLAMA_NUM_PARALLEL={cfg.parallel}"]
+    return [f"并发     Ollama OLLAMA_NUM_PARALLEL={n}，配置 parallel = {cfg.parallel} ✓"]
 
 
 def cmd_doctor(args):

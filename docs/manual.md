@@ -157,7 +157,11 @@ ollama pull qwen3.8:27b
 $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
 ```
 
-四项都打勾才算装好：MinerU 本地模式、模型服务、字体、提交检查。
+四项都打勾才算装好：MinerU 本地模式（含遥测已关、本地服务只监听本机）、模型服务、字体、提交检查。
+
+其余几行是提示，不影响结果：
+- **并发**：模型服务在本机时，读取 Ollama 的 `OLLAMA_NUM_PARALLEL` 和配置的 `parallel` 对照。Ollama 同时只处理这么多请求，多出的排队，排队时间也算进超时。提示不一致时，按提示改其中一边（在 Linux 的 systemd 下：`sudo systemctl edit ollama`，加 `Environment="OLLAMA_NUM_PARALLEL=4"`，再 `sudo systemctl restart ollama`）。
+- **监听地址**：MinerU 解析端监听在 0.0.0.0 或局域网地址时，局域网里别的机器能提交解析、取回文档，doctrans 会拒绝运行。Linux/WSL 读 `/proc`，macOS 用 `lsof`；原生 Windows 上查不了，会注明。
 
 ## 4. 日常操作：翻译一份新文档
 

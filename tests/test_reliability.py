@@ -231,3 +231,13 @@ def test_warmup_loads_the_model_and_tolerates_servers_that_reject_it(monkeypatch
     no_warmup("http://localhost:11434/v1/chat/completions", "m", log=quiet)  # 不抛出
     with pytest.raises(llm.RemoteNotAllowed):
         no_warmup("http://8.8.8.8/v1/chat/completions", "m", log=quiet)
+
+
+@pytest.mark.parametrize("value, expect", [(None, "未读到"), ("2", "只处理 2 个"), ("4", "✓"), ("x", "不是整数")])
+def test_doctor_compares_ollama_parallel_with_the_config(monkeypatch, value, expect):
+    from doctrans import cli, sysinfo
+    monkeypatch.setattr(sysinfo, "service_env", lambda name, var: value)
+    cfg = config.Config(input=".", output=".")
+    assert expect in cli.ollama_parallel_hint(cfg)[0]
+    cfg.llm_url = "http://192.168.1.50:11434/v1/chat/completions"          # 别的机器上的 Ollama 读不到设置
+    assert cli.ollama_parallel_hint(cfg) == []
