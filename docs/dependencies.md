@@ -54,6 +54,19 @@ uv tool install --python 3.12 mineru==4.3.0
 | Dependabot 版本更新 | Python 依赖和 GitHub Actions 有新版本时开 PR（同类合并成一个） | 每周 |
 | CI `audit` 任务 | 用 pip-audit 按锁定清单查已知漏洞 | 每次推送 + 每周 |
 | CI `latest-deps` 任务 | 不用锁定清单、装最新版跑测试，提前发现即将到来的不兼容 | 每周 |
+| CI `mineru-audit` 任务 | 按本文件第 2 节的已验证版本解析 MinerU 的全部依赖，用 pip-audit 查已知漏洞（不作门禁，失败时评估是否升级 MinerU） | 每周 |
+
+本机实际安装的 MinerU 工具环境（可能和 CI 解析的不完全相同，比如安装时间不同）用下面两条命令检查。只把包名和版本号发给漏洞数据库，不涉及任何文档：
+
+```bash
+uv pip freeze --python "$(uv tool dir)/mineru/bin/python" > /tmp/mineru-env.txt
+```
+
+```bash
+uvx pip-audit@2.10.1 -r /tmp/mineru-env.txt --no-deps --disable-pip
+```
+
+MinerU 依赖里的漏洞多数不影响 doctrans 的用法（本地服务只监听本机，见 `doctrans doctor`），但仍按第 5 节评估：有修复版本时，按操作手册第 7.4 节验证新的 MinerU 版本后升级。
 
 ## 4. 正常升级（每月或按需）
 

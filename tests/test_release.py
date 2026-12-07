@@ -34,3 +34,17 @@ def test_pin_changes_lists_upgrades_additions_and_removals():
     old = release_notes.pins("a==1.0\nB==2.0 ; sys_platform == 'win32'\n    # via x\nc==3.0\n")
     new = release_notes.pins("a==1.1\nb==2.0\nd==4.0\n")
     assert release_notes.pin_changes(old, new) == [("a", "1.0", "1.1"), ("c", "3.0", ""), ("d", "", "4.0")]
+
+
+def test_hashed_lockfile_pins_are_still_read():
+    text = "a==1.0 ; python_version >= '3.11' \\\n    --hash=sha256:00\n    # via x\nb==2.0 \\\n    --hash=sha256:11\n"
+    assert release_notes.pins(text) == {"a": "1.0", "b": "2.0"}
+
+
+def test_every_documented_mineru_install_uses_the_verified_version():
+    """CI 的 mineru-audit 从 dependencies.md 的「当前已验证版本为」读版本；各处安装命令必须和它一致。"""
+    deps = (ROOT / "docs" / "dependencies.md").read_text(encoding="utf-8")
+    verified = re.search(r"当前已验证版本为 ([0-9][0-9.]*[0-9])", deps).group(1)
+    for name in ("README.md", "README.zh-CN.md", "docs/manual.md", "docs/dependencies.md", "skill/SKILL.md"):
+        for version in re.findall(r"mineru==([0-9][0-9.]*[0-9])", (ROOT / name).read_text(encoding="utf-8")):
+            assert version == verified, f"{name} 里写的是 mineru=={version}，已验证版本是 {verified}"

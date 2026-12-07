@@ -46,7 +46,7 @@
 - [x] 锁定清单带哈希、安装时 `--require-hashes`
 - [x] 发布产物来源证明（actions/attest，attest-build-provenance 的后继）与 SHA256SUMS；发布任务放进需人工批准的 environment（批准人要在仓库设置里配，见 releasing.md 第 5 节）
 - [x] gitleaks 密钥扫描（CI 扫全部历史；本机装了 gitleaks 时提交钩子也扫）
-- [ ] 对 MinerU 工具环境跑 pip-audit
+- [x] 对 MinerU 工具环境跑 pip-audit（CI 每周按已验证版本解析后审计，不作门禁；本机命令见 dependencies.md 第 3 节）
 - [ ] `dt purge`；文档说明 ~/.mineru/blobs 的保留策略
 - [ ] 可用性：心跳与卡死检测、磁盘预检、模型预热、完成通知、status.json
 - [ ] 可选 API key（`api_key_env`）

@@ -187,3 +187,23 @@ jobs:
       - name: 不用锁定清单，装允许范围内的最新版
         run: uv venv --clear .venv && uv pip install --python .venv/bin/python -e ".[test]" && uv pip list --python .venv/bin/python
       - run: .venv/bin/pytest -q
+
+  mineru-audit:
+    name: MinerU 依赖漏洞预警（不作门禁）
+    # MinerU 装在独立的工具环境里，不在锁定清单中。每周按 docs/dependencies.md 里的已验证版本解析它的全部依赖
+    # （只解析不安装，几秒钟），用 pip-audit 查已知漏洞。有漏洞时这里失败：评估影响，必要时验证并升级 MinerU。
+    # 本机实际装的环境用 docs/dependencies.md 第 3 节的命令检查。
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: 解析已验证版本的依赖
+        run: |
+          v=$(grep -oP '当前已验证版本为 \K[0-9][0-9.]*[0-9]' docs/dependencies.md | head -1)
+          [ -n "$v" ] || { echo "::error::docs/dependencies.md 里找不到「当前已验证版本为 X.Y.Z」"; exit 1; }
+          echo "mineru==$v" > "$RUNNER_TEMP/mineru.in"
+          uv pip compile "$RUNNER_TEMP/mineru.in" --python-version 3.12 --python-platform x86_64-unknown-linux-gnu -o "$RUNNER_TEMP/mineru.txt"
+      - run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/mineru.txt" --no-deps --disable-pip
