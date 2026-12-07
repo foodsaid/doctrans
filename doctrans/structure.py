@@ -79,7 +79,8 @@ def chapter_pattern(words):
     """章标题，如「Kapitel 7 Grundlagen」「Anhang A …」「Chapter 3 …」。
     没有章词时只匹配带标题标记的数字章名，避免空 alternation 把「A Sample …」误判为章。"""
     if not words:
-        return re.compile(r"^#+\s*(?:(?:chapter\s+(?:\d+|[A-Z]))|\d+)(?:\s+[^\n]{1,80})?$", re.I)
+        # 分组和下面一致：1 = 章号（「Chapter 4」或「4」），2 = 章名（可能没有）
+        return re.compile(r"^#+\s*((?:chapter\s+(?:\d+|[A-Z]))|\d+)(?:\s+([^\n]{1,80}))?$", re.I)
     alt = "|".join(re.escape(w) for w in words)
     return re.compile(rf"^#*\s*((?:{alt}) (?:\d+|[A-Z]))(?:\s+([^\n]{{1,80}}))?$")
 

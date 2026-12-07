@@ -133,7 +133,11 @@ def running():
         state = json.loads(state_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if isinstance(state, dict) and lock.is_alive(state):
+    try:  # 后台任务持有全局锁并刷新它的修改时间：任务在别的容器里时靠它判断
+        touched = (home() / LOCK_NAME).stat().st_mtime
+    except OSError:
+        touched = None
+    if isinstance(state, dict) and lock.is_alive(state, touched):
         return state
     state_path().unlink(missing_ok=True)
     return None
@@ -303,6 +307,10 @@ def stop():
     busy = running()
     if not busy:
         print("没有正在运行的任务。")
+        return
+    if lock.is_foreign(busy):
+        print(f"任务在另一个容器或宿主机上运行（当时在处理：{busy['current']}），这里停不了它的进程："
+              "到运行它的终端按 Ctrl+C，或用 docker ps 找到那个容器后 docker stop。")
         return
     pid = busy["pid"]
     if os.name == "nt":
