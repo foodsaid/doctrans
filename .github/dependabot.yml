@@ -6,6 +6,8 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    # docker/requirements-mineru.txt 是 MinerU 实测过的整套锁定版本，只随 MinerU 升级按 docs/dependencies.md 重新生成
+    exclude-paths: ["docker/**"]
     ignore:
       # 2.x 是大改版，要按 docs/dependencies.md 第 4 节人工验证后再放开；安全更新不受此限制
       - dependency-name: pymupdf
@@ -23,6 +25,10 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    ignore:
+      # 基础镜像固定 Python 3.12（MinerU 及其依赖支持的版本）；只跟 digest 和 3.12.x 修订版
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message:
       prefix: container
   - package-ecosystem: docker-compose
