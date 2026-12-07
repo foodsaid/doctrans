@@ -6,7 +6,6 @@ import subprocess
 import threading
 import time
 import urllib.error
-from pathlib import Path
 
 import pytest
 
@@ -434,8 +433,8 @@ def test_mineru_bin_environment_variable_overrides_the_config(book, monkeypatch)
     monkeypatch.delenv("DOCTRANS_MINERU_BIN", raising=False)
     book.write_text(book.read_text(encoding="utf-8") +
                     '\n[mineru]\nbin = "/host/.local/bin/mineru"\n', encoding="utf-8")
-    # 带 / 的路径按配置文件所在目录解析成绝对路径：Windows 上会变成 C:\host\...，按平台规则比较
-    assert config.load(book).mineru == str(Path("/host/.local/bin/mineru").resolve())
+    # 带 / 的路径按配置文件所在目录解析成绝对路径：Windows 上会补上配置文件所在的盘符，期望值按同样规则算
+    assert config.load(book).mineru == str((book.parent / "/host/.local/bin/mineru").resolve())
     monkeypatch.setenv("DOCTRANS_MINERU_BIN", "mineru")
     assert config.load(book).mineru == "mineru"
     assert config.Config(input=".", output=".").mineru == "mineru"
