@@ -28,6 +28,8 @@
 
 - **容器方式（方案 B，可选，只用于 WSL2 / Linux）**：`Dockerfile`、`compose.yaml`、`compose.gpu.yaml`。doctrans 和 MinerU 在一个容器里，Ollama 在另一个容器里（只读挂载宿主机已下载的模型，关闭云端模型功能），两者所在网络没有出口；Ollama 在局域网另一台机器上时，用只转发到那一个地址的网关。容器非 root、只读根文件系统、去掉全部 capability；基础镜像按 digest 钉死，Python 依赖（含新增的 MinerU 锁定清单 `docker/requirements-mineru.txt`）带哈希安装。新增 CI 工作流 `Container`：构建镜像，确认排版和 MinerU 可用、容器连不上公网只连得上 Ollama。用法见操作手册 3.6 节。
 - 环境变量 `DOCTRANS_LLM_URL`：优先于配置里的 `[llm] url`（容器方式里统一指向 compose 里的 Ollama）。
+- 环境变量 `DOCTRANS_MINERU_BIN`：优先于配置里的 `[mineru] bin`（容器方式里指向容器内的 `mineru`，宿主机生成的配置不用改）。
+- 译文混入模型的推理、规则说明或自我修正（如 “Let me check the rule…”），或长度异常（超过原文 12 倍且超过 1500 字）时，判为无效并重试；这类输出不写进缓存，缓存里已有的会重新翻译。
 - 隐私检查新增一项：MinerU 本地服务只能监听本机地址。发现它监听在 0.0.0.0 或局域网地址（同一网络里的机器能提交解析、取回文档）时拒绝运行。Linux/WSL 读 `/proc`，macOS 用 `lsof`；原生 Windows 暂不支持，`doctrans doctor` 会注明。
 - `doctrans doctor`：模型服务在本机时，读取 Ollama 的 `OLLAMA_NUM_PARALLEL`，和配置的 `parallel` 不匹配时提示（多出的请求会排队，排队时间算进超时）。
 - 配置 `[llm] api_key_env`：模型服务需要 API key 时，写存放 key 的环境变量名（如 `DOCTRANS_API_KEY`）。key 只从环境变量读取，以 `Authorization: Bearer` 发送，不写进配置、日志和缓存；变量没设置时在发出任何内容前停下。服务返回 401/403 时提示检查 key。
@@ -37,15 +39,23 @@
 - 后台任务结束时发桌面通知（只含文件名和状态；`DOCTRANS_NOTIFY=off` 关闭）；设了 `DOCTRANS_NOTIFY_CMD` 时还执行这条命令、从标准输入传入汇总，方便自己转发到 n8n 等（doctrans 本身不联网）。Windows 上带引号的命令路径（如 `"C:\Program Files\..."`）可正常执行，汇总按 UTF-8 传入。
 - 翻译前先预热模型：发一个极短的请求让 Ollama 把模型载入显存，日志里记下载入耗时。以前第一批请求要等模型载入，并发时多个批次一起等，容易超时。
 
+### 修改
+
+- 容器方式：显卡只分配给 Ollama，doctrans 容器不再分配显卡和 `graphics` 能力。WSL2 里 NVIDIA 没有 Vulkan 驱动，MinerU 的 GPU 加速（onnxruntime WebGPU 执行器）用不上，本机实测 CPU 解析速度与本机安装一致（`docs/container.md` V3）。
+
 ### 修复
 
 - 容器里运行时，另开一个容器（或在宿主机上）执行 `dt status`、`dt stop` 或开始新任务，会把仍在运行的任务误判为已退出，清掉它的状态甚至抢走输出目录的锁（两个容器各有 PID 命名空间，pid 互相查不到）。现在锁里记录 PID 命名空间，持锁进程每分钟刷新锁文件；对方在别的容器时按这个心跳判断，3 分钟没刷新才算失效。`dt stop` 不再尝试停别的容器里的进程，而是提示到那边停。
 - 配置里 `chapter_words = []` 且不按书签识别标题时，遇到「## 2 章名」式标题会报 `IndexError: no such group`。
+- 按书签识别标题时，书签写「4 章名」、正文写「Chapter 4 章名」的书能对上章标题，页眉里重复的章名被去掉；没有章词时「A Sample …」这类标题不再被当成章。
+- 生成的目录页不再让正文页眉显示「目录」。
 - `inspect` 识别以章节编号和标点开头的书签（如 `1: Introduction`），避免建议页码范围漏掉正文；质检不再把书目中已翻译页数和装帧信息的条目误报为漏译。
 
 ### 升级须知
 
 - 现有配置不会自动更新。若 `pages` 漏掉正文页，需手动补齐范围后重跑遗漏页面。
+- 翻译缓存里混有模型推理文字的段落，下次运行时会自动重译，其余缓存不受影响。
+- 容器方式：`compose.gpu.yaml` 变了，执行 `docker compose up -d` 让 doctrans 容器按新配置重建。
 
 ## [0.4.0] - 2026-12-04
 
