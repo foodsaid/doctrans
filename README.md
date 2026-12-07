@@ -92,6 +92,7 @@ dt "Some Book (2020, Publisher).pdf"   # one book: finds it in inbox/, writes th
 dt inbox                               # every book in inbox/ that is not finished yet, in order
 dt status                              # progress, and the state of each book in inbox/
 dt stop                                # stop; translated paragraphs are cached, run the same command again to resume
+dt purge "Title.pdf"                   # after delivery, delete intermediate copies (--all: whole book, --mineru: MinerU's copies)
 ```
 
 `dt` is short for `doctrans`. Output goes to `work/<original file name>/zh.pdf`. The workspace defaults to `~/doctrans-data` (`DOCTRANS_HOME` changes it).

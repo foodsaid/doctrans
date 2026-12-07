@@ -2,6 +2,7 @@
   dt <PDF 文件名或路径>                       翻译一本（找不到时到工作区 inbox/ 里找），后台运行
   dt inbox                                   按顺序翻译 inbox 里所有没完成的书
   dt status / dt stop                        看进度 / 停止（已翻译的段落有缓存，重跑即续上）
+  dt purge <书> [--all] / dt purge --mineru   删除书稿留在本机的副本（中间文件 / 整本 / MinerU 的副本）
 高级用法：
   doctrans inspect  <pdf>...                 体检并生成配置草稿（默认写到 ./configs/）
   doctrans glossary <配置> <索引起-止页> -o 输出.csv    从书后索引生成术语表
@@ -142,6 +143,12 @@ def main():
     s.set_defaults(func=lambda a: auto.status())
     s = sub.add_parser("stop", help="停止后台任务")
     s.set_defaults(func=lambda a: auto.stop())
+    s = sub.add_parser("purge", help="删除书稿在本机的副本：中间文件、整本书、MinerU 的文档副本")
+    s.add_argument("target", nargs="*", help="书（PDF 文件名、路径或配置名）")
+    s.add_argument("--all", action="store_true", help="连成品 PDF、配置和自动生成的术语表一起删（原文不删）")
+    s.add_argument("--mineru", action="store_true", help="清空 MinerU 存的文档副本 ~/.mineru/blobs")
+    s.add_argument("-y", "--yes", action="store_true", help="不再确认")
+    s.set_defaults(func=lambda a: auto.purge(a.target, everything=a.all, mineru=a.mineru, yes=a.yes))
     s = sub.add_parser("worker", help="（内部使用）后台任务的执行进程")
     s.add_argument("--log", required=True)
     s.add_argument("pdf", nargs="+")

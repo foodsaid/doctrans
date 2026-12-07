@@ -80,6 +80,7 @@ unshare -rn bash -c "ip link set lo up; $MINERU_BIN/mineru server start; sleep 1
 | `translate_cache.jsonl` | 逐段译文（缓存） | **不要删**，删了要重新翻译几小时 |
 | `images/`、`figs/` | 图片 | 删了要重新导出 |
 | `run.log` | 运行日志 | 可删 |
+| 以上中间文件 | — | 交付后可以用 `dt purge <书>` 一次删掉，见第 10 节 |
 | `status.json` | 运行状态（阶段、进度、心跳），`dt status` 读它 | 可删 |
 
 ## 3. 首次安装（需要联网一次）
@@ -538,6 +539,25 @@ uv pip install --python .venv/bin/python --no-index --find-links wheels/ -e ".[t
 - 提交前检查（`.githooks/pre-commit`）拒绝 PDF、Office 文件、图片、缓存、大文件，以及 `examples/` 以外的配置和术语表。新克隆的仓库要执行一次 `git config core.hooksPath .githooks` 才生效。
 - `.git/info/denylist`（不入库）：每行一个敏感词（书名、作者、客户名），提交内容命中就拒绝。匹配不区分大小写，短词会误伤代码，尽量写全名或词组。
 - 只翻译你有权使用的文档。带他人水印的副本、来源不明的版权书不要处理。
+
+### 本机留下的副本和清理（dt purge）
+
+处理一本书会在本机留下几份内容副本：
+
+| 位置 | 内容 | 谁会清理 |
+|---|---|---|
+| `work/<书>/` 的 `source_*.md`、`images/`、`translate_cache.jsonl`、`zh.md`、`*.html` | 原文解析结果、图片、全部译文 | 不会自动清理（续跑和 `dt render` 要用） |
+| `work/<书>/zh.pdf`、`bi.pdf`、`qa/` | 成品和质检报告（含摘录） | 不会自动清理 |
+| `~/.mineru/blobs/` | MinerU 本地服务为每个解析过的文件存的副本 | MinerU 不清理，会一直累积 |
+
+保留策略（建议）：
+
+- 一本书交付、确认不再改之后：`dt purge "书名.pdf"`，删掉中间文件，只留成品 PDF 和质检报告。之后不能再只重排版。
+- 整本书都不要了：`dt purge "书名.pdf" --all`，连输出目录、配置和自动生成的术语表一起删。
+- `~/.mineru/blobs` 每处理完一批书清一次：先 `mineru server stop`，再 `dt purge --mineru`。它只是 MinerU 的副本，删掉不影响 doctrans 的缓存和成品；需要重新解析时 MinerU 会重新读原文。
+- 原文 PDF（`inbox/`）和共用术语表 `glossary/common/` 从不删除。
+
+每次删除前都会列出要删的文件和总大小，输入 `yes` 才删；后台任务或 MinerU 服务正在运行时拒绝清理。脚本里用 `--yes` 跳过确认。
 
 ### 自动检查（CI）
 

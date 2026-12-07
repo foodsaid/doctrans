@@ -339,3 +339,64 @@ def test_notify_command_gets_the_summary_and_desktop_can_be_turned_off(monkeypat
     monkeypatch.setattr(notify, "_desktop", lambda *a: pytest.fail("DOCTRANS_NOTIFY=off 时不弹桌面通知"))
     notify.send("doctrans：1 本完成", "[完成] a.pdf", ok=True, log=quiet)
     assert out.read_text(encoding="utf-8") == "ok|doctrans：1 本完成\n[完成] a.pdf\n"
+
+
+# ---- dt purge ----
+
+def _purge_workspace(tmp_path, monkeypatch):
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path))
+    monkeypatch.setattr(auto.Path, "home", lambda: tmp_path / "userhome")
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    pdf = inbox / "Book.pdf"
+    pdf.write_bytes(b"%PDF-1.7")
+    out = tmp_path / "work" / "Book"
+    (out / "images").mkdir(parents=True)
+    (out / "qa").mkdir()
+    for name in ("zh.pdf", "bi.pdf", "zh.md", "zh.html", "source_1-9.md", "translate_cache.jsonl", "run.log"):
+        (out / name).write_text("x", encoding="utf-8")
+    (out / "images" / "a.png").write_bytes(b"x" * 10)
+    (out / "qa" / "report.md").write_text("x", encoding="utf-8")
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "Book.toml").write_text('input = "../inbox/Book.pdf"\noutput = "../work/Book"\n', encoding="utf-8")
+    for d in ("Book", "common"):
+        (tmp_path / "glossary" / d).mkdir(parents=True)
+    blobs = tmp_path / "userhome" / ".mineru" / "blobs"
+    blobs.mkdir(parents=True)
+    (blobs / "abc").write_bytes(b"copy")
+    later = time.time() + 5
+    os.utime(out / "zh.pdf", (later, later))                              # 成品比原文和配置新：算完成
+    monkeypatch.setattr(auto.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "Server is not running.", ""))
+    return pdf, out, blobs
+
+
+def test_purge_keeps_finished_pdfs_and_reports_by_default(tmp_path, monkeypatch):
+    pdf, out, blobs = _purge_workspace(tmp_path, monkeypatch)
+    with pytest.raises(SystemExit, match="--yes"):
+        auto.purge(["Book.pdf"])                                          # 测试里 stdin 不是终端：不确认就不删
+    assert auto.purge(["book"], yes=True)
+    assert sorted(p.name for p in out.iterdir()) == ["bi.pdf", "qa", "zh.pdf"]
+    assert pdf.exists() and (blobs / "abc").exists()                     # 原文和 MinerU 副本不动
+    assert auto.is_done(config.load(tmp_path / "configs" / "Book.toml"), tmp_path / "configs" / "Book.toml")
+
+
+def test_purge_all_and_mineru_blobs(tmp_path, monkeypatch):
+    pdf, out, blobs = _purge_workspace(tmp_path, monkeypatch)
+    monkeypatch.setattr(auto.sys, "stdin", type("Tty", (), {"isatty": staticmethod(lambda: True)})())
+    assert auto.purge(["Book"], everything=True, ask=lambda q: "no") == []          # 没输入 yes 就不删
+    assert out.exists()
+    auto.purge(["Book"], everything=True, mineru=True, ask=lambda q: "yes")
+    assert not out.exists() and not (tmp_path / "configs" / "Book.toml").exists()
+    assert not (tmp_path / "glossary" / "Book").exists() and (tmp_path / "glossary" / "common").exists()
+    assert pdf.exists() and blobs.is_dir() and not any(blobs.iterdir())
+
+
+def test_purge_refuses_while_something_is_running(tmp_path, monkeypatch):
+    pdf, out, blobs = _purge_workspace(tmp_path, monkeypatch)
+    monkeypatch.setattr(auto.subprocess, "run", lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, "Server is running (pid 9)", ""))
+    with pytest.raises(SystemExit, match="server stop"):
+        auto.purge([], mineru=True, yes=True)
+    with lock.Lock(out / ".lock"):                                         # 有进程正在写这本书
+        with pytest.raises(lock.Busy):
+            auto.purge(["Book"], yes=True)
+    assert (out / "translate_cache.jsonl").exists()

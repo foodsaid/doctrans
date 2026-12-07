@@ -318,3 +318,116 @@ def stop():
     state_path().unlink(missing_ok=True)
     (home() / LOCK_NAME).unlink(missing_ok=True)
     print(f"已停止（当时在处理：{busy['current']}）。已翻译的段落都在缓存里，重新执行同一条命令即可续上。")
+
+
+KEEP = {"zh.pdf", "bi.pdf", "qa"}  # dt purge 默认保留：成品和质检报告
+
+
+def _size(path):
+    if path.is_file() or path.is_symlink():
+        return path.lstat().st_size
+    return sum(p.lstat().st_size for p in path.rglob("*") if p.is_file() and not p.is_symlink())
+
+
+def _remove(path):
+    import shutil
+    if path.is_dir() and not path.is_symlink():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _config_for(arg):
+    """purge 的目标 → 配置路径：先按 PDF 找（同 dt <书>），原文已经移走时按配置名找。"""
+    try:
+        pdfs = resolve(arg)
+    except SystemExit:
+        pdfs = []
+    paths = [p for p in map(find_config, pdfs) if p]
+    if not paths:
+        stem = _norm(Path(arg).name)
+        paths = [p for p in all_configs() if _norm(p.stem) == stem]
+    if not paths:
+        raise SystemExit(f"找不到「{arg}」的配置：dt purge 只清理 doctrans 处理过的书")
+    return paths
+
+
+def purge_plan(args, everything=False, mineru=False):
+    """[(路径, 说明)]：要删的东西。原文 PDF 和 glossary/common 永远不动。"""
+    items = []
+    for arg in args:
+        for cfg_path in _config_for(arg):
+            cfg = config.load(cfg_path)
+            if everything:
+                items += [(cfg.output, "输出目录（含成品）"), (Path(cfg_path), "配置")]
+                gl = home() / "glossary" / Path(cfg_path).stem
+                if gl.is_dir() and gl.name != "common":
+                    items.append((gl, "自动生成的术语表"))
+            elif cfg.output.is_dir():
+                items += [(p, "中间文件") for p in sorted(cfg.output.iterdir()) if p.name not in KEEP]
+    if mineru:
+        blobs = Path.home() / ".mineru" / "blobs"
+        if blobs.is_dir():
+            items += [(p, "MinerU 文档副本") for p in sorted(blobs.iterdir())]
+    return [(p, why) for p, why in items if p.exists() or p.is_symlink()]
+
+
+def _mineru_running(cfg_paths):
+    """MinerU 本地服务是否在运行（在运行时它可能正在写 blobs）。找不到 mineru 命令时当作没在运行。"""
+    bins = {config.load(p).mineru for p in cfg_paths} or {"mineru"}
+    for mineru in bins:
+        try:
+            out = subprocess.run([mineru, "server", "status"], capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        text = out.stdout + out.stderr
+        if "not running" not in text and "running" in text.lower():
+            return mineru
+    return None
+
+
+def purge(args, everything=False, mineru=False, yes=False, ask=input):
+    """删除书稿留在本机的副本。默认只删中间文件（解析结果、图片、译文缓存、HTML、日志），保留成品 PDF 和质检报告；
+    --all 连输出目录、配置和自动生成的术语表一起删；--mineru 清空 MinerU 存的文档副本（~/.mineru/blobs）。"""
+    if not args and not mineru:
+        raise SystemExit("要指定书（如 dt purge \"书名.pdf\"），或 --mineru 清理 MinerU 的文档副本")
+    busy = running()
+    if busy:
+        raise SystemExit(f"后台任务正在运行（{busy['current']}），等它结束或 dt stop 后再清理")
+    if mineru:
+        held = _mineru_running(list(all_configs()))
+        if held:
+            raise SystemExit(f"MinerU 本地服务正在运行，可能在写文档副本：先执行 {held} server stop")
+    items = purge_plan(args, everything, mineru)
+    if not items:
+        print("没有需要清理的文件。")
+        return []
+    total = sum(_size(p) for p, _ in items)
+    print("将删除：")
+    for path, why in items:
+        print(f"  [{why}] {path}")
+    print(f"共 {len(items)} 项，{total / 1024 ** 2:.0f} MB。原文 PDF 不会删除。")
+    if not everything and args:
+        print("删除后不能再只重排版（dt render）；要改译文需重新解析和翻译。")
+    if not yes:
+        if not sys.stdin.isatty():
+            raise SystemExit("没有确认：非交互运行时加 --yes")
+        if ask("确认删除？输入 yes：").strip().lower() != "yes":
+            print("已取消。")
+            return []
+    outputs = {p.parent for p, why in items if why == "中间文件"} | {p for p, why in items if why == "输出目录（含成品）"}
+    locks = [lock.Lock(out / ".lock", f"输出目录 {out}") for out in outputs if out.is_dir()]
+    try:
+        for held in locks:
+            held.acquire()  # 有进程正在写这本书时 Busy，不删
+        for path, _ in items:
+            if path.name != ".lock":
+                _remove(path)
+    finally:
+        for held in locks:
+            held.release()
+        for out in outputs:
+            if everything and out.is_dir() and not any(out.iterdir()):
+                out.rmdir()
+    print("已清理。")
+    return items

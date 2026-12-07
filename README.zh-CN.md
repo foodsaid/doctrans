@@ -83,6 +83,7 @@ dt "书名.pdf"     # 翻译一本：到 inbox/ 里找（写书名的一部分�
 dt inbox          # 按顺序翻译 inbox/ 里所有没完成的书
 dt status         # 看进度和 inbox/ 里每本书的状态
 dt stop           # 停止；已翻译的段落有缓存，重新执行同一条命令即续上
+dt purge "书名.pdf"   # 交付后删掉中间文件（--all 整本删，--mineru 清 MinerU 的副本）
 ```
 
 `dt` 是 `doctrans` 的简写。成品在 `work/<原文件名>/zh.pdf`。工作区默认 `~/doctrans-data`（环境变量 `DOCTRANS_HOME` 可改）。
