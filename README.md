@@ -62,6 +62,8 @@ uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
 
 Check the environment: `doctrans doctor configs/xxx.toml`
 
+**Container mode (optional, WSL2 / Linux)**: doctrans + MinerU and Ollama run on a Docker network with no egress, so document text can reach Ollama and nothing else. The bundled Ollama image is pinned to `0.40.21` and reuses the host's existing model files. See section 3.6 of the [manual](docs/manual.md) (Chinese) for setup and operations.
+
 ### Model server on another machine
 
 The translation model does not have to run where doctrans runs. A common setup is to parse and typeset on a laptop or mini PC and send translation requests to a GPU machine on the same network. One line in the config:

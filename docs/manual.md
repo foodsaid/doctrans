@@ -165,6 +165,59 @@ $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
 - **并发**：模型服务在本机时，读取 Ollama 的 `OLLAMA_NUM_PARALLEL` 和配置的 `parallel` 对照。Ollama 同时只处理这么多请求，多出的排队，排队时间也算进超时。提示不一致时，按提示改其中一边（在 Linux 的 systemd 下：`sudo systemctl edit ollama`，加 `Environment="OLLAMA_NUM_PARALLEL=4"`，再 `sudo systemctl restart ollama`）。
 - **监听地址**：MinerU 解析端监听在 0.0.0.0 或局域网地址时，局域网里别的机器能提交解析、取回文档，doctrans 会拒绝运行。Linux/WSL 读 `/proc`，macOS 用 `lsof`；原生 Windows 上查不了，会注明。
 
+### 3.6 容器方式（可选，只用于 WSL2 / Linux）
+
+在本机安装之外的第二种运行方式：doctrans 和 MinerU 在一个容器里，Ollama 在另一个容器里，两者所在的网络**没有出口**。即使某个依赖或 MinerU 自己想联网，也发不出去，书稿最多只能到达 Ollama。设计和决策见 [container.md](container.md)。macOS 继续用本机安装（容器里用不到 Apple 显卡）。
+
+前提：WSL2 / Linux 里装了 Docker Engine 和 NVIDIA Container Toolkit（不用 Docker Desktop），本机已经按 3.2、3.3 节装过 MinerU 模型和 Ollama 模型（容器直接用这些目录，不重复下载）。
+
+1. 停掉宿主机的 ollama 服务（容器里的 Ollama 只读挂载同一个模型目录，两边同时跑会多占一份显存）：
+
+   ```bash
+   sudo systemctl disable --now ollama
+   ```
+
+2. 准备设置文件，按注释改路径（工作区、`~/.mineru`、Ollama 模型目录、`id -u`/`id -g`）：
+
+   ```bash
+   cd $DOCTRANS && cp docker/env.example .env
+   ```
+
+3. 构建镜像（需要联网，约十分钟）：
+
+   ```bash
+   docker compose build
+   ```
+
+4. 检查隔离和环境：
+
+   ```bash
+   docker compose up -d ollama && docker compose run --rm --entrypoint python doctrans /opt/check/isolation_check.py --expect-ollama
+   ```
+
+   ```bash
+   docker compose run --rm doctrans doctor
+   ```
+
+5. 日常使用（命令和 `dt` 一样，容器里用前台模式）：
+
+   ```bash
+   docker compose run --rm doctrans inbox --fg
+   ```
+
+   ```bash
+   docker compose run --rm doctrans "书名.pdf" --fg
+   ```
+
+说明：
+
+- 书的配置不用改：容器里用 `DOCTRANS_LLM_URL` 把模型地址统一指向 `http://ollama:11434`，并用 `DOCTRANS_MINERU_BIN=mineru` 覆盖配置里可能指向宿主机的 `[mineru] bin`。
+- 下载新的 Ollama 模型：临时启动宿主机服务 `sudo systemctl start ollama && ollama pull 模型名 && sudo systemctl stop ollama`，再 `docker compose restart ollama`。
+- Ollama 在局域网另一台机器上时：`.env` 里改 `COMPOSE_PROFILES=ollama-gateway` 并设 `OLLAMA_UPSTREAM=IP:11434`。网关只转发到这一个地址。
+- `~/.mineru` 必须只有你自己可写（`chmod 700 ~/.mineru`），否则 MinerU 拒绝启动。
+- 前台命令把实时输出显示在当前终端，完整日志写入 `work/<书名>/run.log`。这是一次性容器；不要另开一个 `docker compose run --rm doctrans status` 来查看运行中的任务，新容器有独立 PID namespace，可能误判并清除共享状态。需要观察时查看运行命令的终端、`run.log` 或 `docker ps`。
+- 完成通知的桌面弹窗在容器里不可用。
+
 ## 4. 日常操作：翻译一份新文档
 
 ### 4.0 最简用法：一条命令
@@ -284,7 +337,7 @@ doctrans glossary configs/mybook.toml 464-476 -o glossary/mybook/index.csv
 doctrans run configs/mybook.toml
 ```
 
-看 `work/mybook/zh.pdf` 和 `qa/report.md`。重点看：标题层级对不对、列表和代码块是否正常、术语是否符合预期。满意后把 `pages` 改回全书。
+看 `work/mybook/zh.pdf` 和 `qa/report.md`。重点看：目录是否在正文前、各章标题是否与原书对应且没有缩进或重复、正文页眉是否误显示“目录”、列表和代码块是否正常、术语是否符合预期。满意后把 `pages` 改回全书。
 
 ### 第 5 步：跑全书
 
@@ -320,6 +373,8 @@ tail -3 work/mybook/batch.log
 | 未译界面名称 | `ui_labels` 为 `translate`/`both` 时，加粗但仍是纯外文的界面名称及次数 | 次数多的可加进术语表；产品名请在术语表里写成原文 = 原文 |
 | 术语偏差 | 术语表里的词，译文没按要求翻 | 偏差大时检查术语表是否合适，改好后重跑：命中这些词的段落会自动重译 |
 | 抽样页 | 均匀抽 8 页的截图 | 目视检查版式 |
+
+质检主要检查提取出的文字，不会翻译截图、图表或插图中的像素文字；这类图片可能保留英文，应结合 PDF 目视检查。若译文混入模型的规则说明或自我修正，程序会识别常见特征并重试；重试仍失败时会保留原文并在日志中提示。
 
 ### 只改版式，不重新翻译
 
@@ -393,8 +448,9 @@ preflight = "stop" # 翻译前结构体检有严重问题时：stop 停下不调
 | `MinerU 未锁定为本地模式` | 设置被改动 | 按提示执行两条命令。不要绕过这项检查 |
 | `Local parse-server is not ready` | MinerU 服务刚启动 | doctrans 会自动等待重试；手动用 MinerU 时等十几秒 |
 | 日志里 `解析失败…重试`、`格式不符…重试` | 模型偶发输出格式错误 | 正常，自动重试。出现 `翻译失败` 才需要看 |
+| 正文混入模型规则说明、自我修正或异常长内容 | 模型把分析写进了译文 | doctrans 会重试且不会缓存这类输出；若日志提示翻译失败，检查该段和模型后重跑 |
 | 日志里 `逐段回退` | 一批连续三次失败，改成一段一段翻 | 正常，只是那一批慢一些 |
-| 翻译异常慢（一批几分钟） | 模型开了思考模式，或显存被别的程序占用 | doctrans 已强制关闭思考；检查是否有别的程序占用显卡 |
+| 翻译异常慢（一批几分钟） | 模型可能在思考，或显存被别的程序占用 | API 的关闭思考选项并非所有模型都遵守；查看 `run.log`，并检查是否有别的程序占用显卡 |
 | 粗体不显示 | 字体缺粗体文件 | 配置 `[render] font_bold` |
 | 中文术语表在 Excel 里乱码 | CSV 没带 BOM | 另存为"UTF-8 带 BOM" |
 | 标题层级乱 | `headings` 模式不对，或书签不全 | 换模式；看 `inspect` 输出的书签条数 |

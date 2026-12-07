@@ -1,0 +1,84 @@
+# 方案 B：容器方式（只用于 WSL2 / Linux；macOS 用本机安装）。说明见 docs/manual.md「容器方式」和 docs/container.md。
+#
+#   cp docker/env.example .env          # 按本机改路径
+#   docker compose build
+#   docker compose run --rm doctrans doctor
+#   docker compose run --rm doctrans inbox --fg
+#
+# doctrans 和 Ollama 都只在 dt-internal 网络上：这个网络没有出口，书稿最多只能到达 Ollama。
+# 显卡在 compose.gpu.yaml 里（.env 的 COMPOSE_FILE 默认带上它）；没有 NVIDIA 显卡的机器去掉它即可。
+
+name: doctrans
+
+networks:
+  dt-internal:
+    internal: true          # 容器之间互通，出不了宿主机
+  egress: {}                # 只给网关（Ollama 在别的机器上时）和一次性 setup 用
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  doctrans:
+    <<: *hardening
+    build: .
+    image: doctrans:local
+    user: "${DT_UID:-1000}:${DT_GID:-1000}"
+    init: true              # 回收 MinerU 后台服务等子进程
+    tmpfs:
+      - /tmp:mode=1777
+      - /home/app:mode=1777
+    networks: [dt-internal]
+    environment:
+      DOCTRANS_HOME: /data
+      DOCTRANS_LLM_URL: http://ollama:11434/v1/chat/completions   # 覆盖配置里的 [llm] url，宿主机生成的配置不用改
+      DOCTRANS_MINERU_BIN: mineru                                  # 覆盖配置中指向宿主机的 [mineru] bin
+      DOCTRANS_NOTIFY_CMD: ${DOCTRANS_NOTIFY_CMD:-}
+    volumes:
+      - ${DOCTRANS_DATA:?在 .env 里设置 DOCTRANS_DATA（工作区）}:/data
+      - ${MINERU_HOME:?在 .env 里设置 MINERU_HOME（宿主机的 ~/.mineru）}:/home/app/.mineru
+    shm_size: 2gb
+
+  # 默认：Ollama 在 compose 里，只读挂载宿主机已下载的模型（宿主机的 ollama 服务要停掉，见 docs/container.md D7）
+  ollama:
+    profiles: [ollama-gpu]
+    image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [dt-internal]
+    environment:
+      OLLAMA_NUM_PARALLEL: ${OLLAMA_NUM_PARALLEL:-4}   # 与书的配置里 parallel 一致
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-5m}
+      OLLAMA_NOPRUNE: "1"   # 模型目录只读：启动时不清理
+      OLLAMA_NO_CLOUD: "1"  # 关掉 Ollama 的云端模型功能（书稿不能发往 ollama.com）
+    volumes:
+      - ${OLLAMA_MODELS_DIR:?在 .env 里设置 OLLAMA_MODELS_DIR（宿主机的 Ollama 模型目录）}:/root/.ollama/models:ro
+
+  # 可选：Ollama 在局域网另一台机器上。网关同时接入 dt-internal 和 egress，只转发到 OLLAMA_UPSTREAM 这一个地址
+  ollama-gateway:
+    <<: *hardening
+    profiles: [ollama-gateway]
+    image: alpine/socat:1.8.1.3@sha256:0e7fa20211dba39c1759e602901c4b0121a17ab626cdce7f2c001ad73a5f6771
+    user: "65534:65534"
+    command: ["TCP-LISTEN:11434,fork,reuseaddr", "TCP:${OLLAMA_UPSTREAM:-ollama-upstream-not-set:11434}"]
+    networks:
+      dt-internal:
+        aliases: [ollama]
+      egress: {}
+
+  # 一次性：全新机器上下载 MinerU 模型（需要联网）。宿主机已有 ~/.mineru 模型时不用跑
+  setup:
+    <<: *hardening
+    profiles: [setup]
+    image: doctrans:local
+    user: "${DT_UID:-1000}:${DT_GID:-1000}"
+    tmpfs:
+      - /tmp:mode=1777
+      - /home/app:mode=1777
+    networks: [egress]
+    volumes:
+      - ${MINERU_HOME:?在 .env 里设置 MINERU_HOME}:/home/app/.mineru
+    entrypoint: ["mineru-kit"]
+    command: ["models", "download", "--tier", "standard"]

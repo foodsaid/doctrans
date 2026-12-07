@@ -57,7 +57,7 @@ jobs:
 
   changelog:
     name: 变更记录检查
-    # 改了代码、依赖或发布流程的提交，必须同时在 CHANGELOG.md 的「未发布」下补一条。
+    # 改了代码、依赖、容器文件或发布流程的提交，必须同时在 CHANGELOG.md 的「未发布」下补一条。
     # Dependabot 的提交除外（发布时从锁定清单自动列出）；提交说明里写 [skip changelog] 也可跳过（如只改错别字）。
     if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch')
     runs-on: ubuntu-latest
@@ -80,7 +80,7 @@ jobs:
             author=$(git log -1 --format=%an "$c")
             [ "$author" = "dependabot[bot]" ] && continue
             git log -1 --format=%B "$c" | grep -qF '[skip changelog]' && continue
-            if git diff-tree --no-commit-id --name-only -r "$c" | grep -qE '^(doctrans/|scripts/|pyproject\.toml|requirements.*\.txt|\.github/workflows/)'; then
+            if git diff-tree --no-commit-id --name-only -r "$c" | grep -qE '^(doctrans/|scripts/|pyproject\.toml|requirements.*\.txt|\.github/workflows/|Dockerfile|compose.*\.yaml|docker/)'; then
               echo "需要变更记录: $(git log -1 --format='%h %s' "$c")"; need=1
             fi
           done
@@ -190,9 +190,9 @@ jobs:
 
   mineru-audit:
     name: MinerU 依赖漏洞预警（不作门禁）
-    # MinerU 装在独立的工具环境里，不在锁定清单中。每周按 docs/dependencies.md 里的已验证版本解析它的全部依赖
-    # （只解析不安装，几秒钟），用 pip-audit 查已知漏洞。有漏洞时这里失败：评估影响，必要时验证并升级 MinerU。
-    # 本机实际装的环境用 docs/dependencies.md 第 3 节的命令检查。
+    # MinerU 装在独立的工具环境里，不在 doctrans 的锁定清单中。每周检查两样：容器用的锁定清单
+    # docker/requirements-mineru.txt，以及按 docs/dependencies.md 已验证版本重新解析出的最新依赖（只解析不安装）。
+    # 有漏洞时这里失败：评估影响，必要时验证并升级 MinerU。本机实际装的环境用 docs/dependencies.md 第 3 节的命令检查。
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
@@ -206,4 +206,7 @@ jobs:
           [ -n "$v" ] || { echo "::error::docs/dependencies.md 里找不到「当前已验证版本为 X.Y.Z」"; exit 1; }
           echo "mineru==$v" > "$RUNNER_TEMP/mineru.in"
           uv pip compile "$RUNNER_TEMP/mineru.in" --python-version 3.12 --python-platform x86_64-unknown-linux-gnu -o "$RUNNER_TEMP/mineru.txt"
-      - run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/mineru.txt" --no-deps --disable-pip
+      - name: 重新解析出的依赖
+        run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/mineru.txt" --no-deps --disable-pip
+      - name: 容器的锁定清单
+        run: uvx pip-audit@2.10.1 -r docker/requirements-mineru.txt --no-deps --disable-pip

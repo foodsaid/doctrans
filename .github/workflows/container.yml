@@ -1,0 +1,78 @@
+# 容器方式（方案 B）的检查：构建镜像、确认排版和 MinerU 可用、确认网络隔离。
+# 运行机没有 GPU：只验证构建和隔离；GPU 和真实文档在本机验证（docs/container.md 第 7 节）。
+name: Container
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - compose.yaml
+      - compose.gpu.yaml
+      - "docker/**"
+      - requirements.txt
+      - "doctrans/**"
+      - .github/workflows/container.yml
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - compose.yaml
+      - compose.gpu.yaml
+      - "docker/**"
+      - requirements.txt
+      - "doctrans/**"
+      - .github/workflows/container.yml
+  schedule:
+    - cron: "0 4 * * 1"   # 每周一：基础镜像和依赖有变化时及早发现
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: container-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: 容器构建与网络隔离
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 准备 .env（临时目录，不带显卡）
+        run: |
+          d="$RUNNER_TEMP/dt"
+          mkdir -p "$d/data" "$d/mineru" "$d/models/blobs" "$d/models/manifests"
+          chmod 700 "$d/mineru"   # MinerU 拒绝使用别人可写的设置目录
+          {
+            echo "COMPOSE_FILE=compose.yaml"
+            echo "COMPOSE_PROFILES=ollama-gpu"
+            echo "DT_UID=$(id -u)"
+            echo "DT_GID=$(id -g)"
+            echo "DOCTRANS_DATA=$d/data"
+            echo "MINERU_HOME=$d/mineru"
+            echo "OLLAMA_MODELS_DIR=$d/models"
+          } > .env
+      - name: 构建
+        run: docker compose build
+      - name: 排版引擎和中文字体可用
+        run: >
+          docker compose run --rm --entrypoint python doctrans -c
+          "import weasyprint; weasyprint.HTML(string='<p>中文 English</p>').write_pdf('/tmp/x.pdf'); print('排版 ok')"
+      - name: MinerU 命令可用
+        run: docker compose run --rm --entrypoint mineru doctrans --version
+      - name: 网络隔离：连不上公网，只连得上 Ollama
+        run: |
+          docker compose up -d ollama
+          for i in $(seq 1 30); do docker compose exec -T ollama ollama list >/dev/null 2>&1 && break; sleep 2; done
+          docker compose run --rm --entrypoint python doctrans /opt/check/isolation_check.py --expect-ollama
+      - name: 收尾
+        if: always()
+        run: |
+          docker compose logs ollama | tail -50
+          docker compose down

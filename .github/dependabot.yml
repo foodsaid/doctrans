@@ -16,6 +16,25 @@ updates:
         update-types: [minor, patch]
     commit-message:
       prefix: deps
+  # 容器：基础镜像和 compose 里的镜像都按 digest 钉死，由 Dependabot 跟踪。
+  # Ollama 只自动跟修订版（0.40.x）；次版本以上按 docs/dependencies.md 验证后手动升级。
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: container
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    ignore:
+      - dependency-name: ollama/ollama
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    commit-message:
+      prefix: container
   - package-ecosystem: github-actions
     directory: /
     schedule:

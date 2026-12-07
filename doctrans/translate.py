@@ -13,6 +13,7 @@ from .llm import ask_json
 SYSTEM = """You translate a {source_lang} technical book{domain} into Simplified Chinese.
 Rules:
 - Translate every entry completely, fluently and accurately; add nothing, omit nothing.
+- Do not include reasoning, notes, self-corrections, translation plans, or discussion of these rules in any "zh" value.
 - Keep Markdown syntax (#, **, -, numbering, tables, HTML tags) unchanged.
 - Do not translate product names, release numbers, abbreviations or code.
 - {ui_rule}
@@ -30,6 +31,18 @@ UI_RULES = {
             'e.g. 「常规设置 (General Settings)」. Product names stay untranslated.',
 }
 LATIN_LABEL = re.compile(r"「[^」一-鿿]*[A-Za-z]{3,}[^」一-鿿]*」")  # 还留着纯外文的界面名称
+MODEL_META = (
+    re.compile(r"\b(?:let me (?:re)?check|let's (?:double )?check|the (?:rule|instruction|glossary) says|corrected version)\b", re.I),
+    re.compile(r"\bui labels,\s*menu paths\b", re.I),
+    re.compile(r"\b(?:i|we) (?:should|need to|will now) (?:translate|check|keep)\b", re.I),
+    re.compile(r"让我(?:重新)?检查(?:一下)?(?:规则|指令)|根据规则[，,:：]|修正后的\s*i\s*=\s*\d+", re.I),
+)
+
+
+def has_model_meta(source, translation):
+    if len(translation) > max(1500, len(source) * 12):
+        return True
+    return any(pattern.search(translation) and not pattern.search(source) for pattern in MODEL_META)
 
 
 def load_glossary(paths):
@@ -137,6 +150,11 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
             return True
         if offline:
             return False
+        if has_model_meta(b, cache[k]):
+            cache.pop(k, None)
+            modes.pop(k, None)
+            terms.pop(k, None)
+            return True
         # 术语表改了：只重译命中术语有变化的段（旧缓存行没记术语摘要，不动它们）
         if terms[k] is not None and terms[k] != terms_key(b, glossary):
             return True
@@ -172,6 +190,12 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
                 if set(out) != set(range(len(texts))):
                     log(f"  条数不符 {len(out)}/{len(texts)}，重试")
                     continue
+                suspicious = [k for k in out if has_model_meta(texts[k], out[k])]
+                if suspicious:
+                    log(f"  {len(suspicious)} 段疑似混入模型推理或异常扩写，重试")
+                    if attempt < 2:
+                        continue
+                    break
                 broken = [k for k in out if shape(out[k]) != shape(texts[k])]
                 if not broken or (attempt == 2 and len(ids) == 1):  # 单段重试到头仍不符就接受，由质检报告提示
                     return {ids[k]: v for k, v in out.items()}

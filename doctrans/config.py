@@ -1,5 +1,6 @@
 """每份文档一个 TOML 配置。相对路径以配置文件所在目录为基准。字段说明见 examples/example.toml。"""
 import glob
+import os
 import re
 import tomllib
 from dataclasses import dataclass, field
@@ -18,13 +19,15 @@ class Config:
     chapter_words: list[str] = field(default_factory=lambda: ["Kapitel", "Anhang"])
     figure_word: str = "Abbildung"
     headings: str = "numbers"  # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签
-    llm_url: str = "http://localhost:11434/v1/chat/completions"
+    # 环境变量 DOCTRANS_LLM_URL 优先于配置里的 [llm] url：容器方式里统一指向 http://ollama:11434，宿主机生成的配置不用改
+    llm_url: str = field(default_factory=lambda: os.environ.get("DOCTRANS_LLM_URL", "http://localhost:11434/v1/chat/completions"))
     model: str = "qwen3.8:27b"
     batch: int = 8
     parallel: int = 4
     allow_remote: bool = False  # 模型地址默认只能是本机或私网；公网服务要显式打开
     api_key_env: str = ""  # 模型服务需要 API key 时：存放 key 的环境变量名（key 本身不写进配置）
-    mineru: str = "mineru"
+    # 容器用 DOCTRANS_MINERU_BIN 覆盖配置中可能存在的宿主机绝对路径
+    mineru: str = field(default_factory=lambda: os.environ.get("DOCTRANS_MINERU_BIN", "mineru"))
     bilingual: bool = True
     preflight: str = "stop"  # 翻译前结构体检发现严重问题时：stop 停下（不调模型）；warn 只记录
     font_regular: str = ""
@@ -57,8 +60,12 @@ def load(path):
                 setattr(cfg, key, section[key])
     if "url" in llm:
         cfg.llm_url = llm["url"]
+    if os.environ.get("DOCTRANS_LLM_URL"):
+        cfg.llm_url = os.environ["DOCTRANS_LLM_URL"]
     if "bin" in mineru:
         cfg.mineru = str(rel(mineru["bin"])) if "/" in mineru["bin"] else mineru["bin"]
+    if os.environ.get("DOCTRANS_MINERU_BIN"):
+        cfg.mineru = os.environ["DOCTRANS_MINERU_BIN"]
     if cfg.ui_labels not in ("auto", "translate", "both"):
         raise SystemExit(f"{path}: ui_labels 只能是 auto、translate 或 both，现在是 {cfg.ui_labels!r}")
     if not isinstance(cfg.allow_remote, bool):
