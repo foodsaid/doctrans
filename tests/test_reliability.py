@@ -427,3 +427,13 @@ def test_llm_url_environment_variable_overrides_the_config(book, monkeypatch):
     monkeypatch.setenv("DOCTRANS_LLM_URL", "http://ollama:11434/v1/chat/completions")
     assert config.load(book).llm_url == "http://ollama:11434/v1/chat/completions"
     assert config.Config(input=".", output=".").llm_url == "http://ollama:11434/v1/chat/completions"
+
+
+def test_mineru_bin_environment_variable_overrides_the_config(book, monkeypatch):
+    monkeypatch.delenv("DOCTRANS_MINERU_BIN", raising=False)
+    book.write_text(book.read_text(encoding="utf-8") +
+                    '\n[mineru]\nbin = "/host/.local/bin/mineru"\n', encoding="utf-8")
+    assert config.load(book).mineru == "/host/.local/bin/mineru"
+    monkeypatch.setenv("DOCTRANS_MINERU_BIN", "mineru")
+    assert config.load(book).mineru == "mineru"
+    assert config.Config(input=".", output=".").mineru == "mineru"

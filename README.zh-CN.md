@@ -53,7 +53,7 @@ uv tool install --python 3.12 --editable .    # 把 dt 和 doctrans 装到 PATH 
 
 检查环境：`doctrans doctor configs/xxx.toml`
 
-**容器方式（可选，WSL2 / Linux）**：doctrans + MinerU 和 Ollama 跑在没有出口的 Docker 网络里，书稿最多只能到达 Ollama。见[操作手册 3.6 节](docs/manual.md)。
+**容器方式（可选，WSL2 / Linux）**：doctrans + MinerU 和 Ollama 跑在没有出口的 Docker 网络里，书稿最多只能到达 Ollama。Compose 中的 Ollama 镜像固定为 `0.40.21`，复用宿主机已有的模型文件。设置和操作见[操作手册 3.6 节](docs/manual.md)。
 
 ### 模型服务在另一台机器上
 

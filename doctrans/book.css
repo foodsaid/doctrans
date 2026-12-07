@@ -21,7 +21,7 @@ table { border-collapse: collapse; font-size: 8pt; text-align: left; margin-left
 th, td { border: 0.5pt solid #999; padding: 2pt 3pt; vertical-align: top; overflow-wrap: anywhere; }
 nav.toc { page-break-before: always; page-break-after: always; }
 .front { page-break-before: always; }
-nav.toc h1 { page-break-before: avoid; }
+nav.toc h1 { page-break-before: avoid; string-set: chapter ""; }
 nav.toc a { color: #1a1a1a; text-decoration: none; }
 nav.toc a::after { content: leader('.') target-counter(attr(href), page); }
 nav.toc .l1 { font-weight: bold; margin-top: 6pt; }

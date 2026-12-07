@@ -28,6 +28,7 @@ def quiet_notifications(monkeypatch):
     monkeypatch.setenv("DOCTRANS_NOTIFY", "off")
     monkeypatch.delenv("DOCTRANS_NOTIFY_CMD", raising=False)
     monkeypatch.delenv("DOCTRANS_LLM_URL", raising=False)   # 在容器里跑测试时，不让 compose 设的模型地址影响结果
+    monkeypatch.delenv("DOCTRANS_MINERU_BIN", raising=False)
 
 
 @pytest.fixture(autouse=True)

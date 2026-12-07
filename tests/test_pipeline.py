@@ -5,7 +5,8 @@ import pytest
 
 from doctrans import config, pipeline, qa, translate
 from doctrans.inspect_pdf import inspect, suggest
-from doctrans.structure import to_blocks
+from doctrans.render import render
+from doctrans.structure import chapter_pattern, to_blocks
 
 from .conftest import MINERU_MD, fake_ask_json, make_pdf
 
@@ -17,6 +18,25 @@ def test_structure_headings_headers_and_page_joins():
     assert "Ein Satz ohne Ende, der auf der nächsten Seite weiter geht und dort endet." in blocks  # 跨页接回
     assert "1 Einleitung" not in blocks and "4" not in blocks  # 页眉、页码丢弃
     assert "# Kapitel 2 Auswertung" in blocks
+
+
+def test_chapter_pattern_without_chapter_words_only_matches_numbered_headings():
+    pattern = chapter_pattern([])
+    assert pattern.match("#### Chapter 1 Introduction")
+    assert pattern.match("## 2 Implementing Successful Dashboards")
+    assert not pattern.match("#### A Sample Moderator’s Guide for a Prototype Validation")
+
+
+def test_generated_toc_does_not_become_a_running_header(tmp_path):
+    render("", "# Chapter 1 Introduction\n\nBody text.", tmp_path / "zh", "Book", (400, 600), ("", ""))
+    pdf = fitz.open(tmp_path / "zh.pdf")
+    top_lines = [
+        line["text"].strip()
+        for block in pdf[0].get_text("dict")["blocks"]
+        for line in block.get("lines", [])
+        if line["bbox"][1] < 40
+    ]
+    assert "目录" not in top_lines
 
 
 def test_glossary_first_file_wins_and_longest_first(book):
@@ -55,6 +75,33 @@ def test_translate_retries_bad_json_and_caches(book, monkeypatch):
     assert "Rechnungen = 发票" in calls[-1] and "Beleg" not in calls[-1]  # 只带本批出现的术语
     cache = [json.loads(l) for l in (cfg.output / "translate_cache.jsonl").read_text().splitlines()]
     assert len(cache) == 1
+
+
+def test_translate_retries_and_replaces_cached_model_reasoning(book, monkeypatch):
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    block = "1. In the **Measures** area, select **Create Calculation**."
+    cache_path = cfg.output / "translate_cache.jsonl"
+    cache_path.write_text(json.dumps({
+        "k": translate.block_key(block),
+        "zh": "1. 已翻译。\n\nLet's double check the rule says this UI label needs a correction.",
+        "ui": cfg.ui_labels,
+        "g": translate.terms_key(block, []),
+    }, ensure_ascii=False) + "\n", encoding="utf-8")
+    calls = []
+
+    def model(url, model, system, user, timeout=900, **kw):
+        calls.append(system)
+        if len(calls) == 1:
+            return [{"i": 0, "zh": "1. 已翻译。\n\nLet's double check the rule says this UI label needs a correction."}]
+        return [{"i": 0, "zh": "1. 已翻译。"}]
+
+    monkeypatch.setattr(translate, "ask_json", model)
+    zh = translate.translate(cfg, [block], [], lambda m: None)
+    assert zh == ["1. 已翻译。"] and len(calls) == 2
+    assert "Do not include reasoning" in calls[0]
+    cached = translate.load_cache(cache_path, lambda m: None)[0]
+    assert cached[translate.block_key(block)] == "1. 已翻译。"
 
 
 def test_inspect_suggests_ranges_and_writes_draft(tmp_path):
@@ -205,6 +252,28 @@ def test_structure_bookmark_headings():
         "# Chapter 2 Going Further", "## Advanced ideas", "### Case 1—First worked example",
         "#### A heading not in the bookmarks", "## Summary"]
     assert "[ 3 ]" not in blocks and "Chapter 1" not in blocks and "Getting Started" not in blocks  # 页码、页眉
+
+
+def test_numbered_bookmark_chapters_match_chapter_prefixed_headings_and_running_headers():
+    outline = [[1, "4 Responsive Mobile Dashboards", 1], [2, "4.1 Scenario", 1],
+               [1, "5 Dashboards Based on Live Data Connections", 2], [2, "5.1 Scenario", 2]]
+    md = """#### Chapter 4 Responsive Mobile Dashboards
+
+Introduction.
+
+4 Responsive Mobile Dashboards
+
+## 4.1 Scenario
+
+Scenario text.
+
+#### Chapter 5 Dashboards Based on Live Data Connections
+
+More text."""
+    blocks = to_blocks(md, [], outline)
+    assert blocks == [
+        "# 4 Responsive Mobile Dashboards", "Introduction.", "## 4.1 Scenario",
+        "Scenario text.", "# 5 Dashboards Based on Live Data Connections", "More text."]
 
 
 def test_translate_retries_when_markup_is_lost(book, monkeypatch):

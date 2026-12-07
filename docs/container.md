@@ -164,6 +164,7 @@ volumes: {mineru-home: {}}
 - **MinerU 的设置存在 `~/.mineru/config.yaml`**：挂载宿主机的 `~/.mineru`，本地模式和遥测设置随之带进容器。只读根文件系统、非 root 用户下服务能正常启动。目录必须只有本人可写，否则 MinerU 拒绝启动（安全设计，文档已注明）。
 - **不打包安装 doctrans**：打包要临时下载 setuptools，版本不受锁定清单约束；改为把源码放进 `PYTHONPATH`。依赖用 pip 按带哈希的锁定清单安装（不额外引入 uv 镜像）。
 - **模型地址**：新增环境变量 `DOCTRANS_LLM_URL`，优先于配置里的 `[llm] url`，容器里指向 `http://ollama:11434`，宿主机生成的配置不用改。
+- **MinerU 命令**：容器设置 `DOCTRANS_MINERU_BIN=mineru`，覆盖配置里可能指向宿主机的 `[mineru] bin` 绝对路径，原配置不用改。
 - **Ollama 容器**：模型目录只读挂载时，目录里必须已有 `blobs/` 和 `manifests/`（宿主机下载过模型就有）；加了 `OLLAMA_NOPRUNE=1`（启动不清理）和 `OLLAMA_NO_CLOUD=1`（关掉默认开启的云端模型功能，书稿不能发往 ollama.com）。
 - **隔离实测通过（V5 部分）**：两种模式下 doctrans 容器连不上公网（IP 直连和域名都不行），连得上 `ollama:11434`；网关模式只转发到 `OLLAMA_UPSTREAM`。CI 的 `Container` 工作流每次改动和每周都会重测。
 - 未实测：GPU（V1–V3）、真实文档（V6），以及完整镜像里的排版（实测环境拿不到 Debian 软件源，由 CI 构建验证）。

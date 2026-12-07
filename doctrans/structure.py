@@ -76,7 +76,10 @@ def listify(blocks):
 
 
 def chapter_pattern(words):
-    """章标题，如「Kapitel 7 Grundlagen」「Anhang A …」「Chapter 3 …」。"""
+    """章标题，如「Kapitel 7 Grundlagen」「Anhang A …」「Chapter 3 …」。
+    没有章词时只匹配带标题标记的数字章名，避免空 alternation 把「A Sample …」误判为章。"""
+    if not words:
+        return re.compile(r"^#+\s*(?:(?:chapter\s+(?:\d+|[A-Z]))|\d+)(?:\s+[^\n]{1,80})?$", re.I)
     alt = "|".join(re.escape(w) for w in words)
     return re.compile(rf"^#*\s*((?:{alt}) (?:\d+|[A-Z]))(?:\s+([^\n]{{1,80}}))?$")
 
@@ -139,7 +142,10 @@ class OutlineNormalizer:
     LOOKAHEAD = 20
 
     def __init__(self, toc, chapter_words):
-        chapter = re.compile(rf"^((?:{'|'.join(map(re.escape, chapter_words))}) (?:\d+|[A-Z]))\s*[:.—–-]?\s*(.*)$")
+        prefixes = list(dict.fromkeys([*chapter_words, "Chapter"]))
+        prefix_pattern = "|".join(map(re.escape, prefixes))
+        chapter = re.compile(rf"^(?:(?P<prefix>{prefix_pattern})\s+)?(?P<number>\d+|[A-Z])"
+                             r"(?:\s*[:—–-]\s*|\s+)(?P<title>.+)$", re.I)
         self.queue, self.labels = [], set()
         toc = list(toc)
         self.roots = set()  # 被去掉的根书签（文档标题）：「文档标题 章名」式页脚要丢掉
@@ -151,12 +157,17 @@ class OutlineNormalizer:
         self.chapters = {k for level, t, _ in toc if level == 1
                          for k in (title_key(t), re.sub(r"^\d+ ", "", title_key(t)))}  # 页脚里的章名常不带编号
         for level, title, _ in toc:
-            m = chapter.match(title.strip())
-            if m and m.group(2):
-                self.labels.add(title_key(m.group(1)))
-                self.queue.append((level, title_key(m.group(2)), " ".join(f"{m.group(1)} {m.group(2)}".split())))
+            normalized = " ".join(title.split())
+            m = chapter.match(normalized)
+            if m:
+                prefix, number, heading = m.group("prefix"), m.group("number"), m.group("title")
+                display = " ".join(part for part in (prefix, number, heading) if part)
+                keys = [title_key(normalized), title_key(display), title_key(heading), title_key(f"{number} {heading}")]
+                keys.extend(title_key(f"{word} {number} {heading}") for word in prefixes)
+                self.labels.update(title_key(f"{word} {number}") for word in prefixes)
+                self.queue.append((level, tuple(dict.fromkeys(keys)), display))
             else:
-                self.queue.append((level, title_key(title), " ".join(title.split())))
+                self.queue.append((level, (title_key(normalized),), normalized))
         self.pos = 0
         self.passed = set()  # 已出现过的章名：再出现就是页眉
         self.rest = None  # 折行标题：MinerU 只把第一行标成标题，第二行成了下一块
@@ -174,13 +185,15 @@ class OutlineNormalizer:
             return None  # 「文档标题 章名」式页脚
         if block.startswith("#") or len(block) < 120:
             for j in range(self.pos, min(self.pos + self.LOOKAHEAD, len(self.queue))):
-                level, k, title = self.queue[j]
-                wrapped = block.startswith("#") and len(key) >= 15 and k.startswith(key + " ")
-                if k == key or wrapped:
-                    self.rest = k[len(key):].strip() if wrapped else None
+                level, keys, title = self.queue[j]
+                matched = next((k for k in keys if k == key), None)
+                wrapped = next((k for k in keys if block.startswith("#") and len(key) >= 15
+                                and k.startswith(key + " ")), None)
+                if matched or wrapped:
+                    self.rest = wrapped[len(key):].strip() if wrapped else None
                     self.pos = j + 1
                     if level == 1:
-                        self.passed.add(key)
+                        self.passed.update(keys)
                     return f"{'#' * min(level, 4)} {title}"
         if block.startswith("#") and not re.match(rf"^#+ ?{BULLET}", block):
             text = block.lstrip("# ")

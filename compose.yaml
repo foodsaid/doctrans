@@ -34,6 +34,7 @@ services:
     environment:
       DOCTRANS_HOME: /data
       DOCTRANS_LLM_URL: http://ollama:11434/v1/chat/completions   # 覆盖配置里的 [llm] url，宿主机生成的配置不用改
+      DOCTRANS_MINERU_BIN: mineru                                  # 覆盖配置中指向宿主机的 [mineru] bin
       DOCTRANS_NOTIFY_CMD: ${DOCTRANS_NOTIFY_CMD:-}
     volumes:
       - ${DOCTRANS_DATA:?在 .env 里设置 DOCTRANS_DATA（工作区）}:/data
@@ -43,7 +44,7 @@ services:
   # 默认：Ollama 在 compose 里，只读挂载宿主机已下载的模型（宿主机的 ollama 服务要停掉，见 docs/container.md D7）
   ollama:
     profiles: [ollama-gpu]
-    image: ollama/ollama:0.40.9@sha256:5c6707fcf2e1a30cffe2ecb7e315584fc87747c389327e4bc711c4959aa1eecc
+    image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     networks: [dt-internal]

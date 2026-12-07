@@ -33,7 +33,7 @@ PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上�
 | 工具 | 用途 | 已验证版本 | doctrans 用到的接口 |
 |---|---|---|---|
 | MinerU | 本地解析 PDF | 4.1.3、4.2.2、4.3.0 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`、`read -f image` |
-| Ollama | 本地运行翻译模型（容器方式用镜像 `ollama/ollama:0.40.9`，按 digest 钉死） | 0.40.x | OpenAI 兼容接口 `/v1/chat/completions`，参数 `reasoning_effort: "none"` |
+| Ollama | 本地运行翻译模型（容器方式用镜像 `ollama/ollama:0.40.21`，按 digest 钉死） | 0.40.21 | OpenAI 兼容接口 `/v1/chat/completions`，参数 `reasoning_effort: "none"` |
 | 翻译模型 | 翻译 | qwen3.8:27b | 能按要求输出 JSON 数组即可 |
 | 系统库 Pango | WeasyPrint 的排版引擎 | 发行版自带 | — |
 | 中文字体 | 排版 | 微软雅黑 / Noto Sans CJK / 苹方 | 常规体 + 粗体 |

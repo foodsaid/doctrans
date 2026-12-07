@@ -26,7 +26,8 @@ class Config:
     parallel: int = 4
     allow_remote: bool = False  # 模型地址默认只能是本机或私网；公网服务要显式打开
     api_key_env: str = ""  # 模型服务需要 API key 时：存放 key 的环境变量名（key 本身不写进配置）
-    mineru: str = "mineru"
+    # 容器用 DOCTRANS_MINERU_BIN 覆盖配置中可能存在的宿主机绝对路径
+    mineru: str = field(default_factory=lambda: os.environ.get("DOCTRANS_MINERU_BIN", "mineru"))
     bilingual: bool = True
     preflight: str = "stop"  # 翻译前结构体检发现严重问题时：stop 停下（不调模型）；warn 只记录
     font_regular: str = ""
@@ -63,6 +64,8 @@ def load(path):
         cfg.llm_url = os.environ["DOCTRANS_LLM_URL"]
     if "bin" in mineru:
         cfg.mineru = str(rel(mineru["bin"])) if "/" in mineru["bin"] else mineru["bin"]
+    if os.environ.get("DOCTRANS_MINERU_BIN"):
+        cfg.mineru = os.environ["DOCTRANS_MINERU_BIN"]
     if cfg.ui_labels not in ("auto", "translate", "both"):
         raise SystemExit(f"{path}: ui_labels 只能是 auto、translate 或 both，现在是 {cfg.ui_labels!r}")
     if not isinstance(cfg.allow_remote, bool):

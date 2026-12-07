@@ -211,11 +211,12 @@ $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
 
 说明：
 
-- 书的配置不用改：容器里用环境变量 `DOCTRANS_LLM_URL` 把模型地址统一指向 `http://ollama:11434`，覆盖配置里的 `[llm] url`。
+- 书的配置不用改：容器里用 `DOCTRANS_LLM_URL` 把模型地址统一指向 `http://ollama:11434`，并用 `DOCTRANS_MINERU_BIN=mineru` 覆盖配置里可能指向宿主机的 `[mineru] bin`。
 - 下载新的 Ollama 模型：临时启动宿主机服务 `sudo systemctl start ollama && ollama pull 模型名 && sudo systemctl stop ollama`，再 `docker compose restart ollama`。
 - Ollama 在局域网另一台机器上时：`.env` 里改 `COMPOSE_PROFILES=ollama-gateway` 并设 `OLLAMA_UPSTREAM=IP:11434`。网关只转发到这一个地址。
 - `~/.mineru` 必须只有你自己可写（`chmod 700 ~/.mineru`），否则 MinerU 拒绝启动。
-- 完成通知的桌面弹窗在容器里不可用；`dt status` 换成 `docker compose run --rm doctrans status`。
+- 前台命令把实时输出显示在当前终端，完整日志写入 `work/<书名>/run.log`。这是一次性容器；不要另开一个 `docker compose run --rm doctrans status` 来查看运行中的任务，新容器有独立 PID namespace，可能误判并清除共享状态。需要观察时查看运行命令的终端、`run.log` 或 `docker ps`。
+- 完成通知的桌面弹窗在容器里不可用。
 
 ## 4. 日常操作：翻译一份新文档
 
@@ -336,7 +337,7 @@ doctrans glossary configs/mybook.toml 464-476 -o glossary/mybook/index.csv
 doctrans run configs/mybook.toml
 ```
 
-看 `work/mybook/zh.pdf` 和 `qa/report.md`。重点看：标题层级对不对、列表和代码块是否正常、术语是否符合预期。满意后把 `pages` 改回全书。
+看 `work/mybook/zh.pdf` 和 `qa/report.md`。重点看：目录是否在正文前、各章标题是否与原书对应且没有缩进或重复、正文页眉是否误显示“目录”、列表和代码块是否正常、术语是否符合预期。满意后把 `pages` 改回全书。
 
 ### 第 5 步：跑全书
 
@@ -372,6 +373,8 @@ tail -3 work/mybook/batch.log
 | 未译界面名称 | `ui_labels` 为 `translate`/`both` 时，加粗但仍是纯外文的界面名称及次数 | 次数多的可加进术语表；产品名请在术语表里写成原文 = 原文 |
 | 术语偏差 | 术语表里的词，译文没按要求翻 | 偏差大时检查术语表是否合适，改好后重跑：命中这些词的段落会自动重译 |
 | 抽样页 | 均匀抽 8 页的截图 | 目视检查版式 |
+
+质检主要检查提取出的文字，不会翻译截图、图表或插图中的像素文字；这类图片可能保留英文，应结合 PDF 目视检查。若译文混入模型的规则说明或自我修正，程序会识别常见特征并重试；重试仍失败时会保留原文并在日志中提示。
 
 ### 只改版式，不重新翻译
 
@@ -445,8 +448,9 @@ preflight = "stop" # 翻译前结构体检有严重问题时：stop 停下不调
 | `MinerU 未锁定为本地模式` | 设置被改动 | 按提示执行两条命令。不要绕过这项检查 |
 | `Local parse-server is not ready` | MinerU 服务刚启动 | doctrans 会自动等待重试；手动用 MinerU 时等十几秒 |
 | 日志里 `解析失败…重试`、`格式不符…重试` | 模型偶发输出格式错误 | 正常，自动重试。出现 `翻译失败` 才需要看 |
+| 正文混入模型规则说明、自我修正或异常长内容 | 模型把分析写进了译文 | doctrans 会重试且不会缓存这类输出；若日志提示翻译失败，检查该段和模型后重跑 |
 | 日志里 `逐段回退` | 一批连续三次失败，改成一段一段翻 | 正常，只是那一批慢一些 |
-| 翻译异常慢（一批几分钟） | 模型开了思考模式，或显存被别的程序占用 | doctrans 已强制关闭思考；检查是否有别的程序占用显卡 |
+| 翻译异常慢（一批几分钟） | 模型可能在思考，或显存被别的程序占用 | API 的关闭思考选项并非所有模型都遵守；查看 `run.log`，并检查是否有别的程序占用显卡 |
 | 粗体不显示 | 字体缺粗体文件 | 配置 `[render] font_bold` |
 | 中文术语表在 Excel 里乱码 | CSV 没带 BOM | 另存为"UTF-8 带 BOM" |
 | 标题层级乱 | `headings` 模式不对，或书签不全 | 换模式；看 `inspect` 输出的书签条数 |
