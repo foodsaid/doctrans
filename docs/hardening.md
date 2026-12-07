@@ -1,4 +1,4 @@
-# 加固进度（v0.4.0 与第二轮）
+# 加固进度（v0.4.0 与第二轮，第二轮随 v0.5.0 发布）
 
 2026-12-03 的安全与可用性评估之后的加固工作。决策：
 
@@ -42,7 +42,7 @@
 
 ## 第二轮（issue #9）
 
-- [ ] 方案 B：docker compose（internal 网络、非 root、只读根文件系统、cap_drop）。**已实施（容器文件、CI 隔离测试），待本机验证**，见 [container.md](container.md)
+- [x] 方案 B：docker compose（internal 网络、非 root、只读根文件系统、cap_drop）。已实施并在本机验证（WSL2 + RTX 4080；MinerU 在 WSL2 上用 CPU），见 [container.md](container.md) 第 7 节
 - [x] 锁定清单带哈希、安装时 `--require-hashes`
 - [x] 发布产物来源证明（actions/attest，attest-build-provenance 的后继）与 SHA256SUMS；发布任务放进需人工批准的 environment（批准人要在仓库设置里配，见 releasing.md 第 5 节）
 - [x] gitleaks 密钥扫描（CI 扫全部历史；本机装了 gitleaks 时提交钩子也扫）
@@ -56,7 +56,7 @@
 
 ### 第二轮留给维护者的事
 
-- 仓库设置里给 `release` environment 配 Required reviewers 和 `v*` 标签规则（[releasing.md](releasing.md) 第 5 节）。不配时发布流程照常跑，但没有人工批准这一道。
-- gitleaks 的作者已宣布只做安全修复、转向 Betterleaks。目前 gitleaks 仍可用；Betterleaks 成熟后再评估是否换。
-- 方案 B 实施后的本机验证（[container.md](container.md) 第 7 节）。
+- [x] 仓库设置里给 `release` environment 配 Required reviewers 和 `v*` 标签规则（[releasing.md](releasing.md) 第 5 节）。
+- [ ] gitleaks 的作者已宣布只做安全修复、转向 Betterleaks。目前 gitleaks 仍可用；Betterleaks 成熟后再评估是否换。
+- [x] 方案 B 实施后的本机验证（[container.md](container.md) 第 7 节）。
 

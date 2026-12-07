@@ -17,6 +17,8 @@
 
 ## [未发布]
 
+## [0.5.0] - 2026-12-07
+
 ### 安全
 
 - 锁定清单 `requirements.txt`、`requirements-dev.txt` 带上每个包的 SHA256，CI、发布流程和文档里的安装命令都用 `--require-hashes` 安装：下载到的文件与锁定时不一致就拒绝安装。
@@ -42,6 +44,11 @@
 ### 修改
 
 - 容器方式：显卡只分配给 Ollama，doctrans 容器不再分配显卡和 `graphics` 能力。WSL2 里 NVIDIA 没有 Vulkan 驱动，MinerU 的 GPU 加速（onnxruntime WebGPU 执行器）用不上，本机实测 CPU 解析速度与本机安装一致（`docs/container.md` V3）。
+
+### 依赖
+
+- pyphen 0.18.1 → 0.19.0（Dependabot 例行升级，WeasyPrint 断字用）。
+- 容器方式新增两处钉死的版本：MinerU 4.3.0 及其全部依赖（`docker/requirements-mineru.txt`，带哈希，只随 MinerU 升级按 `docs/dependencies.md` 重新生成）；Ollama 镜像 `ollama/ollama:0.40.21`（按 digest）。基础镜像固定 Python 3.12，Dependabot 只跟 digest 和 3.12 修订版。
 
 ### 修复
 
