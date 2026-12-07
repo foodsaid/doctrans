@@ -71,6 +71,8 @@ The translation model does not have to run where doctrans runs. A common setup i
 url = "http://192.168.1.50:11434/v1/chat/completions"   # address of that machine
 ```
 
+If the model endpoint requires an API key (for example an authenticating reverse proxy in front of Ollama), set `api_key_env = "DOCTRANS_API_KEY"` under `[llm]` and put the key in that environment variable. The key is read only from the environment and sent as `Authorization: Bearer`; it never goes into configs, logs or caches.
+
 doctrans only sends document text to loopback or private addresses (`192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`, Tailscale's `100.64–127.x.x`, IPv6 `fd..`), and it ignores system proxies (`HTTP_PROXY` etc.). A public address is refused; if you really mean to use a public service, set `allow_remote = true` under `[llm]`. Parsing (MinerU) always runs locally on the machine running doctrans.
 
 The Ollama API has no authentication: anyone who can reach it can use the GPU and pull or delete models. In order of preference:

@@ -24,6 +24,11 @@
 - 发布：Release 附带 `SHA256SUMS`，安装包和 `requirements.txt` 都有来源证明（SLSA build provenance，可用 `gh attestation verify` 验证）；发布任务放进 `release` environment，需维护者批准后才创建 Release。验证方法见 `docs/releasing.md` 第 5 节。
 - MinerU 工具环境的漏洞检查：CI 每周按已验证版本解析 MinerU 的全部依赖并跑 pip-audit（不作门禁）；`docs/dependencies.md` 第 3 节给出检查本机实际安装环境的命令。测试确保各文档里的 MinerU 安装命令都用已验证版本。
 
+### 新增
+
+- 配置 `[llm] api_key_env`：模型服务需要 API key 时，写存放 key 的环境变量名（如 `DOCTRANS_API_KEY`）。key 只从环境变量读取，以 `Authorization: Bearer` 发送，不写进配置、日志和缓存；变量没设置时在发出任何内容前停下。服务返回 401/403 时提示检查 key。
+- 翻译前先预热模型：发一个极短的请求让 Ollama 把模型载入显存，日志里记下载入耗时。以前第一批请求要等模型载入，并发时多个批次一起等，容易超时。
+
 ### 修复
 
 - `inspect` 识别以章节编号和标点开头的书签（如 `1: Introduction`），避免建议页码范围漏掉正文；质检不再把书目中已翻译页数和装帧信息的条目误报为漏译。

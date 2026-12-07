@@ -336,6 +336,7 @@ model = "qwen3.8:27b"
 batch = 8          # 每次请求的段数
 parallel = 4       # 并发请求数（Ollama 同时只处理 OLLAMA_NUM_PARALLEL 个，其余排队；排队时间也算进超时）
 # allow_remote = false  # 默认只允许本机或私网地址，公网地址会被拒绝；确需公网服务时才设 true
+# api_key_env = "DOCTRANS_API_KEY"  # 服务要 API key 时（如前面挡了一层带认证的反向代理）：写环境变量名，key 放在该变量里
 
 [mineru]
 bin = "/home/你/.local/bin/mineru"

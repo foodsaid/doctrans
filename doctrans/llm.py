@@ -3,12 +3,14 @@
 这是项目里唯一联网的模块，所以这里把住出口：
 - 只发往配置的模型地址：不走系统代理（HTTP_PROXY 等），不跟随重定向，只接受 http/https；
 - 默认只允许本机和私网地址（项目为离线服务），公网地址要在配置里显式 allow_remote = true；
+- 服务需要 API key 时，key 只从环境变量读（配置里写变量名 api_key_env），不写进配置、日志和缓存；
 - 模型服务重启、显存不足、一时超时这类故障按退避重试，持续失败才停下。
 """
 import functools
 import http.client
 import ipaddress
 import json
+import os
 import re
 import socket
 import time
@@ -46,6 +48,23 @@ def urlopen(req, timeout):
     return _opener.open(req, timeout=timeout)
 
 
+def api_key(env_name):
+    """配置 [llm] api_key_env 指向的环境变量里的 key；没配返回 None，配了但变量为空时停下并说明。"""
+    if not env_name:
+        return None
+    key = os.environ.get(env_name, "").strip()
+    if not key:
+        raise ModelUnavailable(f"配置 [llm] api_key_env = {env_name!r}，但环境变量 {env_name} 没有设置或为空")
+    return key
+
+
+def _headers(key, json_body=False):
+    headers = {"Content-Type": "application/json"} if json_body else {}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    return headers
+
+
 @functools.cache
 def check_endpoint(url, allow_remote=False):
     """模型地址的出口检查。地址的每个解析结果都必须是本机/私网（含 Tailscale 的 100.64/10、IPv6 ULA），
@@ -71,11 +90,11 @@ def check_endpoint(url, allow_remote=False):
             "确需使用公网服务时，在配置的 [llm] 里设 allow_remote = true")
 
 
-def list_models(chat_url, timeout=5):
+def list_models(chat_url, timeout=5, key=None):
     """模型服务上已有的模型名（环境检查用）。返回 (查询地址, 名字列表)，连不上或回复不对时抛 OSError。"""
     models_url = chat_url.split("/v1/")[0] + "/v1/models"
     try:
-        with urlopen(models_url, timeout=timeout) as r:
+        with urlopen(urllib.request.Request(models_url, headers=_headers(key)), timeout=timeout) as r:
             return models_url, [m["id"] for m in json.load(r)["data"]]
     except (ValueError, KeyError, TypeError) as e:
         raise OSError(f"{models_url} 的回复不是模型列表（{type(e).__name__}），地址是否指向了别的服务或代理？") from e
@@ -100,6 +119,9 @@ def _post(url, model, req, timeout):
         except (ValueError, KeyError, TypeError, OSError, AttributeError):
             detail = str(e.reason or "")
         e.detail = detail
+        if e.code in (401, 403):
+            raise ModelUnavailable(f"模型服务 {url} 拒绝访问（{e.code}）：检查 API key（配置 [llm] api_key_env 指向的环境变量）"
+                                   f" {detail[:160]}") from e
         if e.code == 404:
             raise ModelUnavailable(f"模型服务 {url} 返回 404：检查配置里的模型名 {model!r} 是否已下载 {detail}") from e
         if 300 <= e.code < 400:
@@ -109,22 +131,22 @@ def _post(url, model, req, timeout):
         raise
 
 
-def ask_json(url, model, system, user, timeout=900, allow_remote=False, log=print):
-    """发一次对话请求，返回模型回复中的 JSON 数组。格式不对时抛 ValueError，由调用方重试。"""
+def chat(url, model, system, user, timeout=900, allow_remote=False, key=None, log=print, **extra):
+    """发一次对话请求，返回回复文字。瞬时故障按退避重试，持续失败抛 ModelUnavailable。"""
     check_endpoint(url, allow_remote)
     body = {
         "model": model,
         "temperature": 0,
         "reasoning_effort": "none",
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        **extra,
     }
     data = json.dumps(body).encode()
     waited, delay = 0, 10
     while True:
-        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+        req = urllib.request.Request(url, data=data, headers=_headers(key, json_body=True))
         try:
-            content = _post(url, model, req, timeout)
-            break
+            return _post(url, model, req, timeout)
         except (ModelUnavailable, RequestRejected):
             raise
         except (OSError, http.client.HTTPException) as e:
@@ -139,7 +161,24 @@ def ask_json(url, model, system, user, timeout=900, allow_remote=False, log=prin
             _sleep(delay)
             waited += delay
             delay = min(delay * 2, 120)
+
+
+def ask_json(url, model, system, user, timeout=900, allow_remote=False, key=None, log=print):
+    """发一次对话请求，返回模型回复中的 JSON 数组。格式不对时抛 ValueError，由调用方重试。"""
+    content = chat(url, model, system, user, timeout=timeout, allow_remote=allow_remote, key=key, log=log)
     m = re.search(r"\[.*\]", content, re.S)
     if not m:
         raise ValueError("回复里没有 JSON 数组")
     return json.loads(m.group(0))
+
+
+def warmup(url, model, allow_remote=False, key=None, log=print, timeout=900):
+    """翻译前先让模型服务把模型载入显存（Ollama 首次载入 27B 模型要几十秒到几分钟），返回耗时秒数。
+    载入慢不算错；真正连不上时抛 ModelUnavailable，和正式请求一样。"""
+    start = time.monotonic()
+    try:
+        chat(url, model, "Reply with OK.", "OK", timeout=timeout, allow_remote=allow_remote, key=key, log=log,
+             max_tokens=1)
+    except RequestRejected as e:  # 服务不认 max_tokens 之类：预热只是优化，不因此停下
+        log(f"  预热请求被拒绝（{e}），跳过预热")
+    return time.monotonic() - start

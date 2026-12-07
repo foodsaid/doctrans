@@ -23,6 +23,7 @@ model = "qwen3.8:27b"
 batch = 8        # 每次请求的段数
 parallel = 4     # 并发请求数
 # allow_remote = false   # 默认只允许本机或私网地址；确需公网模型服务时才设 true（书稿会发到那里）
+# api_key_env = "DOCTRANS_API_KEY"   # 模型服务要 API key 时：写存放 key 的环境变量名，key 本身不要写进配置
 
 [mineru]
 bin = "mineru"   # 或独立虚拟环境里的绝对路径

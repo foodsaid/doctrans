@@ -72,6 +72,8 @@ Ollama 的接口没有认证：只要连得上，谁都能调用显卡、下载�
 
 不要用 cloudflared 之类的隧道把 Ollama 暴露到公网。
 
+模型服务要求 API key 时（例如前面加了一层带认证的反向代理），在 `[llm]` 里写 `api_key_env = "DOCTRANS_API_KEY"`，再把 key 放进这个环境变量。key 只从环境变量读取，以 `Authorization: Bearer` 发送，不写进配置、日志和缓存。
+
 ## 使用
 
 把 PDF 放进工作区的 `inbox/`，然后在任意目录：

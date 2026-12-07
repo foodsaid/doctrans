@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pymupdf as fitz
 
-from .llm import ask_json
+from .llm import api_key, ask_json
 from .translate import load_glossary
 
 DOTS_PAGES = re.compile(r"(?:\s*\.{2,}[\s.]*|\s{2,}|\u2002\s*)([\d,\s–-]+)\s*$")  # 「词 ..... 12」「词  12, 15」
@@ -52,13 +52,15 @@ def build(cfg, first, last, out_csv):
     system = SYSTEM.format(domain=cfg.domain or "this book", source_lang=cfg.source_lang)
     system += "\n".join(f"{k} = {v}" for k, v in manual.items())
 
+    key = api_key(cfg.api_key_env)
+
     def run_batch(start):
         chunk = terms[start:start + 30]
         user = json.dumps([{"i": i, "term": t} for i, t in enumerate(chunk)], ensure_ascii=False)
         for _ in range(3):
             try:
                 return ask_json(cfg.llm_url, cfg.model, system, user, timeout=600,
-                                allow_remote=cfg.allow_remote)
+                                allow_remote=cfg.allow_remote, key=key)
             except (ValueError, KeyError, TypeError) as e:
                 print(f"  批次 {start} 解析失败: {e}，重试")
         return []

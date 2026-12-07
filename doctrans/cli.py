@@ -55,7 +55,7 @@ def env_check(cfg):
     """检查 MinerU 本地模式和遥测、模型服务、字体、提交钩子。返回 (必要项是否都通过, 每项一行说明)。"""
     import os
 
-    from .llm import ModelUnavailable, check_endpoint, list_models
+    from .llm import ModelUnavailable, api_key, check_endpoint, list_models
     from .parse import check_local_only
     from .render import font_faces
     ok, lines = True, []
@@ -67,7 +67,7 @@ def env_check(cfg):
         ok = False
     try:
         check_endpoint(cfg.llm_url, cfg.allow_remote)
-        models_url, names = list_models(cfg.llm_url)
+        models_url, names = list_models(cfg.llm_url, key=api_key(cfg.api_key_env))
         mark = "✓" if cfg.model in names else f"✗ 未找到 {cfg.model}，现有 {names}"
         lines.append(f"模型服务 {models_url} {mark}")
         ok &= cfg.model in names

@@ -171,3 +171,63 @@ def test_qa_does_not_flag_translated_metadata_in_book_catalog_entries():
     ]
 
     assert qa.untranslated(blocks, zh) == [blocks[1]]
+
+
+# ---- API key 与模型预热 ----
+
+def test_api_key_comes_only_from_the_named_environment_variable(book, monkeypatch, tmp_path):
+    seen = []
+
+    def urlopen(req, timeout):
+        seen.append(req.get_header("Authorization"))
+        return reply('[{"i": 0, "zh": "好"}]')
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    url = "http://localhost:11434/v1/chat/completions"
+    llm.ask_json(url, "m", "s", "u", log=quiet)
+    llm.ask_json(url, "m", "s", "u", key="secret-123", log=quiet)
+    assert seen == [None, "Bearer secret-123"]
+
+    text = book.read_text(encoding="utf-8").replace("[render]", '[llm]\napi_key_env = "DT_TEST_KEY"\n[render]')
+    book.write_text(text, encoding="utf-8")
+    cfg = config.load(book)
+    monkeypatch.delenv("DT_TEST_KEY", raising=False)
+    with pytest.raises(llm.ModelUnavailable, match="DT_TEST_KEY"):
+        llm.api_key(cfg.api_key_env)
+    monkeypatch.setenv("DT_TEST_KEY", "secret-456")
+    assert llm.api_key(cfg.api_key_env) == "secret-456"
+    assert llm.api_key("") is None
+
+    book.write_text(text.replace('"DT_TEST_KEY"', '"sk-abc-123"'), encoding="utf-8")
+    with pytest.raises(SystemExit, match="环境变量名") as e:
+        config.load(book)
+    assert "sk-abc-123" not in str(e.value)                              # 写错时也不回显 key
+
+
+def test_rejected_key_stops_with_a_clear_message(monkeypatch):
+    def urlopen(req, timeout):
+        raise urllib.error.HTTPError("u", 401, "unauthorized", {}, io.BytesIO(b"{}"))
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    with pytest.raises(llm.ModelUnavailable, match="api_key_env"):
+        llm.ask_json("http://localhost:11434/v1/chat/completions", "m", "s", "u", log=quiet)
+
+
+def test_warmup_loads_the_model_and_tolerates_servers_that_reject_it(monkeypatch, no_warmup):
+    bodies = []
+
+    def urlopen(req, timeout):
+        bodies.append(json.loads(req.data))
+        return reply("OK")
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    no_warmup("http://localhost:11434/v1/chat/completions", "m", log=quiet)
+    assert bodies[0]["model"] == "m" and bodies[0]["max_tokens"] == 1
+
+    def rejects(req, timeout):
+        raise urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(b"{}"))
+
+    monkeypatch.setattr(llm, "urlopen", rejects)
+    no_warmup("http://localhost:11434/v1/chat/completions", "m", log=quiet)  # 不抛出
+    with pytest.raises(llm.RemoteNotAllowed):
+        no_warmup("http://8.8.8.8/v1/chat/completions", "m", log=quiet)

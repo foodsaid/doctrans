@@ -7,6 +7,7 @@ import os
 import re
 from concurrent.futures import CancelledError, ThreadPoolExecutor, as_completed
 
+from . import llm
 from .llm import ask_json
 
 SYSTEM = """You translate a {source_lang} technical book{domain} into Simplified Chinese.
@@ -148,6 +149,12 @@ def translate(cfg, blocks, glossary, log, offline=False):
             log(f"警告: {len(todo)} 段没有译文，保留原文")
         return [b if is_code(b) else cache.get(block_key(b), b) for b in blocks]
 
+    key = llm.api_key(cfg.api_key_env)
+    if todo:
+        log(f"预热模型 {cfg.model}（首次载入可能要几分钟）")
+        seconds = llm.warmup(cfg.llm_url, cfg.model, allow_remote=cfg.allow_remote, key=key, log=log)
+        log(f"模型已就绪（{seconds:.0f} 秒）")
+
     system_base = SYSTEM.format(source_lang=cfg.source_lang, figure_word=cfg.figure_word, ui_rule=UI_RULES[cfg.ui_labels],
                                 domain=f" about {cfg.domain}" if cfg.domain else "")
 
@@ -160,7 +167,7 @@ def translate(cfg, blocks, glossary, log, offline=False):
         for attempt in range(3):
             try:
                 out = {int(x["i"]): x["zh"] for x in ask_json(cfg.llm_url, cfg.model, system, user,
-                                                                 allow_remote=cfg.allow_remote, log=log)}
+                                                                 allow_remote=cfg.allow_remote, key=key, log=log)}
                 if set(out) != set(range(len(texts))):
                     log(f"  条数不符 {len(out)}/{len(texts)}，重试")
                     continue
