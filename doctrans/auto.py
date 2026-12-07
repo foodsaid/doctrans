@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from . import config, lock
+from . import config, lock, notify, progress
 
 STATE_NAME = ".dt-running.json"
 LOCK_NAME = ".dt.lock"
@@ -202,6 +202,10 @@ def worker(pdfs, log_path):
     print("\n==== 汇总 ====")
     for status, name, detail in results:
         print(f"[{status}] {name}\n        {detail}")
+    ok = all(status == "完成" for status, *_ in results)
+    done = sum(status == "完成" for status, *_ in results)
+    title = f"doctrans：{done} 本完成" + ("" if ok else f"，{len(results) - done} 本未完成")
+    notify.send(title, "\n".join(f"[{status}] {name}" for status, name, _ in results), ok=ok)
     return results
 
 
@@ -256,11 +260,14 @@ def status():
         book_log = Path(busy["output"]) / "run.log" if busy.get("output") else None
         latest = max((p for p in (book_log, Path(busy["log"])) if p and p.exists()), key=lambda p: p.stat().st_mtime,
                      default=None)
+        book_status = progress.read(busy["output"]) if busy.get("output") else None
+        if book_status:
+            print(f"  阶段：{progress.describe(book_status)}")
         if latest:
-            print(f"  进度：{_last_line(latest)}")
+            print(f"  日志：{_last_line(latest)}")
         if busy["todo"]:
             print(f"  排队：{len(busy['todo'])} 本")
-        print(f"  日志：{busy['log']}")
+        print(f"  日志文件：{busy['log']}")
     else:
         print("没有正在运行的任务。")
     inbox = home() / "inbox"
@@ -280,7 +287,9 @@ def status():
             mark = "体检未过"
         else:
             mark = "未完成"
-        print(f"  [{mark}] {pdf.name}")
+        last = progress.read(cfg.output) if cfg and mark == "未完成" else None
+        note = f"（上次停在：{progress.describe(last)}）" if last and last.get("stage") == "失败" else ""
+        print(f"  [{mark}] {pdf.name}{note}")
 
 
 def _read(path):

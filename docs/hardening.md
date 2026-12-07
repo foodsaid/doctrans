@@ -48,7 +48,7 @@
 - [x] gitleaks 密钥扫描（CI 扫全部历史；本机装了 gitleaks 时提交钩子也扫）
 - [x] 对 MinerU 工具环境跑 pip-audit（CI 每周按已验证版本解析后审计，不作门禁；本机命令见 dependencies.md 第 3 节）
 - [ ] `dt purge`；文档说明 ~/.mineru/blobs 的保留策略
-- [ ] 可用性：心跳与卡死检测、磁盘预检、模型预热、完成通知、status.json
+- [x] 可用性：心跳与卡死检测、磁盘预检、模型预热、完成通知、status.json
 - [x] 可选 API key（`api_key_env`）
 - [x] MinerU 本地服务监听地址检查（4.3.0 实测：主服务走 Unix 套接字、TCP 关闭，解析端监听 127.0.0.1:16580；可把这一项加进隐私检查）
 - [x] 文档按已验证版本安装 MinerU（当前为 4.3.0），并与 `docs/dependencies.md` 的验证流程挂钩

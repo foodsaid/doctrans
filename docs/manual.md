@@ -80,6 +80,7 @@ unshare -rn bash -c "ip link set lo up; $MINERU_BIN/mineru server start; sleep 1
 | `translate_cache.jsonl` | 逐段译文（缓存） | **不要删**，删了要重新翻译几小时 |
 | `images/`、`figs/` | 图片 | 删了要重新导出 |
 | `run.log` | 运行日志 | 可删 |
+| `status.json` | 运行状态（阶段、进度、心跳），`dt status` 读它 | 可删 |
 
 ## 3. 首次安装（需要联网一次）
 
@@ -193,6 +194,21 @@ dt inbox
 
 ```bash
 dt status
+```
+
+正在跑的书会显示阶段和进度（如「翻译 120/480」）。两种异常会直接指出来：
+
+- **可能卡住**：进程还在，但某一阶段很久没有进展（翻译超过 40 分钟没完成一批，解析超过 4 小时）。看日志，必要时 `dt stop` 后重跑，已完成的部分不会丢。
+- **进程没有报到**：后台进程每 30 秒报到一次，超过 5 分钟没报到，多半是进程已经退出或电脑睡眠过。
+
+同样的信息写在每本书的 `work/<原文件名>/status.json` 里（阶段、进度、开始时间、最近一次进展、最近一次报到、失败原因），脚本和监控工具可以直接读。
+
+开始前会检查磁盘：输出目录和 `~/.mineru` 所在的盘至少要有「原文大小 × 5 + 1 GB」的空间，不够就不开始（写到一半磁盘满更麻烦）。翻译前会先预热模型，日志里能看到载入用了多久。
+
+**完成通知**：后台任务结束时弹一条桌面通知（Linux 用 notify-send，WSL 和 Windows 弹消息框，macOS 用通知中心），内容只有书的文件名和状态。不想要就设环境变量 `DOCTRANS_NOTIFY=off`。想转发到别处（n8n、企业微信等），设 `DOCTRANS_NOTIFY_CMD`，任务结束时执行这条命令，汇总从标准输入传入，`DOCTRANS_RESULT` 是 `ok` 或 `failed`。doctrans 自己不联网，转发由你的命令完成：
+
+```bash
+export DOCTRANS_NOTIFY_CMD='curl -s -X POST --data-binary @- http://192.168.1.10:5678/webhook/doctrans'
 ```
 
 停止后台任务（已翻译的段落都在缓存里，重新执行同一条命令即可续上）：

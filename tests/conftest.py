@@ -23,6 +23,13 @@ def no_network(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def quiet_notifications(monkeypatch):
+    """测试里不弹桌面通知、不执行使用者配置的通知命令。"""
+    monkeypatch.setenv("DOCTRANS_NOTIFY", "off")
+    monkeypatch.delenv("DOCTRANS_NOTIFY_CMD", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def no_warmup(monkeypatch):
     """翻译前的模型预热会真的发请求：测试里用伪模型时跳过（预热本身在 test_reliability 里单独测）。"""
     from doctrans import llm

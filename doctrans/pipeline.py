@@ -5,7 +5,7 @@ import time
 
 import pymupdf as fitz
 
-from . import figures, preflight, qa
+from . import figures, preflight, progress, qa
 from .parse import export_images, parse_pdf
 from .lock import Lock
 from .render import render
@@ -27,25 +27,32 @@ def make_logger(cfg):
 def run(cfg, offline=False):
     """同一个输出目录同时只能有一个进程在跑（锁在 输出目录/.lock），另一个进程会得到 lock.Busy。"""
     cfg.output.mkdir(parents=True, exist_ok=True)
-    with Lock(cfg.output / ".lock", f"输出目录 {cfg.output}"), make_logger(cfg) as log:
-        _run(cfg, log, offline)
+    with Lock(cfg.output / ".lock", f"输出目录 {cfg.output}"), make_logger(cfg) as log, \
+            progress.Status(cfg.output) as status:
+        _run(cfg, log, offline, status)
 
 
-def _run(cfg, log, offline):
+def _run(cfg, log, offline, status):
+    if not offline:
+        preflight.check_disk(cfg)
     doc = fitz.open(cfg.input)
     pages = cfg.pages if cfg.pages != "all" else f"1-{doc.page_count}"
     cover, pages = figures.cover(doc, pages, cfg.output)
 
+    status.stage("解析")
     log(f"[{cfg.name}] 解析 {pages}")
     md = export_images(cfg, parse_pdf(cfg, pages)) if pages else ""
     blocks = to_blocks(md, cfg.chapter_words, doc.get_toc() if cfg.headings == "bookmarks" else None)
+    status.stage("体检")
     issues = preflight.check(cfg, doc, blocks)
     preflight.write(cfg, issues)
     log(f"[{cfg.name}] 结构体检: {preflight.summary(issues)}" + ("（见 qa/preflight.md）" if issues else ""))
     if not offline and cfg.preflight == "stop" and any(level == "stop" for level, *_ in issues):
         raise preflight.PreflightFailed(f"结构体检发现严重问题，未调用模型。见 {cfg.output / 'qa' / 'preflight.md'}；"
                                         "确认无妨时在配置 [qa] 里设 preflight = \"warn\" 后重跑")
-    zh = translate(cfg, blocks, load_glossary(cfg.glossaries), log, offline=offline)
+    status.stage("翻译")
+    zh = translate(cfg, blocks, load_glossary(cfg.glossaries), log, offline=offline,
+                   progress=lambda done, total: status.update(done=done, total=total))
 
     # 被识别成表格的截图换回原图；页边小图标（[+]、[!] 等）不是标题，丢掉
     captions = figures.caption_pages(doc, cfg.figure_word)
@@ -62,6 +69,7 @@ def _run(cfg, log, offline):
     blocks, zh = listify([p[0] for p in pairs]), listify([p[1] for p in pairs])
     (cfg.output / "zh.md").write_text("\n\n".join(zh) + "\n", encoding="utf-8")
 
+    status.stage("排版", total=2 if cfg.bilingual else 1)
     log(f"[{cfg.name}] 排版")
     fig_map = figures.figure_html(doc, md, cfg.output)
     swap = lambda text: re.sub(r"^!\[\]\(images/[^)]+\)$", lambda m: fig_map.get(m.group(0), m.group(0)), text, flags=re.M)
@@ -80,6 +88,8 @@ def _run(cfg, log, offline):
     for name, items in outputs.items():
         render(swap(as_front(items)), swap("\n\n".join(items[n_front:])), cfg.output / name,
                cfg.name, page_size, (cfg.font_regular, cfg.font_bold))
+        status.advance()
 
+    status.stage("质检")
     report = qa.report(cfg, blocks, zh, load_glossary(cfg.glossaries))
     log(f"[{cfg.name}] 完成: {cfg.output}（质检: {report}）")

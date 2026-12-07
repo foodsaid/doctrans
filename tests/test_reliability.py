@@ -241,3 +241,101 @@ def test_doctor_compares_ollama_parallel_with_the_config(monkeypatch, value, exp
     assert expect in cli.ollama_parallel_hint(cfg)[0]
     cfg.llm_url = "http://192.168.1.50:11434/v1/chat/completions"          # 别的机器上的 Ollama 读不到设置
     assert cli.ollama_parallel_hint(cfg) == []
+
+
+# ---- 运行状态、卡死提示、磁盘预检、完成通知 ----
+
+def test_status_json_tracks_stages_and_batches(book, monkeypatch):
+    from doctrans import progress
+    stages = []
+    real_update = progress.Status.update
+
+    def spy(self, **fields):
+        real_update(self, **fields)
+        stages.append((self.data["stage"], self.data["done"], self.data["total"]))
+
+    monkeypatch.setattr(progress.Status, "update", spy)
+    monkeypatch.setattr(translate, "ask_json", fake_ask_json)
+    cfg = config.load(book)
+    pipeline.run(cfg)
+    seen = [s for s, *_ in stages]
+    assert [s for k, s in enumerate(seen) if k == 0 or s != seen[k - 1]] == \
+        ["开始", "解析", "体检", "翻译", "排版", "质检", "完成"]
+    assert ("翻译", 0, 2) in stages and ("翻译", 2, 2) in stages          # 每批写进缓存后更新进度
+    final = progress.read(cfg.output)
+    assert final["stage"] == "完成" and final["pid"] == os.getpid()
+
+
+def test_status_records_failures(book, monkeypatch):
+    from doctrans import progress
+
+    def broken(*a, **k):
+        raise llm.ModelUnavailable("连不上")
+
+    monkeypatch.setattr(translate, "ask_json", broken)
+    cfg = config.load(book)
+    with pytest.raises(llm.ModelUnavailable):
+        pipeline.run(cfg)
+    data = progress.read(cfg.output)
+    assert data["stage"] == "失败" and "连不上" in data["error"]
+    assert "连不上" in progress.describe(data)
+
+
+def test_stalled_or_vanished_runs_are_pointed_out():
+    from doctrans import progress
+    now = 100_000
+    fine = {"stage": "翻译", "done": 3, "total": 10, "updated": now - 60, "heartbeat": now - 10}
+    assert "3/10" in progress.describe(fine, now) and "卡住" not in progress.describe(fine, now)
+    stalled = {**fine, "updated": now - 41 * 60}
+    assert "卡住" in progress.describe(stalled, now)
+    assert "卡住" not in progress.describe({**stalled, "stage": "解析"}, now)   # 解析一个范围本来就慢
+    gone = {**fine, "heartbeat": now - 10 * 60}
+    assert "没有报到" in progress.describe(gone, now)
+
+
+def test_heartbeat_keeps_beating_while_a_step_runs(tmp_path, monkeypatch):
+    from doctrans import progress
+    monkeypatch.setattr(progress, "HEARTBEAT", 0.05)
+    with progress.Status(tmp_path) as st:
+        st.stage("翻译", total=5)
+        first = progress.read(tmp_path)["heartbeat"]
+        time.sleep(0.3)
+        later = progress.read(tmp_path)
+    assert later["heartbeat"] > first and later["updated"] <= first + 0.01
+
+
+def test_low_disk_stops_before_anything_is_written(book, monkeypatch):
+    import collections
+
+    from doctrans import preflight
+    Usage = collections.namedtuple("Usage", "total used free")
+    monkeypatch.setattr(preflight.shutil, "disk_usage", lambda p: Usage(10, 10, 200 * 1024 ** 2))
+    monkeypatch.setattr(translate, "ask_json", lambda *a, **k: pytest.fail("空间不够时不应开始"))
+    cfg = config.load(book)
+    with pytest.raises(preflight.PreflightFailed, match="磁盘只剩 0.2 GB"):
+        pipeline.run(cfg)
+    assert not (cfg.output / "translate_cache.jsonl").exists()
+
+
+def test_worker_notifies_when_done(tmp_path, monkeypatch):
+    from doctrans import notify
+    sent = []
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path))
+    monkeypatch.setattr(notify, "send", lambda title, body, ok=True, log=print: sent.append((title, body, ok)))
+    monkeypatch.setattr(auto, "ensure_config", lambda pdf: (_ for _ in ()).throw(RuntimeError("坏了")))
+    auto.worker([tmp_path / "a.pdf"], tmp_path / "w.log")
+    assert sent == [("doctrans：0 本完成，1 本未完成", "[失败] a.pdf", False)]
+
+
+def test_notify_command_gets_the_summary_and_desktop_can_be_turned_off(monkeypatch, tmp_path):
+    import sys
+
+    from doctrans import notify
+    out = tmp_path / "got.txt"
+    script = tmp_path / "hook.py"
+    script.write_text("import os, sys\nopen(sys.argv[1], 'w', encoding='utf-8').write("
+                      "os.environ['DOCTRANS_RESULT'] + '|' + sys.stdin.read())\n", encoding="utf-8")
+    monkeypatch.setenv("DOCTRANS_NOTIFY_CMD", f'"{sys.executable}" "{script}" "{out}"')
+    monkeypatch.setattr(notify, "_desktop", lambda *a: pytest.fail("DOCTRANS_NOTIFY=off 时不弹桌面通知"))
+    notify.send("doctrans：1 本完成", "[完成] a.pdf", ok=True, log=quiet)
+    assert out.read_text(encoding="utf-8") == "ok|doctrans：1 本完成\n[完成] a.pdf\n"

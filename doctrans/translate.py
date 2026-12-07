@@ -124,8 +124,9 @@ def open_cache_for_append(path):
     return open(path, "a", encoding="utf-8")
 
 
-def translate(cfg, blocks, glossary, log, offline=False):
-    """返回与 blocks 一一对应的译文。offline=True 时不调模型，缺译文的段保留原文（只重排版用）。"""
+def translate(cfg, blocks, glossary, log, offline=False, progress=None):
+    """返回与 blocks 一一对应的译文。offline=True 时不调模型，缺译文的段保留原文（只重排版用）。
+    progress(已完成批数, 总批数) 在每批写进缓存后调用（写 status.json 用）。"""
     cache_path = cfg.output / "translate_cache.jsonl"
     cache, modes, terms = load_cache(cache_path, log)
     is_code = lambda b: b.startswith("```")  # 代码原样保留，不送模型
@@ -184,6 +185,8 @@ def translate(cfg, blocks, glossary, log, offline=False):
 
     chunks = [todo[k:k + cfg.batch] for k in range(0, len(todo), cfg.batch)]
     error = None
+    if progress:
+        progress(0, len(chunks))
     with ThreadPoolExecutor(cfg.parallel) as pool, open_cache_for_append(cache_path) as cf:
         futures = [pool.submit(run, c) for c in chunks]
         for n, fut in enumerate(as_completed(futures), 1):
@@ -210,6 +213,8 @@ def translate(cfg, blocks, glossary, log, offline=False):
             cf.flush()
             os.fsync(cf.fileno())
             log(f"翻译 {n}/{len(chunks)} 批")
+            if progress:
+                progress(n, len(chunks))
     if error is not None:
         raise error
     return [b if is_code(b) else cache.get(block_key(b), b) for b in blocks]
