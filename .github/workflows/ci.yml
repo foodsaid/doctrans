@@ -33,6 +33,28 @@ jobs:
           DENYLIST: ${{ secrets.DENYLIST }}
         run: .githooks/check-tree
 
+  secrets:
+    name: 密钥扫描
+    # 用 gitleaks 扫全部提交历史里的 API key、令牌、私钥。二进制按版本号下载并校验 SHA256，不用第三方 Action。
+    # 升级：改版本号和哈希（取自 release 里的 gitleaks_<版本>_checksums.txt）。输出里的命中内容已打码。
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 安装 gitleaks（校验哈希）
+        run: |
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" gitleaks
+      - name: 扫描全部历史
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose .'
+
   changelog:
     name: 变更记录检查
     # 改了代码、依赖或发布流程的提交，必须同时在 CHANGELOG.md 的「未发布」下补一条。

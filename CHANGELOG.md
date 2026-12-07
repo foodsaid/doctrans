@@ -20,6 +20,7 @@
 ### 安全
 
 - 锁定清单 `requirements.txt`、`requirements-dev.txt` 带上每个包的 SHA256，CI、发布流程和文档里的安装命令都用 `--require-hashes` 安装：下载到的文件与锁定时不一致就拒绝安装。
+- CI 新增「密钥扫描」：用 gitleaks 扫全部提交历史里的 API key、令牌和私钥（二进制按版本下载并校验 SHA256，输出打码）。提交钩子在本机装了 gitleaks 时也扫描暂存内容。
 
 ### 修复
 
