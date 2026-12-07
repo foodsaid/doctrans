@@ -24,11 +24,11 @@ doctrans 是为本地、离线处理私人文档而做的。欢迎改进，但�
 ## 提交前
 
 ```bash
-git config core.hooksPath .githooks     # 启用本地防泄露钩子（克隆后做一次）
+git config core.hooksPath .githooks     # 启用本地防泄露钩子（克隆后做一次）；装了 gitleaks 时钩子还会扫描密钥
 ```
 
 ```bash
-uv pip install --python .venv/bin/python -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
+uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
 ```
 
 ```bash
@@ -41,7 +41,7 @@ uv pip install --python .venv/bin/python -r requirements-dev.txt && uv pip insta
 - 一个 PR 做一件事。说明"遇到了什么样的文档结构、现在怎么处理"，用结构描述代替原文内容。
 - 新的切段或排版规则：先写一个会失败的合成测试，再改代码。
 - 不能让已有文档的翻译缓存大面积失效。切段结果变了，缓存键就变了，使用者要重新翻译几小时。确实需要改时，把转换放到翻译之后做（参考 `structure.listify`）。
-- CI 必须全绿：防泄露检查、静态检查、三个 Python 版本的测试、依赖漏洞检查。
+- CI 必须全绿：防泄露检查、密钥扫描（gitleaks，扫全部历史）、静态检查、三个 Python 版本的测试、依赖漏洞检查。
 - 改依赖：按 [docs/dependencies.md](docs/dependencies.md) 重新生成锁定清单，单独一个 PR。
 
 ## 许可证

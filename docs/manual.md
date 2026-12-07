@@ -80,6 +80,8 @@ unshare -rn bash -c "ip link set lo up; $MINERU_BIN/mineru server start; sleep 1
 | `translate_cache.jsonl` | 逐段译文（缓存） | **不要删**，删了要重新翻译几小时 |
 | `images/`、`figs/` | 图片 | 删了要重新导出 |
 | `run.log` | 运行日志 | 可删 |
+| 以上中间文件 | — | 交付后可以用 `dt purge <书>` 一次删掉，见第 10 节 |
+| `status.json` | 运行状态（阶段、进度、心跳），`dt status` 读它 | 可删 |
 
 ## 3. 首次安装（需要联网一次）
 
@@ -94,7 +96,7 @@ git config core.hooksPath .githooks
 ```
 
 ```bash
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[test]"
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
 ```
 
 把命令装到 PATH 上（之后在任何目录都能用 `dt` 和 `doctrans`，且运行的就是仓库里的当前代码）：
@@ -157,7 +159,11 @@ ollama pull qwen3.8:27b
 $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
 ```
 
-四项都打勾才算装好：MinerU 本地模式、模型服务、字体、提交检查。
+四项都打勾才算装好：MinerU 本地模式（含遥测已关、本地服务只监听本机）、模型服务、字体、提交检查。
+
+其余几行是提示，不影响结果：
+- **并发**：模型服务在本机时，读取 Ollama 的 `OLLAMA_NUM_PARALLEL` 和配置的 `parallel` 对照。Ollama 同时只处理这么多请求，多出的排队，排队时间也算进超时。提示不一致时，按提示改其中一边（在 Linux 的 systemd 下：`sudo systemctl edit ollama`，加 `Environment="OLLAMA_NUM_PARALLEL=4"`，再 `sudo systemctl restart ollama`）。
+- **监听地址**：MinerU 解析端监听在 0.0.0.0 或局域网地址时，局域网里别的机器能提交解析、取回文档，doctrans 会拒绝运行。Linux/WSL 读 `/proc`，macOS 用 `lsof`；原生 Windows 上查不了，会注明。
 
 ## 4. 日常操作：翻译一份新文档
 
@@ -189,6 +195,21 @@ dt inbox
 
 ```bash
 dt status
+```
+
+正在跑的书会显示阶段和进度（如「翻译 120/480」）。两种异常会直接指出来：
+
+- **可能卡住**：进程还在，但某一阶段很久没有进展（翻译超过 40 分钟没完成一批，解析超过 4 小时）。看日志，必要时 `dt stop` 后重跑，已完成的部分不会丢。
+- **进程没有报到**：后台进程每 30 秒报到一次，超过 5 分钟没报到，多半是进程已经退出或电脑睡眠过。
+
+同样的信息写在每本书的 `work/<原文件名>/status.json` 里（阶段、进度、开始时间、最近一次进展、最近一次报到、失败原因），脚本和监控工具可以直接读。
+
+开始前会检查磁盘：输出目录和 `~/.mineru` 所在的盘至少要有「原文大小 × 5 + 1 GB」的空间，不够就不开始（写到一半磁盘满更麻烦）。翻译前会先预热模型，日志里能看到载入用了多久。
+
+**完成通知**：后台任务结束时弹一条桌面通知（Linux 用 notify-send，WSL 和 Windows 弹消息框，macOS 用通知中心），内容只有书的文件名和状态。不想要就设环境变量 `DOCTRANS_NOTIFY=off`。想转发到别处（n8n、企业微信等），设 `DOCTRANS_NOTIFY_CMD`，任务结束时执行这条命令，汇总从标准输入传入，`DOCTRANS_RESULT` 是 `ok` 或 `failed`。doctrans 自己不联网，转发由你的命令完成：
+
+```bash
+export DOCTRANS_NOTIFY_CMD='curl -s -X POST --data-binary @- http://192.168.1.10:5678/webhook/doctrans'
 ```
 
 停止后台任务（已翻译的段落都在缓存里，重新执行同一条命令即可续上）：
@@ -336,6 +357,7 @@ model = "qwen3.8:27b"
 batch = 8          # 每次请求的段数
 parallel = 4       # 并发请求数（Ollama 同时只处理 OLLAMA_NUM_PARALLEL 个，其余排队；排队时间也算进超时）
 # allow_remote = false  # 默认只允许本机或私网地址，公网地址会被拒绝；确需公网服务时才设 true
+# api_key_env = "DOCTRANS_API_KEY"  # 服务要 API key 时（如前面挡了一层带认证的反向代理）：写环境变量名，key 放在该变量里
 
 [mineru]
 bin = "/home/你/.local/bin/mineru"
@@ -411,7 +433,7 @@ doctrans render configs/某文档.toml
 ### 7.3 升级 doctrans 本身
 
 ```bash
-cd $DOCTRANS && git pull && uv pip install --python .venv/bin/python -e ".[test]"
+cd $DOCTRANS && git pull && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
 ```
 
 回退：`git log --oneline` 找到之前的提交，`git checkout <提交号>`。
@@ -517,6 +539,25 @@ uv pip install --python .venv/bin/python --no-index --find-links wheels/ -e ".[t
 - 提交前检查（`.githooks/pre-commit`）拒绝 PDF、Office 文件、图片、缓存、大文件，以及 `examples/` 以外的配置和术语表。新克隆的仓库要执行一次 `git config core.hooksPath .githooks` 才生效。
 - `.git/info/denylist`（不入库）：每行一个敏感词（书名、作者、客户名），提交内容命中就拒绝。匹配不区分大小写，短词会误伤代码，尽量写全名或词组。
 - 只翻译你有权使用的文档。带他人水印的副本、来源不明的版权书不要处理。
+
+### 本机留下的副本和清理（dt purge）
+
+处理一本书会在本机留下几份内容副本：
+
+| 位置 | 内容 | 谁会清理 |
+|---|---|---|
+| `work/<书>/` 的 `source_*.md`、`images/`、`translate_cache.jsonl`、`zh.md`、`*.html` | 原文解析结果、图片、全部译文 | 不会自动清理（续跑和 `dt render` 要用） |
+| `work/<书>/zh.pdf`、`bi.pdf`、`qa/` | 成品和质检报告（含摘录） | 不会自动清理 |
+| `~/.mineru/blobs/` | MinerU 本地服务为每个解析过的文件存的副本 | MinerU 不清理，会一直累积 |
+
+保留策略（建议）：
+
+- 一本书交付、确认不再改之后：`dt purge "书名.pdf"`，删掉中间文件，只留成品 PDF 和质检报告。之后不能再只重排版。
+- 整本书都不要了：`dt purge "书名.pdf" --all`，连输出目录、配置和自动生成的术语表一起删。
+- `~/.mineru/blobs` 每处理完一批书清一次：先 `mineru server stop`，再 `dt purge --mineru`。它只是 MinerU 的副本，删掉不影响 doctrans 的缓存和成品；需要重新解析时 MinerU 会重新读原文。
+- 原文 PDF（`inbox/`）和共用术语表 `glossary/common/` 从不删除。
+
+每次删除前都会列出要删的文件和总大小，输入 `yes` 才删；后台任务或 MinerU 服务正在运行时拒绝清理。脚本里用 `--yes` 跳过确认。
 
 ### 自动检查（CI）
 

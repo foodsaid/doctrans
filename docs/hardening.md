@@ -1,4 +1,4 @@
-# 加固进度（v0.4.0）
+# 加固进度（v0.4.0 与第二轮）
 
 2026-12-03 的安全与可用性评估之后的加固工作。决策：
 
@@ -40,16 +40,23 @@
 - [x] 质检报告：译文里出现、原文里没有的 URL / HTML 标签
 - [x] 文档：局域网模型服务的安全部署（SSH 隧道、Tailscale、防火墙限制来源）
 
-## 待办（合并后另开分支）
+## 第二轮（issue #9）
 
-- [ ] 方案 B：docker compose（internal 网络、非 root、只读根文件系统、cap_drop）
-- [ ] 锁定清单带哈希、安装时 `--require-hashes`
-- [ ] 发布产物来源证明（attest-build-provenance）与 SHA256SUMS；发布任务放进需人工批准的 environment
-- [ ] gitleaks 密钥扫描
-- [ ] 对 MinerU 工具环境跑 pip-audit
-- [ ] `dt purge`；文档说明 ~/.mineru/blobs 的保留策略
-- [ ] 可用性：心跳与卡死检测、磁盘预检、模型预热、完成通知、status.json
-- [ ] 可选 API key（`api_key_env`）
-- [ ] MinerU 本地服务监听地址检查（4.3.0 实测：主服务走 Unix 套接字、TCP 关闭，解析端监听 127.0.0.1:16580；可把这一项加进隐私检查）
+- [ ] 方案 B：docker compose（internal 网络、非 root、只读根文件系统、cap_drop）。**方案已出，待决策**，见 [container.md](container.md)
+- [x] 锁定清单带哈希、安装时 `--require-hashes`
+- [x] 发布产物来源证明（actions/attest，attest-build-provenance 的后继）与 SHA256SUMS；发布任务放进需人工批准的 environment（批准人要在仓库设置里配，见 releasing.md 第 5 节）
+- [x] gitleaks 密钥扫描（CI 扫全部历史；本机装了 gitleaks 时提交钩子也扫）
+- [x] 对 MinerU 工具环境跑 pip-audit（CI 每周按已验证版本解析后审计，不作门禁；本机命令见 dependencies.md 第 3 节）
+- [x] `dt purge`；文档说明 ~/.mineru/blobs 的保留策略（操作手册第 10 节）
+- [x] 可用性：心跳与卡死检测、磁盘预检、模型预热、完成通知、status.json
+- [x] 可选 API key（`api_key_env`）
+- [x] MinerU 本地服务监听地址检查（4.3.0 实测：主服务走 Unix 套接字、TCP 关闭，解析端监听 127.0.0.1:16580；可把这一项加进隐私检查）
 - [x] 文档按已验证版本安装 MinerU（当前为 4.3.0），并与 `docs/dependencies.md` 的验证流程挂钩
-- [ ] doctor 提示 Ollama 的 `OLLAMA_NUM_PARALLEL` 与配置 `parallel` 的匹配（只能对本机 Ollama 做）
+- [x] doctor 提示 Ollama 的 `OLLAMA_NUM_PARALLEL` 与配置 `parallel` 的匹配（只能对本机 Ollama 做）
+
+### 第二轮留给维护者的事
+
+- 仓库设置里给 `release` environment 配 Required reviewers 和 `v*` 标签规则（[releasing.md](releasing.md) 第 5 节）。不配时发布流程照常跑，但没有人工批准这一道。
+- gitleaks 的作者已宣布只做安全修复、转向 Betterleaks。目前 gitleaks 仍可用；Betterleaks 成熟后再评估是否换。
+- 方案 B 的决策（[container.md](container.md) 第 4 节）。
+

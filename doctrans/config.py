@@ -23,6 +23,7 @@ class Config:
     batch: int = 8
     parallel: int = 4
     allow_remote: bool = False  # 模型地址默认只能是本机或私网；公网服务要显式打开
+    api_key_env: str = ""  # 模型服务需要 API key 时：存放 key 的环境变量名（key 本身不写进配置）
     mineru: str = "mineru"
     bilingual: bool = True
     preflight: str = "stop"  # 翻译前结构体检发现严重问题时：stop 停下（不调模型）；warn 只记录
@@ -48,7 +49,7 @@ def load(path):
         if key in raw:
             setattr(cfg, key, raw[key])
     for section, keys in ((s, ("chapter_words", "figure_word", "headings")),
-                          (llm, ("model", "batch", "parallel", "allow_remote")),
+                          (llm, ("model", "batch", "parallel", "allow_remote", "api_key_env")),
                           (render, ("bilingual", "font_regular", "font_bold")),
                           (qa, ("preflight",))):
         for key in keys:
@@ -62,6 +63,8 @@ def load(path):
         raise SystemExit(f"{path}: ui_labels 只能是 auto、translate 或 both，现在是 {cfg.ui_labels!r}")
     if not isinstance(cfg.allow_remote, bool):
         raise SystemExit(f"{path}: [llm] allow_remote 只能是 true 或 false")
+    if not (isinstance(cfg.api_key_env, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*|", cfg.api_key_env)):
+        raise SystemExit(f"{path}: [llm] api_key_env 写环境变量名（如 \"DOCTRANS_API_KEY\"），不要直接写 key")
     if not re.match(r"https?://[^/\s]+", cfg.llm_url):
         raise SystemExit(f"{path}: [llm] url 必须是 http:// 或 https:// 开头的完整地址，现在是 {cfg.llm_url!r}")
     if cfg.preflight not in ("stop", "warn"):

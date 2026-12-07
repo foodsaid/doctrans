@@ -33,6 +33,28 @@ jobs:
           DENYLIST: ${{ secrets.DENYLIST }}
         run: .githooks/check-tree
 
+  secrets:
+    name: 密钥扫描
+    # 用 gitleaks 扫全部提交历史里的 API key、令牌、私钥。二进制按版本号下载并校验 SHA256，不用第三方 Action。
+    # 升级：改版本号和哈希（取自 release 里的 gitleaks_<版本>_checksums.txt）。输出里的命中内容已打码。
+    runs-on: ubuntu-latest
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 安装 gitleaks（校验哈希）
+        run: |
+          f="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" gitleaks
+      - name: 扫描全部历史
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --verbose .'
+
   changelog:
     name: 变更记录检查
     # 改了代码、依赖或发布流程的提交，必须同时在 CHANGELOG.md 的「未发布」下补一条。
@@ -105,7 +127,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: 按锁定清单安装
-        run: uv venv --clear .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
+        run: uv venv --clear .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
       - name: 测试（含合成文档的端到端流程、成品质检、隐私守护）
         run: .venv/bin/pytest -q
 
@@ -124,7 +146,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
-      - run: uv venv --clear .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
+      - run: uv venv --clear .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
       - run: .venv/bin/pytest -q
         env:
           DYLD_FALLBACK_LIBRARY_PATH: /opt/homebrew/lib
@@ -144,7 +166,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
-      - run: uv venv --clear .venv; uv pip install --python .venv\Scripts\python.exe -r requirements-dev.txt; uv pip install --python .venv\Scripts\python.exe --no-deps -e .
+      - run: uv venv --clear .venv; uv pip install --python .venv\Scripts\python.exe --require-hashes -r requirements-dev.txt; uv pip install --python .venv\Scripts\python.exe --no-deps -e .
       - run: .venv\Scripts\pytest.exe -q
         env:
           WEASYPRINT_DLL_DIRECTORIES: C:\msys64\mingw64\bin
@@ -165,3 +187,23 @@ jobs:
       - name: 不用锁定清单，装允许范围内的最新版
         run: uv venv --clear .venv && uv pip install --python .venv/bin/python -e ".[test]" && uv pip list --python .venv/bin/python
       - run: .venv/bin/pytest -q
+
+  mineru-audit:
+    name: MinerU 依赖漏洞预警（不作门禁）
+    # MinerU 装在独立的工具环境里，不在锁定清单中。每周按 docs/dependencies.md 里的已验证版本解析它的全部依赖
+    # （只解析不安装，几秒钟），用 pip-audit 查已知漏洞。有漏洞时这里失败：评估影响，必要时验证并升级 MinerU。
+    # 本机实际装的环境用 docs/dependencies.md 第 3 节的命令检查。
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: 解析已验证版本的依赖
+        run: |
+          v=$(grep -oP '当前已验证版本为 \K[0-9][0-9.]*[0-9]' docs/dependencies.md | head -1)
+          [ -n "$v" ] || { echo "::error::docs/dependencies.md 里找不到「当前已验证版本为 X.Y.Z」"; exit 1; }
+          echo "mineru==$v" > "$RUNNER_TEMP/mineru.in"
+          uv pip compile "$RUNNER_TEMP/mineru.in" --python-version 3.12 --python-platform x86_64-unknown-linux-gnu -o "$RUNNER_TEMP/mineru.txt"
+      - run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/mineru.txt" --no-deps --disable-pip

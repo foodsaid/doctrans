@@ -4,6 +4,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from . import sysinfo
+
 PARSE_WAIT = 14400  # 秒：单个页范围的解析最多等这么久
 IMAGE = re.compile(r"^!\[[^\]]*\]\((doc:[^)]+)\)$")
 
@@ -26,7 +28,7 @@ def setting(text, key):
 
 
 def check_local_only(mineru):
-    """MinerU 支持远程解析和遥测。书稿不能外传：本地模式未设成 managed 或遥测未关时拒绝运行。
+    """MinerU 支持远程解析和遥测。书稿不能外传：本地模式未设成 managed、遥测未关、或本地服务监听在非本机地址时拒绝运行。
     设置按键名精确比较；输出格式变了、读不出来时同样拒绝（宁可停下，不能误放行）。
     本地 server 空闲会自动退出，它不在时连配置都读不出来，所以先确保它在运行。
     server 会把解析过的文件存一份副本到「启动它时的当前目录/blobs」：固定从 ~/.mineru 启动，
@@ -49,6 +51,19 @@ def check_local_only(mineru):
         problems.append("mineru telemetry disable")
     if problems:
         raise SystemExit("MinerU 未锁定为本地模式（或读不出设置），请先执行:\n  " + "\n  ".join(problems))
+    return check_listen()
+
+
+def check_listen():
+    """MinerU 的本地服务只能监听本机地址：监听在 0.0.0.0 或局域网地址时，同一网络里的机器能提交解析、取回文档。
+    发现时拒绝运行。返回是否做了检查（Windows 上查不了，返回 False，由 doctor 说明）。"""
+    exposed = sysinfo.exposed_listeners("mineru")
+    if exposed:
+        where = "、".join(f"{addr}:{port}（pid {pid}）" for addr, port, pid in exposed)
+        raise SystemExit(f"MinerU 本地服务监听在非本机地址上：{where}。局域网里的其他机器可以访问它。"
+                         "请让它只监听 127.0.0.1（执行 mineru server stop 后，检查 mineru config 里的 host 类设置"
+                         "和 MINERU_* 环境变量），或用防火墙挡住这些端口")
+    return exposed is not None
 
 
 def parse_pdf(cfg, pages):

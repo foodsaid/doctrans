@@ -49,7 +49,7 @@ Three guards keep it that way: a whitelist `.gitignore`, a pre-commit hook that 
 ```bash
 git clone <this repo> && cd doctrans
 git config core.hooksPath .githooks
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[test]"
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
 uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
 ```
 
@@ -71,6 +71,8 @@ The translation model does not have to run where doctrans runs. A common setup i
 url = "http://192.168.1.50:11434/v1/chat/completions"   # address of that machine
 ```
 
+If the model endpoint requires an API key (for example an authenticating reverse proxy in front of Ollama), set `api_key_env = "DOCTRANS_API_KEY"` under `[llm]` and put the key in that environment variable. The key is read only from the environment and sent as `Authorization: Bearer`; it never goes into configs, logs or caches.
+
 doctrans only sends document text to loopback or private addresses (`192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`, Tailscale's `100.64–127.x.x`, IPv6 `fd..`), and it ignores system proxies (`HTTP_PROXY` etc.). A public address is refused; if you really mean to use a public service, set `allow_remote = true` under `[llm]`. Parsing (MinerU) always runs locally on the machine running doctrans.
 
 The Ollama API has no authentication: anyone who can reach it can use the GPU and pull or delete models. In order of preference:
@@ -90,6 +92,7 @@ dt "Some Book (2020, Publisher).pdf"   # one book: finds it in inbox/, writes th
 dt inbox                               # every book in inbox/ that is not finished yet, in order
 dt status                              # progress, and the state of each book in inbox/
 dt stop                                # stop; translated paragraphs are cached, run the same command again to resume
+dt purge "Title.pdf"                   # after delivery, delete intermediate copies (--all: whole book, --mineru: MinerU's copies)
 ```
 
 `dt` is short for `doctrans`. Output goes to `work/<original file name>/zh.pdf`. The workspace defaults to `~/doctrans-data` (`DOCTRANS_HOME` changes it).

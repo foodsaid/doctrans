@@ -3,13 +3,36 @@
 不必等几个小时翻完再从成品里找。结果写到 qa/preflight.md；严重问题按配置 preflight 决定是否停下。"""
 import collections
 import re
+import shutil
+from pathlib import Path
 
 from . import figures
 from .structure import SECTION, is_prose
 from .translate import table_header
 
 class PreflightFailed(Exception):
-    """结构体检发现严重问题，且配置 preflight = "stop"。"""
+    """结构体检发现严重问题，且配置 preflight = "stop"；或磁盘空间不够。"""
+
+
+GIB = 1024 ** 3
+
+
+def disk_need(pdf_size):
+    """一本书大约要的空间：图片导出、MinerU 的文档副本、译文缓存、两份成品 PDF，按原文 5 倍算，另留 1GB 余量。"""
+    return GIB + 5 * pdf_size
+
+
+def check_disk(cfg):
+    """开始前确认输出目录和 MinerU 目录（~/.mineru）所在的盘空间够。不够时不开始：写到一半磁盘满，
+    缓存和成品都可能写坏，比一开始就停下麻烦得多。"""
+    need = disk_need(Path(cfg.input).stat().st_size)
+    for folder in (cfg.output, Path.home() / ".mineru"):
+        if not folder.exists():
+            continue
+        free = shutil.disk_usage(folder).free
+        if free < need:
+            raise PreflightFailed(f"{folder} 所在磁盘只剩 {free / GIB:.1f} GB，这本书大约需要 {need / GIB:.1f} GB。"
+                                  "先清理空间（dt purge 可以删掉已完成书的中间文件和 MinerU 的文档副本）")
 
 
 CODE_BODY = re.compile(r"^```\w*\n(.*)\n```$", re.S)

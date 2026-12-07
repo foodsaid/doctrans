@@ -7,6 +7,7 @@ import os
 import re
 from concurrent.futures import CancelledError, ThreadPoolExecutor, as_completed
 
+from . import llm
 from .llm import ask_json
 
 SYSTEM = """You translate a {source_lang} technical book{domain} into Simplified Chinese.
@@ -123,8 +124,9 @@ def open_cache_for_append(path):
     return open(path, "a", encoding="utf-8")
 
 
-def translate(cfg, blocks, glossary, log, offline=False):
-    """返回与 blocks 一一对应的译文。offline=True 时不调模型，缺译文的段保留原文（只重排版用）。"""
+def translate(cfg, blocks, glossary, log, offline=False, progress=None):
+    """返回与 blocks 一一对应的译文。offline=True 时不调模型，缺译文的段保留原文（只重排版用）。
+    progress(已完成批数, 总批数) 在每批写进缓存后调用（写 status.json 用）。"""
     cache_path = cfg.output / "translate_cache.jsonl"
     cache, modes, terms = load_cache(cache_path, log)
     is_code = lambda b: b.startswith("```")  # 代码原样保留，不送模型
@@ -148,6 +150,12 @@ def translate(cfg, blocks, glossary, log, offline=False):
             log(f"警告: {len(todo)} 段没有译文，保留原文")
         return [b if is_code(b) else cache.get(block_key(b), b) for b in blocks]
 
+    key = llm.api_key(cfg.api_key_env)
+    if todo:
+        log(f"预热模型 {cfg.model}（首次载入可能要几分钟）")
+        seconds = llm.warmup(cfg.llm_url, cfg.model, allow_remote=cfg.allow_remote, key=key, log=log)
+        log(f"模型已就绪（{seconds:.0f} 秒）")
+
     system_base = SYSTEM.format(source_lang=cfg.source_lang, figure_word=cfg.figure_word, ui_rule=UI_RULES[cfg.ui_labels],
                                 domain=f" about {cfg.domain}" if cfg.domain else "")
 
@@ -160,7 +168,7 @@ def translate(cfg, blocks, glossary, log, offline=False):
         for attempt in range(3):
             try:
                 out = {int(x["i"]): x["zh"] for x in ask_json(cfg.llm_url, cfg.model, system, user,
-                                                                 allow_remote=cfg.allow_remote, log=log)}
+                                                                 allow_remote=cfg.allow_remote, key=key, log=log)}
                 if set(out) != set(range(len(texts))):
                     log(f"  条数不符 {len(out)}/{len(texts)}，重试")
                     continue
@@ -177,6 +185,8 @@ def translate(cfg, blocks, glossary, log, offline=False):
 
     chunks = [todo[k:k + cfg.batch] for k in range(0, len(todo), cfg.batch)]
     error = None
+    if progress:
+        progress(0, len(chunks))
     with ThreadPoolExecutor(cfg.parallel) as pool, open_cache_for_append(cache_path) as cf:
         futures = [pool.submit(run, c) for c in chunks]
         for n, fut in enumerate(as_completed(futures), 1):
@@ -203,6 +213,8 @@ def translate(cfg, blocks, glossary, log, offline=False):
             cf.flush()
             os.fsync(cf.fileno())
             log(f"翻译 {n}/{len(chunks)} 批")
+            if progress:
+                progress(n, len(chunks))
     if error is not None:
         raise error
     return [b if is_code(b) else cache.get(block_key(b), b) for b in blocks]

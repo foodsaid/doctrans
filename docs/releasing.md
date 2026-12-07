@@ -60,7 +60,9 @@ CI 的「变更记录检查」会拦下改了 `doctrans/`、`scripts/`、`pyproj
    2. 核对标签版本与 `pyproject.toml` 一致。
    3. 生成发版说明：CHANGELOG 的本版本章节，加上自动生成的「锁定依赖的版本变化」表（对比上一个版本标签的 `requirements.txt` 和 `requirements-dev.txt`）、提交列表和完整对比链接。CHANGELOG 里没有本版本章节就中止。
    4. 构建安装包，检查其中没有数据文件。
-   5. 创建 GitHub Release，附上安装包和 `requirements.txt`。
+   5. **等人工批准**：发布任务放在 `release` environment 里，维护者在运行页面点 Review deployments → Approve 后才继续（配置见第 5 节）。
+   6. 生成 `SHA256SUMS`（安装包和 `requirements.txt` 的校验和），并为其中每个文件生成来源证明（SLSA build provenance，签名记录在 Sigstore 透明日志里）。
+   7. 创建 GitHub Release，附上安装包、`requirements.txt` 和 `SHA256SUMS`。
 
 ## 3. 安全修复版本
 
@@ -70,3 +72,30 @@ CI 的「变更记录检查」会拦下改了 `doctrans/`、`scripts/`、`pyproj
 
 - Release 说明写错了：在 GitHub 上直接编辑 Release，并同步改 `CHANGELOG.md`。
 - 版本内容有问题：不要删除或移动已推送的标签（别人可能已经装了）。修复后发下一个修订号。
+
+## 5. 发布的安全设置
+
+### 5.1 人工批准（一次性设置，需要仓库管理员）
+
+发布任务使用名为 `release` 的 environment。第一次运行时 GitHub 会自动创建它，但不带任何保护，所以要手动设置：
+
+1. 仓库 Settings → Environments → `release`（还没有就 New environment，名字写 `release`）。
+2. 勾选 **Required reviewers**，加上维护者自己。只有一位维护者时，不要勾 "Prevent self-review"，否则没人能批准。
+3. **Deployment branches and tags** 选 Selected branches and tags，添加规则：类型 Tag，模式 `v*`。
+
+设置后，推送标签只会跑完门禁、停在发布任务等批准；没批准前不会创建 Release，也拿不到写权限。
+
+### 5.2 用户如何验证下载的文件
+
+校验和（下载的文件与发布时一致）：
+
+```bash
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+来源证明（文件确实由本仓库的发布流程在 GitHub 上构建，没有在别处被替换）：
+
+```bash
+gh attestation verify doctrans-0.5.0-py3-none-any.whl --repo foodsaid/doctrans
+```
+

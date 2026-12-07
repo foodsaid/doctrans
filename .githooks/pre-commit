@@ -3,6 +3,7 @@
 # 1. 拒绝 .gitignore 白名单以外的文件（git add -f 强行加入的也拦下）
 # 2. 拒绝文档/图片/缓存类文件和大文件（扩展名不分大小写）
 # 3. 拒绝包含 .git/info/denylist 中任一字符串的内容（每行一个，如书名、作者、客户名；该文件不入库）
+# 4. 装了 gitleaks 时扫描暂存内容里的密钥（API key、令牌、私钥）；没装时跳过，CI 一定会扫
 set -euo pipefail
 shopt -s nocasematch   # Book.PDF、shot.PNG 同样拦下
 fail=0
@@ -28,5 +29,9 @@ deny="$(git rev-parse --git-dir)/info/denylist"
 if [ -s "$deny" ]; then
   hits=$(git grep --cached -n -i -F -f "$deny" -- . ':!LICENSE' 2>/dev/null || true)
   if [ -n "$hits" ]; then echo "拒绝: 暂存内容命中 denylist:"; echo "$hits" | head -20; fail=1; fi
+fi
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --pre-commit --staged --redact --no-banner || { echo "拒绝: gitleaks 在暂存内容里发现疑似密钥（见上）"; fail=1; }
 fi
 exit $fail

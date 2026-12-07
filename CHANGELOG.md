@@ -17,6 +17,24 @@
 
 ## [未发布]
 
+### 安全
+
+- 锁定清单 `requirements.txt`、`requirements-dev.txt` 带上每个包的 SHA256，CI、发布流程和文档里的安装命令都用 `--require-hashes` 安装：下载到的文件与锁定时不一致就拒绝安装。
+- CI 新增「密钥扫描」：用 gitleaks 扫全部提交历史里的 API key、令牌和私钥（二进制按版本下载并校验 SHA256，输出打码）。提交钩子在本机装了 gitleaks 时也扫描暂存内容。
+- 发布：Release 附带 `SHA256SUMS`，安装包和 `requirements.txt` 都有来源证明（SLSA build provenance，可用 `gh attestation verify` 验证）；发布任务放进 `release` environment，需维护者批准后才创建 Release。验证方法见 `docs/releasing.md` 第 5 节。
+- MinerU 工具环境的漏洞检查：CI 每周按已验证版本解析 MinerU 的全部依赖并跑 pip-audit（不作门禁）；`docs/dependencies.md` 第 3 节给出检查本机实际安装环境的命令。测试确保各文档里的 MinerU 安装命令都用已验证版本。
+
+### 新增
+
+- 隐私检查新增一项：MinerU 本地服务只能监听本机地址。发现它监听在 0.0.0.0 或局域网地址（同一网络里的机器能提交解析、取回文档）时拒绝运行。Linux/WSL 读 `/proc`，macOS 用 `lsof`；原生 Windows 暂不支持，`doctrans doctor` 会注明。
+- `doctrans doctor`：模型服务在本机时，读取 Ollama 的 `OLLAMA_NUM_PARALLEL`，和配置的 `parallel` 不匹配时提示（多出的请求会排队，排队时间算进超时）。
+- 配置 `[llm] api_key_env`：模型服务需要 API key 时，写存放 key 的环境变量名（如 `DOCTRANS_API_KEY`）。key 只从环境变量读取，以 `Authorization: Bearer` 发送，不写进配置、日志和缓存；变量没设置时在发出任何内容前停下。服务返回 401/403 时提示检查 key。
+- 每本书的运行状态写在 `work/<书>/status.json`：阶段、进度（翻译阶段按批次）、最近一次进展和心跳（每 30 秒）、失败原因。`dt status` 显示阶段和进度，某阶段很久没有进展时提示可能卡住，进程超过 5 分钟没报到时提示它可能已退出或电脑睡眠过；未完成的书显示上次停在哪一步。
+- `dt purge`：删除书稿留在本机的副本。`dt purge <书>` 删中间文件（解析结果、图片、译文缓存、HTML、日志），保留成品 PDF 和质检报告；`--all` 连输出目录、配置和自动生成的术语表一起删；`--mineru` 清空 MinerU 存的文档副本 `~/.mineru/blobs`。删除前列出清单并要求输入 `yes`（`--yes` 跳过）；后台任务、MinerU 服务正在运行或该书正被处理时拒绝。原文 PDF 和 `glossary/common/` 从不删除。保留策略见操作手册第 10 节。
+- 开始前检查磁盘：输出目录和 `~/.mineru` 所在的盘至少要有「原文大小 × 5 + 1 GB」，不够时不开始。
+- 后台任务结束时发桌面通知（只含文件名和状态；`DOCTRANS_NOTIFY=off` 关闭）；设了 `DOCTRANS_NOTIFY_CMD` 时还执行这条命令、从标准输入传入汇总，方便自己转发到 n8n 等（doctrans 本身不联网）。Windows 上带引号的命令路径（如 `"C:\Program Files\..."`）可正常执行，汇总按 UTF-8 传入。
+- 翻译前先预热模型：发一个极短的请求让 Ollama 把模型载入显存，日志里记下载入耗时。以前第一批请求要等模型载入，并发时多个批次一起等，容易超时。
+
 ### 修复
 
 - `inspect` 识别以章节编号和标点开头的书签（如 `1: Introduction`），避免建议页码范围漏掉正文；质检不再把书目中已翻译页数和装帧信息的条目误报为漏译。

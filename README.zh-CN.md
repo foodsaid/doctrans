@@ -39,7 +39,7 @@
 ```bash
 git clone <本仓库> && cd doctrans
 git config core.hooksPath .githooks
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[test]"
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
 uv tool install --python 3.12 --editable .    # 把 dt 和 doctrans 装到 PATH 上
 ```
 
@@ -72,6 +72,8 @@ Ollama 的接口没有认证：只要连得上，谁都能调用显卡、下载�
 
 不要用 cloudflared 之类的隧道把 Ollama 暴露到公网。
 
+模型服务要求 API key 时（例如前面加了一层带认证的反向代理），在 `[llm]` 里写 `api_key_env = "DOCTRANS_API_KEY"`，再把 key 放进这个环境变量。key 只从环境变量读取，以 `Authorization: Bearer` 发送，不写进配置、日志和缓存。
+
 ## 使用
 
 把 PDF 放进工作区的 `inbox/`，然后在任意目录：
@@ -81,6 +83,7 @@ dt "书名.pdf"     # 翻译一本：到 inbox/ 里找（写书名的一部分�
 dt inbox          # 按顺序翻译 inbox/ 里所有没完成的书
 dt status         # 看进度和 inbox/ 里每本书的状态
 dt stop           # 停止；已翻译的段落有缓存，重新执行同一条命令即续上
+dt purge "书名.pdf"   # 交付后删掉中间文件（--all 整本删，--mineru 清 MinerU 的副本）
 ```
 
 `dt` 是 `doctrans` 的简写。成品在 `work/<原文件名>/zh.pdf`。工作区默认 `~/doctrans-data`（环境变量 `DOCTRANS_HOME` 可改）。

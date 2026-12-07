@@ -171,3 +171,250 @@ def test_qa_does_not_flag_translated_metadata_in_book_catalog_entries():
     ]
 
     assert qa.untranslated(blocks, zh) == [blocks[1]]
+
+
+# ---- API key 与模型预热 ----
+
+def test_api_key_comes_only_from_the_named_environment_variable(book, monkeypatch, tmp_path):
+    seen = []
+
+    def urlopen(req, timeout):
+        seen.append(req.get_header("Authorization"))
+        return reply('[{"i": 0, "zh": "好"}]')
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    url = "http://localhost:11434/v1/chat/completions"
+    llm.ask_json(url, "m", "s", "u", log=quiet)
+    llm.ask_json(url, "m", "s", "u", key="secret-123", log=quiet)
+    assert seen == [None, "Bearer secret-123"]
+
+    text = book.read_text(encoding="utf-8").replace("[render]", '[llm]\napi_key_env = "DT_TEST_KEY"\n[render]')
+    book.write_text(text, encoding="utf-8")
+    cfg = config.load(book)
+    monkeypatch.delenv("DT_TEST_KEY", raising=False)
+    with pytest.raises(llm.ModelUnavailable, match="DT_TEST_KEY"):
+        llm.api_key(cfg.api_key_env)
+    monkeypatch.setenv("DT_TEST_KEY", "secret-456")
+    assert llm.api_key(cfg.api_key_env) == "secret-456"
+    assert llm.api_key("") is None
+
+    book.write_text(text.replace('"DT_TEST_KEY"', '"sk-abc-123"'), encoding="utf-8")
+    with pytest.raises(SystemExit, match="环境变量名") as e:
+        config.load(book)
+    assert "sk-abc-123" not in str(e.value)                              # 写错时也不回显 key
+
+
+def test_rejected_key_stops_with_a_clear_message(monkeypatch):
+    def urlopen(req, timeout):
+        raise urllib.error.HTTPError("u", 401, "unauthorized", {}, io.BytesIO(b"{}"))
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    with pytest.raises(llm.ModelUnavailable, match="api_key_env"):
+        llm.ask_json("http://localhost:11434/v1/chat/completions", "m", "s", "u", log=quiet)
+
+
+def test_warmup_loads_the_model_and_tolerates_servers_that_reject_it(monkeypatch, no_warmup):
+    bodies = []
+
+    def urlopen(req, timeout):
+        bodies.append(json.loads(req.data))
+        return reply("OK")
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    no_warmup("http://localhost:11434/v1/chat/completions", "m", log=quiet)
+    assert bodies[0]["model"] == "m" and bodies[0]["max_tokens"] == 1
+
+    def rejects(req, timeout):
+        raise urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(b"{}"))
+
+    monkeypatch.setattr(llm, "urlopen", rejects)
+    no_warmup("http://localhost:11434/v1/chat/completions", "m", log=quiet)  # 不抛出
+    with pytest.raises(llm.RemoteNotAllowed):
+        no_warmup("http://8.8.8.8/v1/chat/completions", "m", log=quiet)
+
+
+@pytest.mark.parametrize("value, expect", [(None, "未读到"), ("2", "只处理 2 个"), ("4", "✓"), ("x", "不是整数")])
+def test_doctor_compares_ollama_parallel_with_the_config(monkeypatch, value, expect):
+    from doctrans import cli, sysinfo
+    monkeypatch.setattr(sysinfo, "service_env", lambda name, var: value)
+    cfg = config.Config(input=".", output=".")
+    assert expect in cli.ollama_parallel_hint(cfg)[0]
+    cfg.llm_url = "http://192.168.1.50:11434/v1/chat/completions"          # 别的机器上的 Ollama 读不到设置
+    assert cli.ollama_parallel_hint(cfg) == []
+
+
+# ---- 运行状态、卡死提示、磁盘预检、完成通知 ----
+
+def test_status_json_tracks_stages_and_batches(book, monkeypatch):
+    from doctrans import progress
+    stages = []
+    real_update = progress.Status.update
+
+    def spy(self, **fields):
+        real_update(self, **fields)
+        stages.append((self.data["stage"], self.data["done"], self.data["total"]))
+
+    monkeypatch.setattr(progress.Status, "update", spy)
+    monkeypatch.setattr(translate, "ask_json", fake_ask_json)
+    cfg = config.load(book)
+    pipeline.run(cfg)
+    seen = [s for s, *_ in stages]
+    assert [s for k, s in enumerate(seen) if k == 0 or s != seen[k - 1]] == \
+        ["开始", "解析", "体检", "翻译", "排版", "质检", "完成"]
+    assert ("翻译", 0, 2) in stages and ("翻译", 2, 2) in stages          # 每批写进缓存后更新进度
+    final = progress.read(cfg.output)
+    assert final["stage"] == "完成" and final["pid"] == os.getpid()
+
+
+def test_status_records_failures(book, monkeypatch):
+    from doctrans import progress
+
+    def broken(*a, **k):
+        raise llm.ModelUnavailable("连不上")
+
+    monkeypatch.setattr(translate, "ask_json", broken)
+    cfg = config.load(book)
+    with pytest.raises(llm.ModelUnavailable):
+        pipeline.run(cfg)
+    data = progress.read(cfg.output)
+    assert data["stage"] == "失败" and "连不上" in data["error"]
+    assert "连不上" in progress.describe(data)
+
+
+def test_stalled_or_vanished_runs_are_pointed_out():
+    from doctrans import progress
+    now = 100_000
+    fine = {"stage": "翻译", "done": 3, "total": 10, "updated": now - 60, "heartbeat": now - 10}
+    assert "3/10" in progress.describe(fine, now) and "卡住" not in progress.describe(fine, now)
+    stalled = {**fine, "updated": now - 41 * 60}
+    assert "卡住" in progress.describe(stalled, now)
+    assert "卡住" not in progress.describe({**stalled, "stage": "解析"}, now)   # 解析一个范围本来就慢
+    gone = {**fine, "heartbeat": now - 10 * 60}
+    assert "没有报到" in progress.describe(gone, now)
+
+
+def test_heartbeat_keeps_beating_while_a_step_runs(tmp_path, monkeypatch):
+    from doctrans import progress
+    monkeypatch.setattr(progress, "HEARTBEAT", 0.05)
+    with progress.Status(tmp_path) as st:
+        st.stage("翻译", total=5)
+        first = progress.read(tmp_path)["heartbeat"]
+        time.sleep(0.3)
+        later = progress.read(tmp_path)
+    assert later["heartbeat"] > first and later["updated"] <= first + 0.01
+
+
+def test_low_disk_stops_before_anything_is_written(book, monkeypatch):
+    import collections
+
+    from doctrans import preflight
+    Usage = collections.namedtuple("Usage", "total used free")
+    monkeypatch.setattr(preflight.shutil, "disk_usage", lambda p: Usage(10, 10, 200 * 1024 ** 2))
+    monkeypatch.setattr(translate, "ask_json", lambda *a, **k: pytest.fail("空间不够时不应开始"))
+    cfg = config.load(book)
+    with pytest.raises(preflight.PreflightFailed, match="磁盘只剩 0.2 GB"):
+        pipeline.run(cfg)
+    assert not (cfg.output / "translate_cache.jsonl").exists()
+
+
+def test_worker_notifies_when_done(tmp_path, monkeypatch):
+    from doctrans import notify
+    sent = []
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path))
+    monkeypatch.setattr(notify, "send", lambda title, body, ok=True, log=print: sent.append((title, body, ok)))
+    monkeypatch.setattr(auto, "ensure_config", lambda pdf: (_ for _ in ()).throw(RuntimeError("坏了")))
+    auto.worker([tmp_path / "a.pdf"], tmp_path / "w.log")
+    assert sent == [("doctrans：0 本完成，1 本未完成", "[失败] a.pdf", False)]
+
+
+def test_notify_command_gets_the_summary_and_desktop_can_be_turned_off(monkeypatch, tmp_path):
+    import sys
+
+    from doctrans import notify
+    out = tmp_path / "got.txt"
+    script = tmp_path / "hook.py"
+    script.write_text("import os, sys\nopen(sys.argv[1], 'w', encoding='utf-8').write("
+                      "os.environ['DOCTRANS_RESULT'] + '|' + sys.stdin.read())\n", encoding="utf-8")
+    monkeypatch.setenv("DOCTRANS_NOTIFY_CMD", f'"{sys.executable}" "{script}" "{out}"')
+    monkeypatch.setattr(notify, "_desktop", lambda *a: pytest.fail("DOCTRANS_NOTIFY=off 时不弹桌面通知"))
+    errors = []
+    notify.send("doctrans：1 本完成", "[完成] a.pdf", ok=True, log=errors.append)
+    assert not errors
+    assert out.read_text(encoding="utf-8") == "ok|doctrans：1 本完成\n[完成] a.pdf\n"
+
+
+# ---- dt purge ----
+
+def _purge_workspace(tmp_path, monkeypatch):
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path))
+    monkeypatch.setattr(auto.Path, "home", lambda: tmp_path / "userhome")
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    pdf = inbox / "Book.pdf"
+    pdf.write_bytes(b"%PDF-1.7")
+    out = tmp_path / "work" / "Book"
+    (out / "images").mkdir(parents=True)
+    (out / "qa").mkdir()
+    for name in ("zh.pdf", "bi.pdf", "zh.md", "zh.html", "source_1-9.md", "translate_cache.jsonl", "run.log"):
+        (out / name).write_text("x", encoding="utf-8")
+    (out / "images" / "a.png").write_bytes(b"x" * 10)
+    (out / "qa" / "report.md").write_text("x", encoding="utf-8")
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs" / "Book.toml").write_text('input = "../inbox/Book.pdf"\noutput = "../work/Book"\n', encoding="utf-8")
+    for d in ("Book", "common"):
+        (tmp_path / "glossary" / d).mkdir(parents=True)
+    blobs = tmp_path / "userhome" / ".mineru" / "blobs"
+    blobs.mkdir(parents=True)
+    (blobs / "abc").write_bytes(b"copy")
+    later = time.time() + 5
+    os.utime(out / "zh.pdf", (later, later))                              # 成品比原文和配置新：算完成
+    monkeypatch.setattr(auto, "_mineru_running", lambda cfg_paths: None)   # 不替换全局 subprocess.run：锁的存活判断要用
+    return pdf, out, blobs
+
+
+def test_purge_keeps_finished_pdfs_and_reports_by_default(tmp_path, monkeypatch):
+    pdf, out, blobs = _purge_workspace(tmp_path, monkeypatch)
+    with pytest.raises(SystemExit, match="--yes"):
+        auto.purge(["Book.pdf"])                                          # 测试里 stdin 不是终端：不确认就不删
+    assert auto.purge(["book"], yes=True)
+    assert sorted(p.name for p in out.iterdir()) == ["bi.pdf", "qa", "zh.pdf"]
+    assert pdf.exists() and (blobs / "abc").exists()                     # 原文和 MinerU 副本不动
+    assert auto.is_done(config.load(tmp_path / "configs" / "Book.toml"), tmp_path / "configs" / "Book.toml")
+
+
+def test_purge_all_and_mineru_blobs(tmp_path, monkeypatch):
+    pdf, out, blobs = _purge_workspace(tmp_path, monkeypatch)
+    monkeypatch.setattr(auto.sys, "stdin", type("Tty", (), {"isatty": staticmethod(lambda: True)})())
+    assert auto.purge(["Book"], everything=True, ask=lambda q: "no") == []          # 没输入 yes 就不删
+    assert out.exists()
+    auto.purge(["Book"], everything=True, mineru=True, ask=lambda q: "yes")
+    assert not out.exists() and not (tmp_path / "configs" / "Book.toml").exists()
+    assert not (tmp_path / "glossary" / "Book").exists() and (tmp_path / "glossary" / "common").exists()
+    assert pdf.exists() and blobs.is_dir() and not any(blobs.iterdir())
+
+
+def test_notify_command_keeps_quoted_windows_paths(monkeypatch):
+    from doctrans import notify
+    monkeypatch.setattr(notify.os, "name", "nt")
+    assert notify.split_command(r'"C:\Program Files\Py\python.exe" "C:\a b\hook.py" --x') == \
+        [r"C:\Program Files\Py\python.exe", r"C:\a b\hook.py", "--x"]
+
+
+def test_mineru_server_state_is_read_from_its_status_command(monkeypatch):
+    def run(text):
+        return lambda cmd, **k: subprocess.CompletedProcess(cmd, 0, text, "")
+    monkeypatch.setattr(auto.subprocess, "run", run("Server is running (pid 9)"))
+    assert auto._mineru_running([]) == "mineru"
+    monkeypatch.setattr(auto.subprocess, "run", run("Server is not running."))
+    assert auto._mineru_running([]) is None
+
+
+def test_purge_refuses_while_something_is_running(tmp_path, monkeypatch):
+    pdf, out, blobs = _purge_workspace(tmp_path, monkeypatch)
+    monkeypatch.setattr(auto, "_mineru_running", lambda cfg_paths: "mineru")
+    with pytest.raises(SystemExit, match="server stop"):
+        auto.purge([], mineru=True, yes=True)
+    with lock.Lock(out / ".lock"):                                         # 有进程正在写这本书
+        with pytest.raises(lock.Busy):
+            auto.purge(["Book"], yes=True)
+    assert (out / "translate_cache.jsonl").exists()

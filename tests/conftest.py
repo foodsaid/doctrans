@@ -22,6 +22,22 @@ def no_network(monkeypatch):
     assert not attempts, f"测试过程中有代码尝试联网: {attempts}"
 
 
+@pytest.fixture(autouse=True)
+def quiet_notifications(monkeypatch):
+    """测试里不弹桌面通知、不执行使用者配置的通知命令。"""
+    monkeypatch.setenv("DOCTRANS_NOTIFY", "off")
+    monkeypatch.delenv("DOCTRANS_NOTIFY_CMD", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_warmup(monkeypatch):
+    """翻译前的模型预热会真的发请求：测试里用伪模型时跳过（预热本身在 test_reliability 里单独测）。"""
+    from doctrans import llm
+    real = llm.warmup
+    monkeypatch.setattr(llm, "warmup", lambda url, *a, allow_remote=False, **k: llm.check_endpoint(url, allow_remote) or 0)
+    return real
+
+
 W, H = 477, 680
 GERMAN = ("Die Software unterstützt die Verwaltung der Rechnungen und Lieferanten. "
           "Sie können mit dem Programm die Daten für die Kunden pflegen, und die Belege werden automatisch erstellt.")

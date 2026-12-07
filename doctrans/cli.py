@@ -2,6 +2,7 @@
   dt <PDF 文件名或路径>                       翻译一本（找不到时到工作区 inbox/ 里找），后台运行
   dt inbox                                   按顺序翻译 inbox 里所有没完成的书
   dt status / dt stop                        看进度 / 停止（已翻译的段落有缓存，重跑即续上）
+  dt purge <书> [--all] / dt purge --mineru   删除书稿留在本机的副本（中间文件 / 整本 / MinerU 的副本）
 高级用法：
   doctrans inspect  <pdf>...                 体检并生成配置草稿（默认写到 ./configs/）
   doctrans glossary <配置> <索引起-止页> -o 输出.csv    从书后索引生成术语表
@@ -55,19 +56,19 @@ def env_check(cfg):
     """检查 MinerU 本地模式和遥测、模型服务、字体、提交钩子。返回 (必要项是否都通过, 每项一行说明)。"""
     import os
 
-    from .llm import ModelUnavailable, check_endpoint, list_models
+    from .llm import ModelUnavailable, api_key, check_endpoint, list_models
     from .parse import check_local_only
     from .render import font_faces
     ok, lines = True, []
     try:
-        check_local_only(cfg.mineru)
-        lines.append(f"MinerU   本地模式、遥测已关  ✓ ({cfg.mineru})")
+        listen = "只监听本机" if check_local_only(cfg.mineru) else "监听地址本平台查不了"
+        lines.append(f"MinerU   本地模式、遥测已关、{listen}  ✓ ({cfg.mineru})")
     except (SystemExit, FileNotFoundError) as e:
         lines.append(f"MinerU   ✗ {e}")
         ok = False
     try:
         check_endpoint(cfg.llm_url, cfg.allow_remote)
-        models_url, names = list_models(cfg.llm_url)
+        models_url, names = list_models(cfg.llm_url, key=api_key(cfg.api_key_env))
         mark = "✓" if cfg.model in names else f"✗ 未找到 {cfg.model}，现有 {names}"
         lines.append(f"模型服务 {models_url} {mark}")
         ok &= cfg.model in names
@@ -77,6 +78,7 @@ def env_check(cfg):
     except OSError as e:
         lines.append(f"模型服务 ✗ {e}（Ollama 没启动？）")
         ok = False
+    lines += ollama_parallel_hint(cfg)
     proxies = sorted(k for k in os.environ if k.lower() in ("http_proxy", "https_proxy", "all_proxy"))
     if proxies:
         lines.append(f"代理     检测到 {', '.join(proxies)}：doctrans 不走代理，书稿直接发往模型地址 ✓")
@@ -90,6 +92,34 @@ def env_check(cfg):
     except (subprocess.SubprocessError, FileNotFoundError):
         lines.append("提交检查 未启用（在仓库里执行 git config core.hooksPath .githooks）")
     return ok, lines
+
+
+def ollama_parallel_hint(cfg):
+    """本机 Ollama 同时只处理 OLLAMA_NUM_PARALLEL 个请求，多出的排队，排队时间也算进每个请求的超时。
+    只对本机地址做（别的机器上的设置读不到）；只提示，不算失败。"""
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    from .sysinfo import service_env
+    host = urlsplit(cfg.llm_url).hostname or ""
+    try:
+        local = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        local = False
+    if not local:
+        return []
+    value = service_env("ollama", "OLLAMA_NUM_PARALLEL")
+    if value is None:
+        return [f"并发     未读到 Ollama 的 OLLAMA_NUM_PARALLEL（用的是默认值，常为 1）；配置 parallel = {cfg.parallel}，"
+                f"多出的请求会排队。建议给 Ollama 设 OLLAMA_NUM_PARALLEL={cfg.parallel}（显存不够时把 parallel 调小）"]
+    try:
+        n = int(value)
+    except ValueError:
+        return [f"并发     Ollama 的 OLLAMA_NUM_PARALLEL={value!r} 不是整数"]
+    if n < cfg.parallel:
+        return [f"并发     Ollama 同时只处理 {n} 个请求，配置 parallel = {cfg.parallel}：多出的排队，排队时间算进超时。"
+                f"把 parallel 改成 {n}，或给 Ollama 设 OLLAMA_NUM_PARALLEL={cfg.parallel}"]
+    return [f"并发     Ollama OLLAMA_NUM_PARALLEL={n}，配置 parallel = {cfg.parallel} ✓"]
 
 
 def cmd_doctor(args):
@@ -113,6 +143,12 @@ def main():
     s.set_defaults(func=lambda a: auto.status())
     s = sub.add_parser("stop", help="停止后台任务")
     s.set_defaults(func=lambda a: auto.stop())
+    s = sub.add_parser("purge", help="删除书稿在本机的副本：中间文件、整本书、MinerU 的文档副本")
+    s.add_argument("target", nargs="*", help="书（PDF 文件名、路径或配置名）")
+    s.add_argument("--all", action="store_true", help="连成品 PDF、配置和自动生成的术语表一起删（原文不删）")
+    s.add_argument("--mineru", action="store_true", help="清空 MinerU 存的文档副本 ~/.mineru/blobs")
+    s.add_argument("-y", "--yes", action="store_true", help="不再确认")
+    s.set_defaults(func=lambda a: auto.purge(a.target, everything=a.all, mineru=a.mineru, yes=a.yes))
     s = sub.add_parser("worker", help="（内部使用）后台任务的执行进程")
     s.add_argument("--log", required=True)
     s.add_argument("pdf", nargs="+")
