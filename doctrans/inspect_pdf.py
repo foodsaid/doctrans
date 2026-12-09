@@ -1,5 +1,5 @@
 """体检 PDF 并生成配置草稿：文字层、语言、开本、书签 → 建议页码范围（跳过原目录和索引）、章节词、图注词。
-EPUB 读 OPF 和目录：语言、章节词；整本翻译，标题按原层级。"""
+EPUB 读 OPF 和目录、Word 读核心属性和一级标题：语言、章节词；整本翻译，标题按原层级。"""
 import collections
 import glob
 import json
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from . import epub
+from . import epub, office
 
 LANGS = {  # 语言: (常见虚词, 章节词, 图注词)
     "German": ({"der", "die", "und", "nicht", "mit", "für", "ist", "werden", "sie"}, ["Kapitel", "Anhang"], "Abbildung"),
@@ -92,6 +92,8 @@ def inspect(pdf, configs_dir, name=None, domain="", ui_labels=None, extra_glossa
     pdf = Path(pdf).absolute()  # 不解析软链接，保留别名作为配置名
     if epub.is_epub(pdf):
         return inspect_epub(pdf, configs_dir, name, domain, ui_labels, extra_glossaries)
+    if office.is_docx(pdf):
+        return inspect_docx(pdf, configs_dir, name, domain, ui_labels, extra_glossaries)
     doc = fitz.open(pdf)
     with_text = sum(1 for p in doc if p.get_text().strip())
     lang = detect_language(doc)
@@ -119,6 +121,17 @@ def inspect_epub(path, configs_dir, name=None, domain="", ui_labels=None, extra_
                         pages_block="# EPUB 整本翻译（没有页码范围）；开本默认 6×9 英寸，可在 [render] page_size 改\n")
 
 
+def inspect_docx(path, configs_dir, name=None, domain="", ui_labels=None, extra_glossaries=()):
+    document = office.Document(path)
+    lang = epub.LANG_CODES.get(document.language.split("-")[0].lower()) or language_of(document.sample_text())
+    words = epub.chapter_words(document.headings)
+    size = "×".join(map(str, document.page_size)) + " pt" if document.page_size else "未写明，用默认 6×9 英寸"
+    print(f"{path.name}: Word，一级标题 {len(document.headings)} 个，页面 {size}，语言 {lang}")
+    return write_config(path, configs_dir, name, domain, ui_labels, extra_glossaries, lang=lang, words=words,
+                        headings="markdown",
+                        pages_block="# Word 整份翻译（没有页码范围）；开本默认取文档页面，可在 [render] page_size 改\n")
+
+
 def write_config(pdf, configs_dir, name, domain, ui_labels, extra_glossaries, lang, words, headings, pages_block):
     slug = name or re.sub(r"[^A-Za-z0-9]+", "-", pdf.stem).strip("-").lower()[:40] or "doc"
     configs_dir = Path(configs_dir).resolve()
@@ -143,7 +156,7 @@ domain = {q(domain)}            # 书的主题，如 "ERP software"，写进提�
 [structure]
 chapter_words = {json.dumps(default_words if words is None else words, ensure_ascii=False)}
 figure_word = "{figure_word}"
-headings = "{headings}"   # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签定级（小节不带编号的书）；markdown：EPUB 按原标题层级
+headings = "{headings}"   # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签定级（小节不带编号的书）；markdown：EPUB / Word 按原标题层级
 
 [llm]
 model = "qwen3.8:27b"

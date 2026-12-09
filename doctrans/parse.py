@@ -1,4 +1,4 @@
-"""用本地 MinerU 把 PDF / EPUB 解析为 Markdown，并导出图片。只走本地模式，解析前检查隐私设置。"""
+"""用本地 MinerU 把 PDF / EPUB / Word 解析为 Markdown，并导出图片。只走本地模式，解析前检查隐私设置。"""
 import re
 import subprocess
 import time
@@ -90,6 +90,11 @@ def parse_pdf(cfg, pages):
 def parse_epub(cfg):
     """EPUB 整本解析一次（MinerU 对 EPUB 不接受 --pages，只有 flash 档：直接读 XHTML，不用模型）。"""
     return _parse(cfg, cfg.output / "source_all.md", "EPUB", ["--tier", "flash"])
+
+
+def parse_docx(cfg):
+    """Word 整份解析一次（和 EPUB 一样：不接受 --pages，只有 flash 档，直接读 OOXML，不用模型）。"""
+    return _parse(cfg, cfg.output / "source_all.md", "Word", ["--tier", "flash"])
 
 
 def export_images(cfg, md, on_progress=None):

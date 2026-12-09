@@ -18,7 +18,7 @@ class Config:
     glossaries: list[Path] = field(default_factory=list)
     chapter_words: list[str] = field(default_factory=lambda: ["Kapitel", "Anhang"])
     figure_word: str = "Abbildung"
-    headings: str = "numbers"  # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签；markdown：EPUB 按原标题层级
+    headings: str = "numbers"  # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签；markdown：EPUB / Word 按原标题层级
     # 环境变量 DOCTRANS_LLM_URL 优先于配置里的 [llm] url：容器方式里统一指向 http://ollama:11434，宿主机生成的配置不用改
     llm_url: str = field(default_factory=lambda: os.environ.get("DOCTRANS_LLM_URL", "http://localhost:11434/v1/chat/completions"))
     model: str = "qwen3.8:27b"
@@ -32,7 +32,7 @@ class Config:
     preflight: str = "stop"  # 翻译前结构体检发现严重问题时：stop 停下（不调模型）；warn 只记录
     font_regular: str = ""
     font_bold: str = ""
-    page_size: list | None = None  # [宽, 高]（pt）。PDF 默认取原书开本，EPUB 默认 6×9 英寸
+    page_size: list | None = None  # [宽, 高]（pt）。PDF 默认取原书开本，Word 取文档页面，EPUB 默认 6×9 英寸
 
     @property
     def name(self):
@@ -41,6 +41,10 @@ class Config:
     @property
     def is_epub(self):
         return Path(self.input).suffix.lower() == ".epub"
+
+    @property
+    def is_docx(self):
+        return Path(self.input).suffix.lower() == ".docx"
 
 
 def load(path):

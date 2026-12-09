@@ -1,0 +1,117 @@
+"""Word（.docx）输入：读元数据、章标题、页面尺寸和页眉页脚文字（生成配置、排版用），整理 MinerU 解析 Word 得到的 Markdown。
+
+正文解析交给 MinerU（flash 档：直接读 OOXML，不用模型，同样只在本机跑），流程和 EPUB 相同：整份解析、标题按原有层级。
+这里只用标准库读包里的几个 XML。DOCX 是使用者给的不可信文件：只读固定的几个成员，每个限制大小，
+XML 用标准库解析（不加载外部实体、不联网）。
+"""
+import collections
+import re
+import zipfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+MAX_MEMBER = 32 * 1024 * 1024  # 单个 XML 最多读这么多字节（document.xml 比 EPUB 的单个正文文件大得多）
+W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+NS = {
+    "w": W,
+    "cp": "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
+    "dc": "http://purl.org/dc/elements/1.1/",
+}
+TWIPS_PER_PT = 20
+
+
+def is_docx(path):
+    return Path(path).suffix.lower() == ".docx"
+
+
+def _text(element):
+    """段落的纯文字（所有 w:t 连起来）。"""
+    return "".join(t.text or "" for t in element.iter(f"{{{W}}}t")).strip()
+
+
+class Document:
+    """DOCX 包：标题、语言、章标题（一级标题样式的段落）、页面尺寸（pt）、页眉页脚里的文字。"""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        with zipfile.ZipFile(self.path) as z:
+            names = set(z.namelist())
+        if "word/document.xml" not in names:
+            raise ValueError(f"{self.path.name} 不是有效的 Word 文档：找不到 word/document.xml")
+        core = self._xml("docProps/core.xml") if "docProps/core.xml" in names else None
+        text = lambda tag: (core.findtext(f"dc:{tag}", "", NS) if core is not None else "").strip()
+        self.title, self.language = text("title"), text("language")
+        body = self._xml("word/document.xml")
+        top = self._heading1_styles(self._xml("word/styles.xml") if "word/styles.xml" in names else None)
+        self.headings = [t for p in body.iter(f"{{{W}}}p")
+                         if (style := p.find("w:pPr/w:pStyle", NS)) is not None
+                         and style.get(f"{{{W}}}val") in top and (t := _text(p))]
+        self.page_size = self._page_size(body)
+        self.furniture = {t for name in sorted(names) if re.fullmatch(r"word/(?:header|footer)\d*\.xml", name)
+                          for p in self._xml(name).iter(f"{{{W}}}p") if (t := _text(p))}
+        self._body = body
+
+    def _read(self, name):
+        """每次读都重新打开（不长时间占着文件：Windows 上占着的文件删不掉）。"""
+        with zipfile.ZipFile(self.path) as z:
+            info = z.getinfo(name)
+            if info.file_size > MAX_MEMBER:
+                raise ValueError(f"Word 文档成员 {name} 太大（{info.file_size} 字节）")
+            return z.read(info)
+
+    def _xml(self, name):
+        return ET.fromstring(self._read(name))
+
+    @staticmethod
+    def _heading1_styles(styles):
+        """一级标题的样式 ID。Word 内置样式的内部名不随界面语言变（德文界面也是「heading 1」），
+        自定义样式看大纲级别 0。"""
+        found = {"Heading1"}
+        if styles is None:
+            return found
+        for style in styles.iterfind("w:style", NS):
+            name = style.find("w:name", NS)
+            level = style.find("w:pPr/w:outlineLvl", NS)
+            if ((name is not None and name.get(f"{{{W}}}val", "").lower() == "heading 1")
+                    or (level is not None and level.get(f"{{{W}}}val") == "0")):
+                found.add(style.get(f"{{{W}}}styleId"))
+        return found
+
+    @staticmethod
+    def _page_size(body):
+        """正文最后一节的页面尺寸（pt）。没写时返回 None（用默认开本）。"""
+        size = None
+        for sz in body.iter(f"{{{W}}}pgSz"):
+            try:
+                w, h = int(sz.get(f"{{{W}}}w")), int(sz.get(f"{{{W}}}h"))
+            except (TypeError, ValueError):
+                continue
+            if 144 * TWIPS_PER_PT <= w <= 2000 * TWIPS_PER_PT and 144 * TWIPS_PER_PT <= h <= 2000 * TWIPS_PER_PT:
+                size = (round(w / TWIPS_PER_PT), round(h / TWIPS_PER_PT))
+        return size
+
+    def sample_text(self, limit=200_000):
+        """正文的纯文字，用于猜语言。"""
+        return " ".join(_text(p) for p in self._body.iter(f"{{{W}}}p"))[:limit]
+
+
+# ---- MinerU 解析 Word 的 Markdown → 和 PDF 流程同样的 Markdown ----
+
+BOLD_HEADING = re.compile(r"(?m)^(#{1,6}) +\*\*(.+?)\*\*[ \t]*$")       # 「## **1 Einleitung**」
+BOLD_CAPTION = re.compile(r"(?m)^\*\*([^\W\d_]+\.? (?:\d+|[A-Z])[.-]\d+\b[^\n*]{0,150})\*\*[ \t]*$")  # 整段加粗的图注
+
+
+def clean_markdown(md, document):
+    """去掉标题和图注外面的整段加粗；页眉页脚里的文字（MinerU 追加在正文末尾）丢掉。"""
+    md = BOLD_HEADING.sub(r"\1 \2", md)
+    md = BOLD_CAPTION.sub(r"\1", md)
+    furniture = {" ".join(t.split()) for t in document.furniture}
+    blocks = [b for b in md.split("\n\n") if " ".join(b.split()) not in furniture]
+    return "\n\n".join(blocks)
+
+
+def chapter_level(md):
+    """章标题的层级：至少出现两次的最高一级标题（文档标题样式通常只出现一次，比章高一级）。没有时为 1。"""
+    levels = collections.Counter(len(m.group(1)) for m in re.finditer(r"(?m)^(#{1,6}) \S", md))
+    repeated = [level for level, n in levels.items() if n >= 2]
+    return min(repeated or levels or [1])

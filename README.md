@@ -138,7 +138,7 @@ A book of about 1000 pages on an RTX 4080 (16 GB) with a 27B model: parsing abou
 - Heading levels come from section numbers (`3.1`, `3.1.1`) or PDF bookmarks. PDFs with neither need an extension of `structure.py`.
 - Code blocks are kept verbatim; tables split across pages become two tables.
 - Scanned PDFs, two-column layouts and formula-heavy documents are untested.
-- PDF and EPUB input. An EPUB is translated whole, keeps its own heading levels and is typeset as a PDF (see section 4.1 of the [manual](docs/manual.md), Chinese); EPUB output is not available yet.
+- PDF, EPUB and Word (.docx) input. EPUB and Word documents are translated whole, keep their own heading levels and are typeset as a PDF (see sections 4.1 and 4.2 of the [manual](docs/manual.md), Chinese); EPUB and Word output are not available. Convert legacy .doc files to .docx first.
 
 ## Documentation (Chinese)
 

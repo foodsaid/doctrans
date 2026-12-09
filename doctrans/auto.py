@@ -1,7 +1,7 @@
-"""一条命令：dt <PDF/EPUB 或目录>。找文件 → 自动生成配置和术语表 → 后台排队翻译 → dt status 看进度。
+"""一条命令：dt <PDF/EPUB/Word 或目录>。找文件 → 自动生成配置和术语表 → 后台排队翻译 → dt status 看进度。
 
 - 文件：先按给出的路径找，找不到就到工作区的 inbox/ 里找（大小写、多余空格不敏感；匹配到多个时列出来，不擅自选）。
-- 目录（如 inbox）：按文件名顺序处理其中所有 PDF 和 EPUB，已经完成且原文、配置、术语表都没改过的跳过。
+- 目录（如 inbox）：按文件名顺序处理其中所有 PDF、EPUB 和 Word（.docx），已经完成且原文、配置、术语表都没改过的跳过。
 - 配置名和输出目录名就是原文件名（不另起短名）。已有配置指向同一个文件时沿用它，原有的缓存和成品继续有效。
 - 工作区默认 ~/doctrans-data，用环境变量 DOCTRANS_HOME 改。
 """
@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from . import config, epub, lock, notify, progress
+from . import config, epub, lock, notify, office, progress
 
 STATE_NAME = ".dt-running.json"
 LOCK_NAME = ".dt.lock"
@@ -28,12 +28,12 @@ def home():
 
 
 def _norm(name):
-    name = re.sub(r"\.(?:pdf|epub)\s*$", "", name.strip(), flags=re.I)
+    name = re.sub(r"\.(?:pdf|epub|docx)\s*$", "", name.strip(), flags=re.I)
     return re.sub(r"\s+", " ", name).strip().lower()
 
 
 def inbox_pdfs(folder):
-    """目录里的 PDF 和 EPUB，按文件名排序；指向同一文件的软链接和原文件只保留一个（有配置指向的那个名字优先）。"""
+    """目录里的 PDF、EPUB 和 Word，按文件名排序；指向同一文件的软链接和原文件只保留一个（有配置指向的那个名字优先）。"""
     files = sorted((p for p in Path(folder).iterdir() if p.suffix.lower() in epub.SUFFIXES and p.is_file()),
                    key=lambda p: p.name.lower())
     configured = {cfg.input.resolve(): Path(cfg.input) for cfg in all_configs().values()}
@@ -83,8 +83,13 @@ def find_config(pdf):
 
 
 def guess_domain(pdf):
-    """书的主题：PDF / EPUB 元数据标题；没有就取文件名里「作者 - 书名 (年份, 出版社)」的书名部分。"""
-    title = epub.Book(pdf).title if epub.is_epub(pdf) else (fitz.open(pdf).metadata or {}).get("title", "").strip()
+    """书的主题：PDF / EPUB / Word 元数据标题；没有就取文件名里「作者 - 书名 (年份, 出版社)」的书名部分。"""
+    if epub.is_epub(pdf):
+        title = epub.Book(pdf).title
+    elif office.is_docx(pdf):
+        title = office.Document(pdf).title
+    else:
+        title = (fitz.open(pdf).metadata or {}).get("title", "").strip()
     if len(title) < 8 or re.search(r"\.(pdf|docx?)$|^microsoft|untitled", title, re.I):
         title = re.sub(r"\s*\([^)]*\)\s*$", "", Path(pdf).stem.strip())
         title = title.split(" - ", 1)[1] if " - " in title else title
@@ -106,7 +111,8 @@ def ensure_config(pdf, log=print):
         n += 1
     path = inspect(pdf, ws / "configs", name=name, domain=guess_domain(pdf), ui_labels="both",
                    extra_glossaries=[ws / "glossary" / "common"])
-    index = None if epub.is_epub(pdf) else suggest(fitz.open(pdf))[1]  # EPUB 的索引是链接列表，暂不抽术语
+    # EPUB 的索引是链接列表、Word 没有页码，暂不抽术语
+    index = None if epub.is_epub(pdf) or office.is_docx(pdf) else suggest(fitz.open(pdf))[1]
     glossary_dir = ws / "glossary" / name
     if index and not list(glossary_dir.glob("*.csv")):
         log(f"[{name}] 从书后索引（第 {index[0]}-{index[1]} 页）生成术语表")
