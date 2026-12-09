@@ -8,7 +8,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `zh.pdf` | 纯中文版：原书开本、带页码的中文目录、章/节/小节三级书签、原书嵌入图 |
+| `zh.pdf` | 纯中文版：原书开本（EPUB 默认 6×9 英寸，可配置）、带页码的中文目录、章/节/小节三级书签、原书图片 |
 | `bi.pdf` | 逐段对照版（原文灰色在上，中文在下） |
 | `zh.md` | Markdown 译文，可直接放进知识库 |
 | `qa/report.md` | 质检：残留排版标记、疑似漏译、术语偏差、页数和书签，以及抽样页截图 |
@@ -20,7 +20,7 @@
 
 ```
 ~/doctrans-data/
-  inbox/      原文 PDF
+  inbox/      原文 PDF 和 EPUB
   configs/    每份文档一个 .toml（doctrans inspect 生成草稿）
   glossary/   术语表 CSV
   work/       输出和缓存
@@ -78,10 +78,11 @@ Ollama 的接口没有认证：只要连得上，谁都能调用显卡、下载�
 
 ## 使用
 
-把 PDF 放进工作区的 `inbox/`，然后在任意目录：
+把 PDF 或 EPUB 放进工作区的 `inbox/`，然后在任意目录：
 
 ```bash
 dt "书名.pdf"     # 翻译一本：到 inbox/ 里找（写书名的一部分也行），自动生成配置和术语表，后台运行
+dt "书名.epub"    # EPUB 用法相同（整本翻译，标题层级沿用书里的）
 dt inbox          # 按顺序翻译 inbox/ 里所有没完成的书
 dt status         # 看进度和 inbox/ 里每本书的状态
 dt stop           # 停止；已翻译的段落有缓存，重新执行同一条命令即续上
@@ -130,7 +131,7 @@ doctrans render configs/xxx.toml                   # 改了样式后只重排版
 
 - 目前只输出简体中文。
 - 截图里的界面文字保持原文；页码与原书不对应。
-- 标题层级靠编号（`3.1`、`3.1.1`）或 PDF 书签确定。两者都没有的 PDF 需要扩展 `structure.py`。
+- PDF 的标题层级靠编号（`3.1`、`3.1.1`）或 PDF 书签确定，两者都没有的 PDF 需要扩展 `structure.py`；EPUB 沿用书里原有的标题层级。
 - 代码块原样保留、不翻译；表格识别偶有缺漏，数据表格请对照原文。
 - 处理 PDF、EPUB 和 Word（.docx）（EPUB 和 Word 整份翻译、标题按原有层级，见[手册 4.1、4.2](docs/manual.md)；成品仍是 PDF 和 Markdown，不回写 Word；旧 .doc 先另存为 .docx）。PPTX/XLSX 应直接改原文件中的文字（python-pptx、openpyxl），计划另做。
 

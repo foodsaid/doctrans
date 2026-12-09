@@ -2,7 +2,7 @@
 
 **English** | [中文](README.zh-CN.md)
 
-Translate long PDFs (books, manuals) into Chinese and re-typeset them as a readable book. Parsing and layout run locally; translation is sent to the configured model endpoint. By default, only loopback and private-network endpoints are allowed; public endpoints require explicitly setting `allow_remote = true`. Requests bypass system proxies.
+Translate long PDFs and EPUBs (books, manuals) into Chinese and re-typeset them as a readable book. Parsing and layout run locally; translation is sent to the configured model endpoint. By default, only loopback and private-network endpoints are allowed; public endpoints require explicitly setting `allow_remote = true`. Requests bypass system proxies.
 
 > Status: alpha. The target language is currently fixed to Simplified Chinese; source documents in German and English have been tested. Most of the documentation is in Chinese for now.
 
@@ -12,7 +12,7 @@ One folder per document:
 
 | File | Content |
 |---|---|
-| `zh.pdf` | Chinese edition: original page size, generated table of contents with page numbers, three-level bookmarks, the original embedded figures |
+| `zh.pdf` | Chinese edition: original page size (EPUB: 6×9 in by default, configurable), generated table of contents with page numbers, three-level bookmarks, the original figures |
 | `bi.pdf` | Bilingual edition, paragraph by paragraph (source in grey above, Chinese below) |
 | `zh.md` | The translation as clean Markdown, ready for a knowledge base |
 | `qa/report.md` | Quality report: leftover markup in the PDF, paragraphs that look untranslated, glossary deviations, page and bookmark counts, sample page screenshots |
@@ -36,7 +36,7 @@ The repository holds code only. Sources, configs, glossaries, caches and outputs
 
 ```
 ~/doctrans-data/
-  inbox/      source PDFs
+  inbox/      source PDFs and EPUBs
   configs/    one .toml per document (drafted by `doctrans inspect`)
   glossary/   glossary CSVs
   work/       outputs and caches
@@ -91,6 +91,7 @@ Put PDFs or EPUBs into the workspace's `inbox/`, then from any directory:
 
 ```bash
 dt "Some Book (2020, Publisher).pdf"   # one book: finds it in inbox/, writes the config and glossary, runs in the background
+dt "Another Book.epub"                 # EPUBs work the same way (translated whole, headings kept as in the book)
 dt inbox                               # every book in inbox/ that is not finished yet, in order
 dt status                              # progress, and the state of each book in inbox/
 dt stop                                # stop; translated paragraphs are cached, run the same command again to resume
@@ -135,7 +136,7 @@ A book of about 1000 pages on an RTX 4080 (16 GB) with a 27B model: parsing abou
 
 - Output language is Simplified Chinese only.
 - Text inside screenshots stays untranslated; page numbers do not match the original.
-- Heading levels come from section numbers (`3.1`, `3.1.1`) or PDF bookmarks. PDFs with neither need an extension of `structure.py`.
+- PDF heading levels come from section numbers (`3.1`, `3.1.1`) or PDF bookmarks. PDFs with neither need an extension of `structure.py`. EPUBs keep the heading levels of the book.
 - Code blocks are kept verbatim; tables split across pages become two tables.
 - Scanned PDFs, two-column layouts and formula-heavy documents are untested.
 - PDF, EPUB and Word (.docx) input. EPUB and Word documents are translated whole, keep their own heading levels and are typeset as a PDF (see sections 4.1 and 4.2 of the [manual](docs/manual.md), Chinese); EPUB and Word output are not available. Convert legacy .doc files to .docx first.
