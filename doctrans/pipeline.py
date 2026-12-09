@@ -38,9 +38,14 @@ def _run(cfg, log, offline, status):
     if not offline:
         preflight.check_disk(cfg)
 
+    skipped = []
+
     def export_with_progress(raw):
         status.stage("导出图片")
-        return export_images(cfg, raw, lambda done, total: status.update(done=done, total=total))
+        md = export_images(cfg, raw, lambda done, total: status.update(done=done, total=total), skipped)
+        if skipped:
+            log(f"[{cfg.name}] {len(skipped)} 张图片 MinerU 无法导出，已略过（见 qa/preflight.md）")
+        return md
 
     book = document = None
     native = cfg.is_epub or cfg.is_docx  # 按原标题层级排版的格式（没有版面）
@@ -71,6 +76,10 @@ def _run(cfg, log, offline, status):
         blocks = to_blocks(md, cfg.chapter_words, doc.get_toc() if cfg.headings == "bookmarks" else None)
     status.stage("体检")
     issues = preflight.check(cfg, doc, blocks)
+    if skipped:
+        issues.append(("warn", "图片无法导出",
+                       "这些图片 MinerU 解不开（多为 Word 里的 WMF/EMF 矢量图），成品里没有它们。"
+                       "需要时请在原文档里把它们换成 PNG/JPEG 后重新解析（先 dt purge 清掉中间文件）。", skipped[:20]))
     preflight.write(cfg, issues)
     log(f"[{cfg.name}] 结构体检: {preflight.summary(issues)}" + ("（见 qa/preflight.md）" if issues else ""))
     if not offline and cfg.preflight == "stop" and any(level == "stop" for level, *_ in issues):

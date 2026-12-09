@@ -194,3 +194,48 @@ def test_dt_picks_up_docx_and_generates_its_config(tmp_path, monkeypatch):
     assert cfg.is_docx and cfg.headings == "markdown" and cfg.pages == "all"
     assert cfg.source_lang == "German" and cfg.chapter_words == [] and cfg.domain == "Demo Handbook"
     assert "\npages =" not in path.read_text(encoding="utf-8")
+
+
+def test_legacy_word_files_are_rejected(tmp_path, monkeypatch):
+    from doctrans.inspect_pdf import inspect
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path))
+    old = tmp_path / "inbox" / "Altes Handbuch.doc"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"\xd0\xcf\x11\xe0" + b"\0" * 100)                          # OLE2 文件头
+    make_docx(tmp_path / "inbox" / "neu.docx")
+    with pytest.raises(SystemExit, match=r"不支持 \.doc，只支持 \.pdf \.epub \.docx"):
+        auto.resolve(str(old))
+    with pytest.raises(SystemExit, match="不支持 .doc"):
+        auto.resolve("Altes Handbuch.doc")                                       # 在 inbox 里找到的也一样
+    with pytest.raises(SystemExit, match="不支持 .doc"):
+        inspect(old, tmp_path / "configs")
+    assert [p.name for p in auto.resolve("inbox")] == ["neu.docx"]               # 整个目录：.doc 不处理
+
+
+def test_images_mineru_cannot_decode_are_skipped_and_reported(word_doc, monkeypatch):
+    """Word 里的 WMF/EMF 图 MinerU 解不开：略过这张图，不中断整份翻译；其它导出错误照常报错。"""
+    calls = []
+
+    def run(cmd, timeout):
+        calls.append(cmd[2])
+        return type("R", (), {"returncode": 1, "stdout": "",
+                              "stderr": "Error: cannot identify image file <_io.BytesIO object at 0x7f>"})()
+
+    monkeypatch.setattr(parse, "_run", run)
+    monkeypatch.setattr(translate, "ask_json", keep_tables)
+    monkeypatch.setattr(parse, "check_local_only", lambda mineru: None)
+    cfg = config.load(word_doc)
+    (cfg.output / "images" / "page_1_block_9.png").unlink()
+    pipeline.run(cfg)
+    assert calls == ["doc:7e60a3a/tier:flash/page:1/block:9"]
+    assert "images/" not in (cfg.output / "zh.md").read_text(encoding="utf-8")
+    report = (cfg.output / "qa" / "preflight.md").read_text(encoding="utf-8")
+    assert "图片无法导出" in report and "block:9" in report
+    pipeline.run(cfg)                                                            # 续跑：不再重试，照样记进报告
+    assert len(calls) == 1 and "图片无法导出" in (cfg.output / "qa" / "preflight.md").read_text(encoding="utf-8")
+
+    monkeypatch.setattr(parse, "_run", lambda cmd, timeout: type(
+        "R", (), {"returncode": 1, "stdout": "", "stderr": "Error: Local mineru server is not running."})())
+    (cfg.output / "images" / "page_1_block_9.png").unlink()
+    with pytest.raises(RuntimeError, match="not running"):
+        parse.export_images(cfg, "![Image block](doc:7e60a3a/tier:flash/page:1/block:9)")

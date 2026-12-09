@@ -54,6 +54,8 @@ def resolve(arg):
         if candidate.is_dir():
             return inbox_pdfs(candidate)
         if candidate.is_file():
+            if reason := office.unsupported(candidate, epub.SUFFIXES):
+                raise SystemExit(reason)
             return [candidate.absolute()]
     pool = inbox_pdfs(home() / "inbox") if (home() / "inbox").is_dir() else []
     want = _norm(Path(arg).name)

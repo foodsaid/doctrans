@@ -24,6 +24,14 @@ def is_docx(path):
     return Path(path).suffix.lower() == ".docx"
 
 
+def unsupported(path, suffixes):
+    """不支持的输入格式返回说明，支持时返回 None。"""
+    suffix = Path(path).suffix.lower()
+    if suffix in suffixes:
+        return None
+    return f"{Path(path).name}：不支持 {suffix or '无扩展名的文件'}，只支持 {' '.join(suffixes)}"
+
+
 def _text(element):
     """段落的纯文字（所有 w:t 连起来）。"""
     return "".join(t.text or "" for t in element.iter(f"{{{W}}}t")).strip()
