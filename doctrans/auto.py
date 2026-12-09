@@ -84,10 +84,7 @@ def find_config(pdf):
 
 def guess_domain(pdf):
     """书的主题：PDF / EPUB 元数据标题；没有就取文件名里「作者 - 书名 (年份, 出版社)」的书名部分。"""
-    try:
-        title = epub.Book(pdf).title if epub.is_epub(pdf) else (fitz.open(pdf).metadata or {}).get("title", "").strip()
-    except Exception:  # 元数据读不出来不影响翻译，用文件名
-        title = ""
+    title = epub.Book(pdf).title if epub.is_epub(pdf) else (fitz.open(pdf).metadata or {}).get("title", "").strip()
     if len(title) < 8 or re.search(r"\.(pdf|docx?)$|^microsoft|untitled", title, re.I):
         title = re.sub(r"\s*\([^)]*\)\s*$", "", Path(pdf).stem.strip())
         title = title.split(" - ", 1)[1] if " - " in title else title

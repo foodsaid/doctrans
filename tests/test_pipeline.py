@@ -5,7 +5,7 @@ import pytest
 
 from doctrans import config, pipeline, qa, translate
 from doctrans.inspect_pdf import inspect, suggest
-from doctrans.render import render
+from doctrans.render import build_toc, render, to_html
 from doctrans.structure import chapter_pattern, to_blocks
 
 from .conftest import MINERU_MD, fake_ask_json, make_pdf
@@ -37,6 +37,21 @@ def test_generated_toc_does_not_become_a_running_header(tmp_path):
         if line["bbox"][1] < 40
     ]
     assert "目录" not in top_lines
+
+
+def test_generated_toc_can_be_limited_to_chapter_headings():
+    body = to_html("# Chapter 1 Introduction\n\n## 1.1 Background\n\n# Chapter 2 Results")
+    toc = build_toc(body, ["# Chapter 1 Introduction", "# Chapter 2 Results"])
+    assert toc.count('<div class="l1">') == 2
+    assert '<div class="l2">' not in toc
+    assert "Background" not in toc
+
+
+def test_epub_h1_sections_do_not_each_force_a_new_page(tmp_path):
+    body = "# Chapter 1 Introduction\n\nFirst paragraph.\n\n# Section A\n\nSecond paragraph.\n\n# Chapter 2 Results\n\nThird paragraph."
+    render("", body, tmp_path / "epub", "Book", (400, 600), ("", ""), is_epub=True)
+    render("", body, tmp_path / "pdf", "Book", (400, 600), ("", ""))
+    assert len(fitz.open(tmp_path / "epub.pdf")) < len(fitz.open(tmp_path / "pdf.pdf"))
 
 
 def test_glossary_first_file_wins_and_longest_first(book):

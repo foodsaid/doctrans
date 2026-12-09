@@ -1,10 +1,11 @@
 """EPUB 输入：合成的 EPUB 和按 MinerU 4.4.0 实际输出格式伪造的解析结果，不依赖真实文档、MinerU 或模型服务。"""
+from pathlib import Path
 import zipfile
 
 import pymupdf as fitz
 import pytest
 
-from doctrans import auto, config, epub, parse, pipeline, qa, translate
+from doctrans import auto, config, epub, figures, parse, pipeline, qa, translate
 from doctrans.structure import to_blocks
 
 from .conftest import GERMAN, fake_ask_json, solid_png
@@ -13,7 +14,8 @@ XHTML = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1
          'xmlns:epub="http://www.idpf.org/2007/ops"><head><title>t</title></head><body>{}</body></html>')
 
 
-def make_epub(path, title="Das Handbuch der Software", language="de-DE", ncx=False):
+def make_epub(path, title="Das Handbuch der Software", language="de-DE", ncx=False, non_linear=(),
+              cover_metadata=False, source_toc=False):
     """封面页、书名页（h1）、两章（h2，带编号）、一张图。ncx=True 时用 EPUB 2 的 NCX 目录代替 nav。"""
     files = {
         "cover.xhtml": '<div><img src="images/cover.png" alt="cover"/></div>',
@@ -21,6 +23,10 @@ def make_epub(path, title="Das Handbuch der Software", language="de-DE", ncx=Fal
         "c1.xhtml": f"<h2>1 Einleitung</h2><p>{GERMAN}</p><h3>Grundlagen</h3><p>{GERMAN}</p>",
         "c2.xhtml": f"<h2>2 Auswertung</h2><p>{GERMAN}</p>",
     }
+    if source_toc:
+        files["toc.xhtml"] = ('<h1>Contents</h1><ol><li><a href="c1.xhtml">1 Einleitung</a>'
+                              '<ol><li><a href="c1.xhtml#g">Grundlagen</a></li></ol></li>'
+                              '<li><a href="c2.xhtml">2 Auswertung</a></li></ol>')
     nav = ('<nav epub:type="toc"><ol><li><a href="c1.xhtml">1 Einleitung</a><ol><li><a href="c1.xhtml#g">Grundlagen'
            '</a></li></ol></li><li><a href="c2.xhtml">2 Auswertung</a></li></ol></nav>')
     ncx_doc = ('<?xml version="1.0"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1"><navMap>'
@@ -31,11 +37,13 @@ def make_epub(path, title="Das Handbuch der Software", language="de-DE", ncx=Fal
     items = "".join(f'<item id="{k[:-6]}" href="{k}" media-type="application/xhtml+xml"/>' for k in files)
     toc_item = ('<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>' if ncx else
                 '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>')
-    spine = "".join(f'<itemref idref="{k[:-6]}"/>' for k in files)
+    spine = "".join(f'<itemref idref="{k[:-6]}"' + (' linear="no"' if k in non_linear else '') + '/>'
+                    for k in files)
     spine_attr = ' toc="ncx"' if ncx else ""
+    cover_meta = '<meta name="cover" content="img"/>' if cover_metadata else ""
     opf = (f'<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id">'
            f'<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">x</dc:identifier>'
-           f'<dc:title>{title}</dc:title><dc:language>{language}</dc:language></metadata>'
+           f'<dc:title>{title}</dc:title><dc:language>{language}</dc:language>{cover_meta}</metadata>'
            f'<manifest>{toc_item}{items}<item id="img" href="images/cover.png" media-type="image/png"/></manifest>'
            f'<spine{spine_attr}>{spine}</spine></package>')
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -109,10 +117,49 @@ def test_epub_metadata_and_toc_from_nav_and_ncx(tmp_path):
         assert book.title == "Das Handbuch der Software" and book.language == "de-DE"
         assert book.toc == [(1, "1 Einleitung"), (2, "Grundlagen"), (1, "2 Auswertung")]
         assert book.spine == ["OEBPS/cover.xhtml", "OEBPS/title.xhtml", "OEBPS/c1.xhtml", "OEBPS/c2.xhtml"]
+        assert book.toc_spine == set()
         assert "Verwaltung der Rechnungen" in book.sample_text()
     assert epub.chapter_words(["Kapitel 1 A", "Kapitel 2 B", "Anhang A C"]) == ["Kapitel"]
     assert epub.chapter_words(["1 Einleitung", "2 Auswertung"]) == []
     assert epub.chapter_words(["Vorwort", "Einleitung"]) is None
+
+
+def test_non_linear_spine_documents_are_excluded_and_markers_are_validated(tmp_path):
+    path = tmp_path / "nonlinear.epub"
+    make_epub(path, non_linear=("c2.xhtml",))
+    book = epub.Book(path)
+    assert len(book.spine_items) == 4 and len(book.spine) == 3
+    filtered = epub.filter_linear_pages(EPUB_MD, book)
+    assert "<!-- page 3 of 4 -->" in filtered
+    assert "<!-- page 4 of 4 -->" not in filtered
+    assert "2 Auswertung" not in filtered
+    with pytest.raises(ValueError, match="页标记不匹配"):
+        epub.filter_linear_pages(EPUB_MD.replace("<!-- page 4 of 4 -->", ""), book)
+
+
+def test_source_contents_that_match_epub_navigation_are_excluded(tmp_path):
+    path = tmp_path / "source-toc.epub"
+    make_epub(path, source_toc=True)
+    book = epub.Book(path)
+    assert book.toc_spine == {"OEBPS/toc.xhtml"}
+
+    md = "\n".join(f"<!-- page {i} of 5 -->\n\n正文第{i}页" for i in range(1, 5))
+    md += "\n<!-- page 5 of 5 -->\n\nContents\n1 Einleitung\nGrundlagen\n2 Auswertung"
+    filtered = epub.filter_linear_pages(md, book)
+    assert "正文第1页" in filtered and "正文第4页" in filtered
+    assert "Contents" not in filtered
+
+
+def test_epub_cover_is_read_from_opf_metadata_and_copied(tmp_path):
+    path = tmp_path / "cover.epub"
+    make_epub(path, cover_metadata=True, non_linear=("cover.xhtml",))
+    book = epub.Book(path)
+    assert book.cover_path == "OEBPS/images/cover.png"
+    assert not book.cover_in_spine
+    out = tmp_path / "work"
+    markup = figures.epub_cover(book, out, epub.PAGE_SIZE, lambda _: None)
+    assert 'class="cover"' in markup and 'src="images/epub_cover.png"' in markup
+    assert (out / "images" / "epub_cover.png").read_bytes() == book.read_cover()
 
 
 def test_epub_rejects_oversized_members(tmp_path, monkeypatch):
@@ -160,10 +207,23 @@ def test_parse_epub_runs_privacy_check_and_parses_the_whole_book(tmp_path, monke
     assert len(calls) == 2
 
 
+def test_export_images_reports_progress_for_each_reference(tmp_path, monkeypatch):
+    def run(cmd, timeout):
+        Path(cmd[-1]).write_bytes(b"x" * 1200)
+        return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+    monkeypatch.setattr(parse, "_run", run)
+    cfg = type("Cfg", (), {"output": tmp_path, "mineru": "mineru"})()
+    progress = []
+    md = "![a](doc:one)\n![b](doc:two)"
+    assert parse.export_images(cfg, md, lambda done, total: progress.append((done, total))).count("images/") == 2
+    assert progress == [(0, 2), (1, 2), (2, 2)]
+
+
 @pytest.fixture
 def epub_book(tmp_path):
     src = tmp_path / "inbox" / "sample.epub"
-    make_epub(src)
+    make_epub(src, cover_metadata=True)
     work = tmp_path / "work" / "sample"
     (work / "images").mkdir(parents=True)
     (work / "source_all.md").write_text(EPUB_MD, encoding="utf-8")
@@ -194,6 +254,10 @@ def test_epub_end_to_end_with_fake_model(epub_book, monkeypatch):
     zh_md = (out / "zh.md").read_text(encoding="utf-8")
     assert "# 译1 Einleitung" in zh_md and "## 译Grundlagen" in zh_md
     assert "<table>" in (out / "zh.html").read_text(encoding="utf-8")            # Markdown 表格排成表格
+    assert '<div class="cover">' not in (out / "zh.html").read_text(encoding="utf-8")
+    assert not (out / "images" / "epub_cover.png").exists()                     # spine 中已有封面，不重复插入
+    html = (out / "zh.html").read_text(encoding="utf-8")
+    assert '<body class="epub">' in html and html.count('<div class="front"></div>') == 3
     pdf = fitz.open(out / "zh.pdf")
     assert round(pdf[0].rect.width) == epub.PAGE_SIZE[0]                         # EPUB 没有开本：用默认值
     titles = [t for _, t, _ in pdf.get_toc()]
@@ -201,6 +265,8 @@ def test_epub_end_to_end_with_fake_model(epub_book, monkeypatch):
     html = (out / "zh.html").read_text(encoding="utf-8")
     assert 'src="images/page_3_block_6.png" style="width:364pt"' in html         # 宽图缩到版心（432 - 左右页边 68）
     assert 'src="images/page_1_block_1.png" style="width:225pt"' in html         # 小图按 96dpi 原大
+    nav = html.split('<nav class="toc">', 1)[1].split("</nav>", 1)[0]
+    assert nav.count('<div class="l1">') == 2 and '<div class="l2">' not in nav
     for name in ("zh.pdf", "bi.pdf"):
         assert not qa.residue(fitz.open(out / name)), name
     preflight_md = (out / "qa" / "preflight.md").read_text(encoding="utf-8")
@@ -238,3 +304,10 @@ def test_dt_picks_up_epub_and_generates_its_config(tmp_path, monkeypatch):
     assert cfg.is_epub and cfg.headings == "markdown" and cfg.pages == "all"
     assert cfg.source_lang == "German" and cfg.chapter_words == [] and cfg.domain == "Demo Handbook"
     assert "\npages =" not in path.read_text(encoding="utf-8")                   # EPUB 整本翻译，不写页码范围
+
+
+def test_guess_domain_surfaces_invalid_epub(tmp_path):
+    path = tmp_path / "broken.epub"
+    path.write_bytes(b"not an EPUB")
+    with pytest.raises(zipfile.BadZipFile):
+        auto.guess_domain(path)

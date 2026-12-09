@@ -11,11 +11,13 @@ p { margin-top: 0; margin-bottom: 5pt; }
 ul, ol { padding-left: 14pt; }
 li { margin-bottom: 3pt; }
 h1 { font-size: 17pt; page-break-before: always; string-set: chapter content(); margin: 0 0 22pt; padding-bottom: 6pt; border-bottom: 1.5pt solid #1a1a1a; }
+body.epub h1 { page-break-before: auto; }
 h2 { font-size: 13pt; margin: 20pt 0 8pt; page-break-after: avoid; }
 h3 { font-size: 11pt; margin-top: 14pt; margin-bottom: 6pt; page-break-after: avoid; }
 h4 { font-size: 9.5pt; margin-top: 10pt; margin-bottom: 3pt; page-break-after: avoid; bookmark-level: none; }
 .fig { margin: 10pt 0 4pt; page-break-inside: avoid; page-break-after: avoid; }
 .fig img { max-width: 100%; }
+.cover { page-break-after: always; text-align: center; }
 p.cap { font-size: 8.5pt; color: #333; margin-bottom: 12pt; }
 table { border-collapse: collapse; font-size: 8pt; text-align: left; margin-left: 0; width: 100%; }
 th, td { border: 0.5pt solid #999; padding: 2pt 3pt; vertical-align: top; overflow-wrap: anywhere; }

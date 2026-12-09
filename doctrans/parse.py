@@ -92,13 +92,17 @@ def parse_epub(cfg):
     return _parse(cfg, cfg.output / "source_all.md", "EPUB", ["--tier", "flash"])
 
 
-def export_images(cfg, md):
+def export_images(cfg, md, on_progress=None):
     """把 MinerU 的 doc: 图片引用导出成 images/page_N_block_M.png。小于 1KB 的碎图（分隔线等）丢弃，
-    文件保留以便续跑时知道已处理过。"""
+    文件保留以便续跑时知道已处理过。on_progress(done, total) 可报告导出进度。"""
     img_dir = cfg.output / "images"
     img_dir.mkdir(exist_ok=True)
-    lines = []
-    for line in md.splitlines():
+    source_lines = md.splitlines()
+    total = sum(bool(IMAGE.match(line.strip())) for line in source_lines)
+    if on_progress:
+        on_progress(0, total)
+    done, lines = 0, []
+    for line in source_lines:
         m = IMAGE.match(line.strip())
         if m:
             name = re.sub(r"[^\w]+", "_", m.group(1).split("/", 2)[-1]) + ".png"
@@ -107,7 +111,13 @@ def export_images(cfg, md):
                 if result.returncode:
                     raise RuntimeError(f"MinerU 导出图片 {m.group(1)} 失败: {(result.stderr or result.stdout).strip()[-300:]}")
             if (img_dir / name).stat().st_size < 1024:
+                done += 1
+                if on_progress:
+                    on_progress(done, total)
                 continue
             line = f"![](images/{name})"
+            done += 1
+            if on_progress:
+                on_progress(done, total)
         lines.append(line)
     return "\n".join(lines)

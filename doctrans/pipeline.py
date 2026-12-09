@@ -36,12 +36,20 @@ def run(cfg, offline=False):
 def _run(cfg, log, offline, status):
     if not offline:
         preflight.check_disk(cfg)
+
+    def export_with_progress(raw):
+        status.stage("导出图片")
+        return export_images(cfg, raw, lambda done, total: status.update(done=done, total=total))
+
+    book = None
     if cfg.is_epub:
-        doc, cover = None, ""  # 封面在 EPUB 正文里（通常是第一个文件的图片）
+        doc, cover = None, ""
+        book = epub.Book(cfg.input)
         status.stage("解析")
         log(f"[{cfg.name}] 解析 EPUB")
-        raw = epub.clean_markdown(parse_epub(cfg))
-        md = export_images(cfg, raw)
+        raw = epub.filter_linear_pages(parse_epub(cfg), book)
+        raw = epub.clean_markdown(raw)
+        md = export_with_progress(raw)
         blocks = to_blocks(md, cfg.chapter_words, chapter_level=epub.chapter_level(raw))
     else:
         doc = fitz.open(cfg.input)
@@ -49,7 +57,7 @@ def _run(cfg, log, offline, status):
         cover, pages = figures.cover(doc, pages, cfg.output)
         status.stage("解析")
         log(f"[{cfg.name}] 解析 {pages}")
-        md = export_images(cfg, parse_pdf(cfg, pages)) if pages else ""
+        md = export_with_progress(parse_pdf(cfg, pages)) if pages else ""
         blocks = to_blocks(md, cfg.chapter_words, doc.get_toc() if cfg.headings == "bookmarks" else None)
     status.stage("体检")
     issues = preflight.check(cfg, doc, blocks)
@@ -89,6 +97,7 @@ def _run(cfg, log, offline, status):
         fig_map = figures.figure_html(doc, md, cfg.output)
     else:
         fig_map = figures.scaled_html(md, cfg.output, page_size[0] - 68)  # 版心：左右页边各 34pt
+        cover = figures.epub_cover(book, cfg.output, page_size, log)
     swap = lambda text: re.sub(r"^!\[\]\(images/[^)]+\)$", lambda m: fig_map.get(m.group(0), m.group(0)), text, flags=re.M)
     # 第一章之前是前置内容：标题降为 h2（不当章、不进页眉），每个标题另起一页
     chapter = chapter_pattern(cfg.chapter_words)
@@ -101,9 +110,20 @@ def _run(cfg, log, offline, status):
         outputs["bi"] = [cn if src.startswith(("![", "#", '<div class="fig"'))
                          else f'<div class="de" markdown="1">\n\n{src}\n\n</div>\n\n{cn}'
                          for src, cn in zip(blocks, zh)]
+    toc_headings = None
+    if book is not None:
+        toc_headings = [cn for src, cn in zip(blocks, zh) if chapter.match(src)]
+        if not toc_headings:
+            toc_headings = [cn for src, cn in zip(blocks, zh) if src.startswith("# ")]
     for name, items in outputs.items():
-        render(swap(as_front(items)), swap("\n\n".join(items[n_front:])), cfg.output / name,
-               cfg.name, page_size, (cfg.font_regular, cfg.font_bold))
+        body = []
+        for i, item in enumerate(items[n_front:], start=n_front):
+            if book is not None and chapter.match(blocks[i]):
+                body.append('<div class="front"></div>')
+            body.append(item)
+        render(swap(as_front(items)), swap("\n\n".join(body)), cfg.output / name,
+               cfg.name, page_size, (cfg.font_regular, cfg.font_bold),
+               toc_headings=toc_headings, is_epub=book is not None)
         status.advance()
 
     status.stage("质检")
