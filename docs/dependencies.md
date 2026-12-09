@@ -32,29 +32,29 @@ PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上�
 
 | 工具 | 用途 | 已验证版本 | doctrans 用到的接口 |
 |---|---|---|---|
-| MinerU | 本地解析 PDF | 4.1.3、4.2.2、4.3.0 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`、`read -f image` |
+| MinerU | 本地解析 PDF | 4.1.3、4.2.2、4.3.0、4.4.0 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`、`read -f image` |
 | Ollama | 本地运行翻译模型（容器方式用镜像 `ollama/ollama:0.40.21`，按 digest 钉死） | 0.40.21 | OpenAI 兼容接口 `/v1/chat/completions`，参数 `reasoning_effort: "none"` |
 | 翻译模型 | 翻译 | qwen3.8:27b | 能按要求输出 JSON 数组即可 |
 | 系统库 Pango | WeasyPrint 的排版引擎 | 发行版自带 | — |
 | 中文字体 | 排版 | 微软雅黑 / Noto Sans CJK / 苹方 | 常规体 + 粗体 |
 
-推荐把 MinerU 装成独立工具，方便多个项目共用，并固定到已验证版本。当前已验证版本为 4.3.0：
+推荐把 MinerU 装成独立工具，方便多个项目共用，并固定到已验证版本。当前已验证版本为 4.4.0：
 
 ```bash
-uv tool install --python 3.12 mineru==4.3.0
+uv tool install --python 3.12 mineru==4.4.0
 ```
 
-升级时按[操作手册第 7.4 节](manual.md)验证候选版本；确认通过后更新上表，再用 `uv tool install --force --python 3.12 mineru==4.3.0` 安装（把 `4.3.0` 换成上表中的已验证版本）。不要在常规安装流程中使用未固定版本的 `mineru` 或 `@latest`。
+升级时按[操作手册第 7.4 节](manual.md)验证候选版本；确认通过后更新上表，再用 `uv tool install --force --python 3.12 mineru==4.4.0` 安装（把 `4.4.0` 换成上表中的已验证版本）。不要在常规安装流程中使用未固定版本的 `mineru` 或 `@latest`。
 
 ### 2.1 容器方式的依赖
 
 容器方式（[container.md](container.md)）把同样的东西钉死在镜像里：
 
 - 基础镜像 `python:3.12-slim-bookworm`、`ollama/ollama`、`alpine/socat` 都按 digest 钉死在 `Dockerfile` 和 `compose.yaml` 里，Dependabot 每周检查（Ollama 只自动跟修订版）。
-- doctrans 的依赖用 `requirements.txt`；MinerU 用单独的锁定清单 `docker/requirements-mineru.txt`，都带哈希、`--require-hashes` 安装。MinerU 换已验证版本时重新生成（把 `4.3.0` 换成新版本号）：
+- doctrans 的依赖用 `requirements.txt`；MinerU 用单独的锁定清单 `docker/requirements-mineru.txt`，都带哈希、`--require-hashes` 安装。MinerU 换已验证版本时重新生成（把 `4.4.0` 换成新版本号）：
 
 ```bash
-echo "mineru==4.3.0" | uv pip compile - --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --generate-hashes --no-header -o docker/requirements-mineru.txt
+echo "mineru==4.4.0" | uv pip compile - --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --generate-hashes --no-header -o docker/requirements-mineru.txt
 ```
 
 测试会检查这份清单里的 MinerU 版本和本节的已验证版本一致。

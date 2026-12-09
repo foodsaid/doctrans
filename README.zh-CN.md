@@ -43,7 +43,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --requir
 uv tool install --python 3.12 --editable .    # 把 dt 和 doctrans 装到 PATH 上
 ```
 
-- **MinerU 4.x** 装成独立工具，当前已验证版本为 4.3.0：`uv tool install --python 3.12 mineru==4.3.0`（其他版本先按[依赖升级流程](docs/dependencies.md)验证），然后锁定本地模式：
+- **MinerU 4.x** 装成独立工具，当前已验证版本为 4.4.0：`uv tool install --python 3.12 mineru==4.4.0`（其他版本先按[依赖升级流程](docs/dependencies.md)验证），然后锁定本地模式：
   `mineru config set parse_server.local.mode managed`、`mineru telemetry disable`、`mineru-kit models download --tier standard`。
   `~/.local/bin` 不在 PATH 时，在配置里用 `[mineru] bin` 写绝对路径。
 - **模型服务**：Ollama（Windows/macOS/Linux 均可），推荐 27B 级模型。程序会关闭思考模式。

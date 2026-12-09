@@ -17,6 +17,16 @@
 
 ## [未发布]
 
+### 依赖
+
+- MinerU 升到 4.4.0（外部工具，不在锁定清单里）。doctrans 用到的命令和参数（`server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`、`read -f image`）没有变化；`config get` 和 `telemetry status` 的输出格式不变，隐私检查照常工作；主服务仍走 Unix 套接字、TCP 关闭。4.4.0 主要改的是分页解析的缓存和等待逻辑（`parse --wait` 分批查询状态，修复页数多时可能漏查的问题）。
+- 容器用的 `docker/requirements-mineru.txt` 按 4.4.0 重新生成：`docvortex` 0.7.2 → 0.8.2，`pypdf` 7.3.0 → 7.2.0（docvortex 0.8 限定 `pypdf<7.3`）。pip-audit 未发现已知漏洞。
+
+### 升级须知
+
+- 本机按手册 7.4 升级：`mineru server stop`，然后 `uv tool install --force --python 3.12 mineru==4.4.0`，再确认本地模式、遥测和模型（`mineru-kit models verify`）。
+- 已有文档的 `source_*.md` 缓存不会自动重新解析，译文缓存不受影响。
+
 ## [0.5.0] - 2026-12-07
 
 ### 安全

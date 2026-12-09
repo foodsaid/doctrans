@@ -108,10 +108,10 @@ uv tool install --python 3.12 --editable ~/doctrans
 ### 3.2 MinerU（装成独立工具，多个项目可以共用）
 
 ```bash
-uv tool install --python 3.12 mineru==4.3.0
+uv tool install --python 3.12 mineru==4.4.0
 ```
 
-当前已验证版本是 4.3.0（见[依赖清单与升级流程](dependencies.md)）。它有自己的隔离环境，命令出现在 `~/.local/bin`（`mineru`、`mineru-kit` 等），模型和配置在 `~/.mineru`。
+当前已验证版本是 4.4.0（见[依赖清单与升级流程](dependencies.md)）。它有自己的隔离环境，命令出现在 `~/.local/bin`（`mineru`、`mineru-kit` 等），模型和配置在 `~/.mineru`。
 
 锁定本地模式、关闭遥测、下载模型（约 2 GB）：
 
@@ -509,12 +509,12 @@ $MINERU_BIN/mineru server stop
 ```
 
 ```bash
-uv tool install --force --python 3.12 mineru==4.3.0
+uv tool install --force --python 3.12 mineru==4.4.0
 ```
 
-按[依赖清单与升级流程](dependencies.md)验证新版本后，将命令中的 `4.3.0` 换成已验证版本。不要用 `uv tool upgrade mineru`：安装时指定了版本号，工具就固定在该版本；升级请明确安装经过验证的版本。
+按[依赖清单与升级流程](dependencies.md)验证新版本后，将命令中的 `4.4.0` 换成已验证版本。不要用 `uv tool upgrade mineru`：安装时指定了版本号，工具就固定在该版本；升级请明确安装经过验证的版本。
 
-装在普通虚拟环境里的，把第二条换成 `uv pip install --python 虚拟环境/bin/python -U mineru==4.3.0`，并按上面的说明替换成已验证版本。
+装在普通虚拟环境里的，把第二条换成 `uv pip install --python 虚拟环境/bin/python -U mineru==4.4.0`，并按上面的说明替换成已验证版本。
 
 升级后必须重新确认三件事（新版本可能改默认值或需要新模型）：
 

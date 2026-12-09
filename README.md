@@ -53,7 +53,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --requir
 uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
 ```
 
-- **MinerU 4.x** as a standalone tool: install the currently verified version with `uv tool install --python 3.12 mineru==4.3.0` (see [the dependency guide](docs/dependencies.md)), then lock it to local mode:
+- **MinerU 4.x** as a standalone tool: install the currently verified version with `uv tool install --python 3.12 mineru==4.4.0` (see [the dependency guide](docs/dependencies.md)), then lock it to local mode:
   `mineru config set parse_server.local.mode managed`, `mineru telemetry disable`, `mineru-kit models download --tier standard`.
 - **Model server**: Ollama on Windows, macOS or Linux. A 27B-class model is recommended (about 16 GB of VRAM); smaller models work with lower quality. Thinking mode is switched off by doctrans.
 - **Fonts**: Microsoft YaHei on WSL/Windows, PingFang or Noto Sans CJK on macOS/Linux, or set font files in the config.
