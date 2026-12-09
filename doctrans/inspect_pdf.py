@@ -90,6 +90,8 @@ def inspect(pdf, configs_dir, name=None, domain="", ui_labels=None, extra_glossa
     """生成配置草稿。name 为配置名和输出目录名（默认由文件名生成短名）；domain、ui_labels 给出时直接写入；
     extra_glossaries 是额外的术语表目录（如共用的 glossary/common），列在本书术语表之后。"""
     pdf = Path(pdf).absolute()  # 不解析软链接，保留别名作为配置名
+    if reason := office.unsupported(pdf, epub.SUFFIXES):
+        raise SystemExit(reason)
     if epub.is_epub(pdf):
         return inspect_epub(pdf, configs_dir, name, domain, ui_labels, extra_glossaries)
     if office.is_docx(pdf):

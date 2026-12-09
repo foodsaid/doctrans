@@ -20,8 +20,22 @@ NS = {
 TWIPS_PER_PT = 20
 
 
+LEGACY = {".doc": ".docx", ".dot": ".docx", ".rtf": ".docx", ".odt": ".docx"}  # 能另存为 .docx 的格式
+
+
 def is_docx(path):
     return Path(path).suffix.lower() == ".docx"
+
+
+def unsupported(path, suffixes):
+    """不支持的输入格式给出说明（含转换方法）；支持时返回 None。"""
+    suffix = Path(path).suffix.lower()
+    if suffix in suffixes:
+        return None
+    if suffix in LEGACY:
+        return (f"{Path(path).name}：不支持 {suffix}，只支持 .docx。请先在 Word 里「另存为」.docx，"
+                f"或用 LibreOffice 在本机转换：soffice --headless --convert-to docx \"{path}\"")
+    return f"{Path(path).name}：不支持的格式（{suffix or '无扩展名'}），只支持 {' '.join(suffixes)}"
 
 
 def _text(element):

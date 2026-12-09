@@ -194,3 +194,20 @@ def test_dt_picks_up_docx_and_generates_its_config(tmp_path, monkeypatch):
     assert cfg.is_docx and cfg.headings == "markdown" and cfg.pages == "all"
     assert cfg.source_lang == "German" and cfg.chapter_words == [] and cfg.domain == "Demo Handbook"
     assert "\npages =" not in path.read_text(encoding="utf-8")
+
+
+def test_legacy_word_files_are_rejected_with_a_conversion_hint(tmp_path, monkeypatch, capsys):
+    from doctrans.inspect_pdf import inspect
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path))
+    old = tmp_path / "inbox" / "Altes Handbuch.doc"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"\xd0\xcf\x11\xe0" + b"\0" * 100)                          # OLE2 文件头
+    make_docx(tmp_path / "inbox" / "neu.docx")
+    with pytest.raises(SystemExit, match=r"只支持 \.docx.*--convert-to docx"):
+        auto.resolve(str(old))
+    with pytest.raises(SystemExit, match="另存为"):
+        auto.resolve("Altes Handbuch.doc")                                       # 在 inbox 里找到的也一样
+    with pytest.raises(SystemExit, match="另存为"):
+        inspect(old, tmp_path / "configs")
+    assert [p.name for p in auto.resolve("inbox")] == ["neu.docx"]               # 整个目录：.doc 跳过并提示
+    assert "跳过 Altes Handbuch.doc" in capsys.readouterr().err
