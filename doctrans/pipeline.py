@@ -1,13 +1,14 @@
 """单份文档：解析 → 切段 → 翻译 → 图片换原图 → 排版（纯中文 + 对照）→ 质检报告。
-输入是 PDF 或 EPUB。EPUB 没有版面：不去页眉、不换原图、不对照原书，开本用配置或默认值。"""
+输入是 PDF、EPUB 或 Word。EPUB / Word 没有固定版面：不去页眉、不换原图、不对照原书，
+开本用配置、Word 文档的页面或默认值。"""
 import contextlib
 import re
 import time
 
 import pymupdf as fitz
 
-from . import epub, figures, preflight, progress, qa
-from .parse import export_images, parse_epub, parse_pdf
+from . import epub, figures, office, preflight, progress, qa
+from .parse import export_images, parse_docx, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
 from .structure import chapter_pattern, listify, to_blocks
@@ -41,7 +42,8 @@ def _run(cfg, log, offline, status):
         status.stage("导出图片")
         return export_images(cfg, raw, lambda done, total: status.update(done=done, total=total))
 
-    book = None
+    book = document = None
+    native = cfg.is_epub or cfg.is_docx  # 按原标题层级排版的格式（没有版面）
     if cfg.is_epub:
         doc, cover = None, ""
         book = epub.Book(cfg.input)
@@ -51,6 +53,14 @@ def _run(cfg, log, offline, status):
         raw = epub.clean_markdown(raw)
         md = export_with_progress(raw)
         blocks = to_blocks(md, cfg.chapter_words, chapter_level=epub.chapter_level(raw))
+    elif cfg.is_docx:
+        doc, cover = None, ""
+        document = office.Document(cfg.input)
+        status.stage("解析")
+        log(f"[{cfg.name}] 解析 Word")
+        raw = office.clean_markdown(parse_docx(cfg), document)
+        md = export_with_progress(raw)
+        blocks = to_blocks(md, cfg.chapter_words, chapter_level=office.chapter_level(raw))
     else:
         doc = fitz.open(cfg.input)
         pages = cfg.pages if cfg.pages != "all" else f"1-{doc.page_count}"
@@ -91,13 +101,16 @@ def _run(cfg, log, offline, status):
         page_size = tuple(cfg.page_size)
     elif doc is not None:
         page_size = (doc[doc.page_count // 2].rect.width, doc[doc.page_count // 2].rect.height)
+    elif document is not None and document.page_size:
+        page_size = document.page_size
     else:
         page_size = epub.PAGE_SIZE
     if doc is not None:
         fig_map = figures.figure_html(doc, md, cfg.output)
     else:
         fig_map = figures.scaled_html(md, cfg.output, page_size[0] - 68)  # 版心：左右页边各 34pt
-        cover = figures.epub_cover(book, cfg.output, page_size, log)
+        if book is not None:
+            cover = figures.epub_cover(book, cfg.output, page_size, log)
     swap = lambda text: re.sub(r"^!\[\]\(images/[^)]+\)$", lambda m: fig_map.get(m.group(0), m.group(0)), text, flags=re.M)
     # 第一章之前是前置内容：标题降为 h2（不当章、不进页眉），每个标题另起一页
     chapter = chapter_pattern(cfg.chapter_words)
@@ -111,19 +124,19 @@ def _run(cfg, log, offline, status):
                          else f'<div class="de" markdown="1">\n\n{src}\n\n</div>\n\n{cn}'
                          for src, cn in zip(blocks, zh)]
     toc_headings = None
-    if book is not None:
+    if native:
         toc_headings = [cn for src, cn in zip(blocks, zh) if chapter.match(src)]
         if not toc_headings:
             toc_headings = [cn for src, cn in zip(blocks, zh) if src.startswith("# ")]
     for name, items in outputs.items():
         body = []
         for i, item in enumerate(items[n_front:], start=n_front):
-            if book is not None and chapter.match(blocks[i]):
+            if native and chapter.match(blocks[i]):
                 body.append('<div class="front"></div>')
             body.append(item)
         render(swap(as_front(items)), swap("\n\n".join(body)), cfg.output / name,
                cfg.name, page_size, (cfg.font_regular, cfg.font_bold),
-               toc_headings=toc_headings, is_epub=book is not None)
+               toc_headings=toc_headings, is_epub=native)
         status.advance()
 
     status.stage("质检")

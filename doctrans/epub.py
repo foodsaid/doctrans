@@ -14,7 +14,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-SUFFIXES = (".pdf", ".epub")
+SUFFIXES = (".pdf", ".epub", ".docx")  # dt 收的文件（Word 读取见 office.py）
 MAX_MEMBER = 8 * 1024 * 1024  # 单个 OPF / 目录 / 正文文件最多读这么多字节
 NS = {
     "c": "urn:oasis:names:tc:opendocument:xmlns:container",

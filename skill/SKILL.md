@@ -1,6 +1,6 @@
 ---
 name: doc-translate
-description: 用本地模型把长篇外文 PDF 或 EPUB（书、手册）批量翻译成中文，并按原书版式排成 PDF/Markdown（doctrans 工具）。当用户要翻译新的 PDF 或 EPUB 文档、做中外对照版，或要求"按之前的流程再来一份"时使用。
+description: 用本地模型把长篇外文 PDF、EPUB 或 Word（书、手册）批量翻译成中文，并按原书版式排成 PDF/Markdown（doctrans 工具）。当用户要翻译新的 PDF、EPUB 或 Word 文档、做中外对照版，或要求"按之前的流程再来一份"时使用。
 ---
 
 # 长文档本地翻译（doctrans）
@@ -41,4 +41,5 @@ description: 用本地模型把长篇外文 PDF 或 EPUB（书、手册）批量
 - 有文字层的 PDF 不需要 OCR；扫描件会走 OCR，务必先抽查识别质量。
 - 小节没有「3.1」式编号的书（部分英文出版社）：`headings = "bookmarks"`，按 PDF 书签定级（inspect 会自动判断）。
 - EPUB：`dt "书名.epub"` 同样可用。整本翻译、`headings = "markdown"`（按书里原有标题层级），开本默认 6×9 英寸（`[render] page_size` 可改），不从索引生成术语表。见手册 4.1。
+- Word（.docx）：`dt "手册.docx"`，同 EPUB 的处理方式；开本取文档页面，页眉页脚文字丢掉。旧 .doc 先另存为 .docx。见手册 4.2。
 - 技术书的代码：工具把跨页拆开的代码并回代码块、不送模型翻译。看抽样页确认代码按等宽块显示。
