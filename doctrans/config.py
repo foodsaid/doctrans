@@ -18,7 +18,7 @@ class Config:
     glossaries: list[Path] = field(default_factory=list)
     chapter_words: list[str] = field(default_factory=lambda: ["Kapitel", "Anhang"])
     figure_word: str = "Abbildung"
-    headings: str = "numbers"  # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签
+    headings: str = "numbers"  # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签；markdown：EPUB 按原标题层级
     # 环境变量 DOCTRANS_LLM_URL 优先于配置里的 [llm] url：容器方式里统一指向 http://ollama:11434，宿主机生成的配置不用改
     llm_url: str = field(default_factory=lambda: os.environ.get("DOCTRANS_LLM_URL", "http://localhost:11434/v1/chat/completions"))
     model: str = "qwen3.8:27b"
@@ -32,10 +32,15 @@ class Config:
     preflight: str = "stop"  # 翻译前结构体检发现严重问题时：stop 停下（不调模型）；warn 只记录
     font_regular: str = ""
     font_bold: str = ""
+    page_size: list | None = None  # [宽, 高]（pt）。PDF 默认取原书开本，EPUB 默认 6×9 英寸
 
     @property
     def name(self):
         return self.output.name
+
+    @property
+    def is_epub(self):
+        return Path(self.input).suffix.lower() == ".epub"
 
 
 def load(path):
@@ -53,7 +58,7 @@ def load(path):
             setattr(cfg, key, raw[key])
     for section, keys in ((s, ("chapter_words", "figure_word", "headings")),
                           (llm, ("model", "batch", "parallel", "allow_remote", "api_key_env")),
-                          (render, ("bilingual", "font_regular", "font_bold")),
+                          (render, ("bilingual", "font_regular", "font_bold", "page_size")),
                           (qa, ("preflight",))):
         for key in keys:
             if key in section:
@@ -74,6 +79,12 @@ def load(path):
         raise SystemExit(f"{path}: [llm] api_key_env 写环境变量名（如 \"DOCTRANS_API_KEY\"），不要直接写 key")
     if not re.match(r"https?://[^/\s]+", cfg.llm_url):
         raise SystemExit(f"{path}: [llm] url 必须是 http:// 或 https:// 开头的完整地址，现在是 {cfg.llm_url!r}")
+    if cfg.headings not in ("numbers", "bookmarks", "markdown"):
+        raise SystemExit(f"{path}: [structure] headings 只能是 numbers、bookmarks 或 markdown，现在是 {cfg.headings!r}")
+    if cfg.page_size is not None and not (
+            isinstance(cfg.page_size, list) and len(cfg.page_size) == 2
+            and all(isinstance(v, (int, float)) and 144 <= v <= 2000 for v in cfg.page_size)):
+        raise SystemExit(f"{path}: [render] page_size 写成 [宽, 高]（单位 pt，如 [432, 648]），现在是 {cfg.page_size!r}")
     if cfg.preflight not in ("stop", "warn"):
         raise SystemExit(f"{path}: [qa] preflight 只能是 stop 或 warn，现在是 {cfg.preflight!r}")
     return cfg

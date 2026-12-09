@@ -1,4 +1,4 @@
-"""用本地 MinerU 把 PDF 解析为 Markdown，并导出图片。只走本地模式，解析前检查隐私设置。"""
+"""用本地 MinerU 把 PDF / EPUB 解析为 Markdown，并导出图片。只走本地模式，解析前检查隐私设置。"""
 import re
 import subprocess
 import time
@@ -66,23 +66,30 @@ def check_listen():
     return exposed is not None
 
 
+def _parse(cfg, md_path, what, options):
+    """解析一次并缓存到 md_path（已有就直接读）。"""
+    if not md_path.exists():
+        check_local_only(cfg.mineru)
+        cmd = [cfg.mineru, "parse", cfg.input, *options, "--wait", str(PARSE_WAIT), "-o", md_path]
+        for _ in range(30):  # 本地服务刚启动的头几秒解析端还没就绪，等一等再试
+            result = _run(cmd, PARSE_WAIT + 600)
+            if "not ready" not in result.stdout + result.stderr:
+                break
+            time.sleep(6)
+        if result.returncode or not md_path.exists():
+            raise RuntimeError(f"MinerU 解析 {what} 失败: {(result.stderr or result.stdout).strip()[-500:]}")
+    return md_path.read_text(encoding="utf-8")
+
+
 def parse_pdf(cfg, pages):
     """pages 可写多个范围（如 2-4,6,19-1034），每个范围单独解析并缓存，追加范围时不必重解析已有部分。"""
-    parts = []
-    for rng in pages.split(","):
-        md_path = cfg.output / f"source_{rng}.md"
-        if not md_path.exists():
-            check_local_only(cfg.mineru)
-            cmd = [cfg.mineru, "parse", cfg.input, "--pages", rng, "--tier", "standard", "--wait", str(PARSE_WAIT), "-o", md_path]
-            for _ in range(30):  # 本地服务刚启动的头几秒解析端还没就绪，等一等再试
-                result = _run(cmd, PARSE_WAIT + 600)
-                if "not ready" not in result.stdout + result.stderr:
-                    break
-                time.sleep(6)
-            if result.returncode or not md_path.exists():
-                raise RuntimeError(f"MinerU 解析 {rng} 失败: {(result.stderr or result.stdout).strip()[-500:]}")
-        parts.append(md_path.read_text(encoding="utf-8"))
-    return "\n\n".join(parts)
+    return "\n\n".join(_parse(cfg, cfg.output / f"source_{rng}.md", rng, ["--pages", rng, "--tier", "standard"])
+                       for rng in pages.split(","))
+
+
+def parse_epub(cfg):
+    """EPUB 整本解析一次（MinerU 对 EPUB 不接受 --pages，只有 flash 档：直接读 XHTML，不用模型）。"""
+    return _parse(cfg, cfg.output / "source_all.md", "EPUB", ["--tier", "flash"])
 
 
 def export_images(cfg, md):

@@ -1,4 +1,5 @@
-"""体检 PDF 并生成配置草稿：文字层、语言、开本、书签 → 建议页码范围（跳过原目录和索引）、章节词、图注词。"""
+"""体检 PDF 并生成配置草稿：文字层、语言、开本、书签 → 建议页码范围（跳过原目录和索引）、章节词、图注词。
+EPUB 读 OPF 和目录：语言、章节词；整本翻译，标题按原层级。"""
 import collections
 import glob
 import json
@@ -7,6 +8,8 @@ import re
 from pathlib import Path
 
 import pymupdf as fitz
+
+from . import epub
 
 LANGS = {  # 语言: (常见虚词, 章节词, 图注词)
     "German": ({"der", "die", "und", "nicht", "mit", "für", "ist", "werden", "sie"}, ["Kapitel", "Anhang"], "Abbildung"),
@@ -21,7 +24,10 @@ INDEX_TITLES = {"index", "register", "stichwortverzeichnis", "indice analitico",
 
 
 def detect_language(doc):
-    sample = " ".join(doc[i].get_text() for i in range(0, doc.page_count, max(doc.page_count // 20, 1)))
+    return language_of(" ".join(doc[i].get_text() for i in range(0, doc.page_count, max(doc.page_count // 20, 1))))
+
+
+def language_of(sample):
     words = collections.Counter(w.lower() for w in re.findall(r"[^\W\d_]+", sample))
     return max(LANGS, key=lambda lang: sum(words[w] for w in LANGS[lang][0]))
 
@@ -84,16 +90,36 @@ def inspect(pdf, configs_dir, name=None, domain="", ui_labels=None, extra_glossa
     """生成配置草稿。name 为配置名和输出目录名（默认由文件名生成短名）；domain、ui_labels 给出时直接写入；
     extra_glossaries 是额外的术语表目录（如共用的 glossary/common），列在本书术语表之后。"""
     pdf = Path(pdf).absolute()  # 不解析软链接，保留别名作为配置名
+    if epub.is_epub(pdf):
+        return inspect_epub(pdf, configs_dir, name, domain, ui_labels, extra_glossaries)
     doc = fitz.open(pdf)
     with_text = sum(1 for p in doc if p.get_text().strip())
     lang = detect_language(doc)
     pages, index, words, headings = suggest(doc)
     rect = doc[doc.page_count // 2].rect
-    _, default_words, figure_word = LANGS[lang]
     print(f"{pdf.name}: {doc.page_count} 页，有文字层 {with_text} 页，开本 {rect.width:.0f}×{rect.height:.0f}pt，"
           f"书签 {len(doc.get_toc())} 条，语言 {lang}")
     if with_text < doc.page_count * 0.8:
         print("  注意: 多数页没有文字层（扫描件），MinerU 会走 OCR，速度慢、需抽查识别质量")
+    index_note = f"{index[0]}-{index[1]}" if index else "未识别"
+    return write_config(pdf, configs_dir, name, domain, ui_labels, extra_glossaries, lang=lang, words=words,
+                        headings=headings, pages_block=f"""# 要翻译的页：已跳过原目录和索引（索引在 {index_note}，可用 doctrans glossary 生成术语表）。
+# 前置页里的「概览/简明目录」类页面也建议去掉，生成的中文目录会替代它们。
+pages = "{pages}"
+""")
+
+
+def inspect_epub(path, configs_dir, name=None, domain="", ui_labels=None, extra_glossaries=()):
+    book = epub.Book(path)
+    lang = epub.LANG_CODES.get(book.language.split("-")[0].lower()) or language_of(book.sample_text())
+    words = epub.chapter_words([t for _, t in book.toc])
+    print(f"{path.name}: EPUB，{len(book.spine)} 个正文文件，目录 {len(book.toc)} 条，语言 {lang}")
+    return write_config(path, configs_dir, name, domain, ui_labels, extra_glossaries, lang=lang, words=words,
+                        headings="markdown",
+                        pages_block="# EPUB 整本翻译（没有页码范围）；开本默认 6×9 英寸，可在 [render] page_size 改\n")
+
+
+def write_config(pdf, configs_dir, name, domain, ui_labels, extra_glossaries, lang, words, headings, pages_block):
     slug = name or re.sub(r"[^A-Za-z0-9]+", "-", pdf.stem).strip("-").lower()[:40] or "doc"
     configs_dir = Path(configs_dir).resolve()
     configs_dir.mkdir(parents=True, exist_ok=True)
@@ -102,7 +128,7 @@ def inspect(pdf, configs_dir, name=None, domain="", ui_labels=None, extra_glossa
         print(f"  已存在 {out}，未覆盖")
         return out
     rel = lambda p: Path(os.path.relpath(p, configs_dir)).as_posix()
-    index_note = f"{index[0]}-{index[1]}" if index else "未识别"
+    _, default_words, figure_word = LANGS[lang]
     q = lambda s: json.dumps(s, ensure_ascii=False)  # TOML 基本字符串：引号、反斜杠要转义
     gloss = [f"{glob.escape(rel(configs_dir.parent / 'glossary' / slug))}/*.csv"]
     gloss += [f"{glob.escape(rel(d))}/*.csv" for d in extra_glossaries]
@@ -110,17 +136,14 @@ def inspect(pdf, configs_dir, name=None, domain="", ui_labels=None, extra_glossa
     out.write_text(f"""# doctrans 配置草稿（由 inspect 生成，请核对页码范围后再运行）
 input = {q(rel(pdf))}
 output = {q(rel(configs_dir.parent / 'work' / slug))}
-# 要翻译的页：已跳过原目录和索引（索引在 {index_note}，可用 doctrans glossary 生成术语表）。
-# 前置页里的「概览/简明目录」类页面也建议去掉，生成的中文目录会替代它们。
-pages = "{pages}"
-source_lang = "{lang}"
+{pages_block}source_lang = "{lang}"
 domain = {q(domain)}            # 书的主题，如 "ERP software"，写进提示词帮助选术语
 {ui_line}glossaries = {json.dumps(gloss, ensure_ascii=False)}
 
 [structure]
 chapter_words = {json.dumps(default_words if words is None else words, ensure_ascii=False)}
 figure_word = "{figure_word}"
-headings = "{headings}"   # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签定级（小节不带编号的书）
+headings = "{headings}"   # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签定级（小节不带编号的书）；markdown：EPUB 按原标题层级
 
 [llm]
 model = "qwen3.8:27b"

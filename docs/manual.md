@@ -222,11 +222,13 @@ $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
 
 ### 4.0 最简用法：一条命令
 
-把 PDF 放进工作区的 `inbox/`，然后在任意目录执行：
+把 PDF 或 EPUB 放进工作区的 `inbox/`，然后在任意目录执行：
 
 ```bash
 dt "书名.pdf"
 ```
+
+EPUB 用法相同（`dt "书名.epub"`），区别见 4.1。
 
 `dt` 是 `doctrans` 的简写。文件名带空格时要加引号；找不到时，它会到 `inbox/` 里按名字查找（大小写、多余空格不敏感），写书名的一部分也行。匹配到多本时会列出来让你写得更具体，不会擅自挑一本。
 
@@ -237,6 +239,18 @@ dt "书名.pdf"
 - 结构体检、翻译、排版、质检。
 
 整个过程转到后台运行，关掉终端也不会中断，但电脑不能睡眠。配置名和输出目录名就是原文件名：成品在 `work/<原文件名>/zh.pdf`。
+
+### 4.1 EPUB
+
+EPUB 同样交给本机 MinerU 解析（`flash` 档：直接读书里的 XHTML，不用模型，几秒钟完成），解析前的隐私检查和 PDF 一样。和 PDF 的区别：
+
+- **整本翻译**，配置里没有 `pages`。不要翻译的部分（版权页、广告）请在翻译后从 `zh.md` 删掉再 `doctrans render`，或者先用 Calibre 等工具编辑 EPUB。
+- **标题层级用书里原有的**（`headings = "markdown"`）：每个正文文件开头的标题最常用的那一级当作章（h1），更深的依次往下。不靠编号也不靠书签。
+- **开本**：EPUB 没有页面尺寸，默认 6×9 英寸（432×648pt），在 `[render] page_size = [宽, 高]` 改。
+- **图片**用书里的原图（MinerU 转成 PNG），按 96dpi 换算尺寸，超过版心时缩到版心宽。封面是书里第一个文件的图片。
+- 书内跳转链接去掉、只留文字；脚注号变成上标，脚注正文以小字留在原位置。
+- 不从书后索引生成术语表（EPUB 的索引是链接列表），术语表请手工准备或放在 `glossary/common/`。
+- 结构体检只做和原 PDF 无关的几项（标题截断段落、代码块里的正文、超长表格、重复的单行）。
 
 翻译 `inbox/` 里所有还没完成的书（按文件名顺序逐本处理；成品比原文、配置、术语表都新的书自动跳过）：
 
@@ -404,7 +418,7 @@ glossaries = ["../glossary/mybook/*.csv"]
 [structure]
 chapter_words = ["Chapter", "Appendix"]   # 章标题的词；章名直接以编号开头时写 []
 figure_word = "Figure"                    # 原文图注词
-headings = "numbers"                      # numbers 或 bookmarks，见下
+headings = "numbers"                      # numbers、bookmarks 或 markdown（EPUB），见下
 
 [llm]
 url = "http://localhost:11434/v1/chat/completions"
@@ -419,6 +433,7 @@ bin = "/home/你/.local/bin/mineru"
 
 [render]
 bilingual = true   # 是否另出对照版
+# page_size = [432, 648]  # 开本（pt）。默认 PDF 取原书开本，EPUB 为 6×9 英寸
 
 [qa]
 preflight = "stop" # 翻译前结构体检有严重问题时：stop 停下不调模型；warn 只记录
@@ -438,6 +453,7 @@ preflight = "stop" # 翻译前结构体检有严重问题时：stop 停下不调
 
 - `numbers`：小节带编号（3.1、3.1.1）。按编号定标题层级。
 - `bookmarks`：小节不带编号，或章名直接以编号开头。按 PDF 自带的书签定层级。PDF 没有书签时不能用这个模式。
+- `markdown`：EPUB 专用，信书里原有的 h1–h6（见 4.1）。
 
 ## 6. 常见问题
 
@@ -530,7 +546,7 @@ $MINERU_BIN/mineru-kit models verify
 
 注意事项：
 
-- MinerU 的命令行在大版本之间变化很大（本流程基于 4.x）。跨大版本升级前先看发布说明；doctrans 用到的命令只有 `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`、`read -f image`。
+- MinerU 的命令行在大版本之间变化很大（本流程基于 4.x）。跨大版本升级前先看发布说明；doctrans 用到的命令只有 `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 不带 `--pages`，`--tier flash`）、`read -f image`。
 - 新版本的解析结果会和旧的略有不同。已有文档的 `source_*.md` 是缓存，不会自动重新解析；想用新版本重新解析，删掉这些文件（译文缓存按段落内容匹配，没变的段落不会重新翻译）。
 - 回退：`uv tool install --force --python 3.12 mineru==旧版本号`。
 - 小版本升级（如 4.1 → 4.2）实测：隐私设置保留、模型不用重新下载、解析结构不变，整个过程几分钟。
@@ -646,4 +662,4 @@ cd $DOCTRANS && .githooks/check-tree
 - **代码块不翻译**，代码里的注释保持原文。
 - **标题识别**依赖编号或书签。既没有编号也没有书签的 PDF，标题层级需要人工调整或扩展 `structure.py`。
 - **扫描件**会走 OCR，速度慢、错误多，先抽查识别质量。
-- 只处理 PDF。Word / PowerPoint / Excel 应直接改原文件里的文字，本工具不处理。
+- 处理 PDF 和 EPUB；EPUB 只输出 PDF 和 Markdown，还不输出 EPUB。Word / PowerPoint / Excel 应直接改原文件里的文字，本工具不处理。

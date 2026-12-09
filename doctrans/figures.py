@@ -52,6 +52,15 @@ def figure_html(doc, md, out_dir):
     return figures
 
 
+def scaled_html(md, out_dir, max_width):
+    """EPUB 的图本来就是原图（MinerU 只转成 PNG）：按 96dpi 换算成 pt，宽度不超过版心。返回 {Markdown 图片行: HTML}。"""
+    figures = {}
+    for m in re.finditer(r"^!\[\]\(images/(page_\d+_block_\d+)\.png\)$", md, re.M):
+        src = out_dir / "images" / f"{m.group(1)}.png"
+        figures[m.group(0)] = fig_tag(src, min(fitz.Pixmap(str(src)).width * 0.75, max_width))
+    return figures
+
+
 def caption_lines(page, figure_word):
     """页上的图注行 [(图号, 行框)]：「Abbildung 6.44:」或「Figure 8.21␣␣标题」（图号后是冒号或两个以上空格；单个空格的是正文引用）。"""
     pattern = re.compile(rf"^{re.escape(figure_word)} (\d+\.\d+)(?::|\s{{2,}}|$)")

@@ -2,7 +2,7 @@
 
 [English](README.md) | **中文**
 
-本地批量把长篇外文 PDF（书、手册）翻译成中文，并按原书版式重新排版。MinerU 解析和 WeasyPrint 排版都在本机运行；翻译发送到配置的模型服务。默认只允许本机或私网模型地址，公网地址需在配置中显式设置 `allow_remote = true`；请求不走系统代理。
+本地批量把长篇外文 PDF 和 EPUB（书、手册）翻译成中文，并按原书版式重新排版。MinerU 解析和 WeasyPrint 排版都在本机运行；翻译发送到配置的模型服务。默认只允许本机或私网模型地址，公网地址需在配置中显式设置 `allow_remote = true`；请求不走系统代理。
 
 输出（每份文档一个目录）：
 
@@ -132,7 +132,7 @@ doctrans render configs/xxx.toml                   # 改了样式后只重排版
 - 截图里的界面文字保持原文；页码与原书不对应。
 - 标题层级靠编号（`3.1`、`3.1.1`）或 PDF 书签确定。两者都没有的 PDF 需要扩展 `structure.py`。
 - 代码块原样保留、不翻译；表格识别偶有缺漏，数据表格请对照原文。
-- 只处理 PDF。DOCX/PPTX/XLSX 应直接改原文件中的文字（python-docx、python-pptx、openpyxl），计划另做。
+- 处理 PDF 和 EPUB（EPUB 整本翻译、标题按书里原有层级，见[手册 4.1](docs/manual.md)；成品仍是 PDF 和 Markdown）。DOCX/PPTX/XLSX 应直接改原文件中的文字（python-docx、python-pptx、openpyxl），计划另做。
 
 ## 规模参考
 

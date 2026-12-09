@@ -1,12 +1,13 @@
-"""单份文档：解析 → 切段 → 翻译 → 图片换原图 → 排版（纯中文 + 对照）→ 质检报告。"""
+"""单份文档：解析 → 切段 → 翻译 → 图片换原图 → 排版（纯中文 + 对照）→ 质检报告。
+输入是 PDF 或 EPUB。EPUB 没有版面：不去页眉、不换原图、不对照原书，开本用配置或默认值。"""
 import contextlib
 import re
 import time
 
 import pymupdf as fitz
 
-from . import figures, preflight, progress, qa
-from .parse import export_images, parse_pdf
+from . import epub, figures, preflight, progress, qa
+from .parse import export_images, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
 from .structure import chapter_pattern, listify, to_blocks
@@ -35,14 +36,21 @@ def run(cfg, offline=False):
 def _run(cfg, log, offline, status):
     if not offline:
         preflight.check_disk(cfg)
-    doc = fitz.open(cfg.input)
-    pages = cfg.pages if cfg.pages != "all" else f"1-{doc.page_count}"
-    cover, pages = figures.cover(doc, pages, cfg.output)
-
-    status.stage("解析")
-    log(f"[{cfg.name}] 解析 {pages}")
-    md = export_images(cfg, parse_pdf(cfg, pages)) if pages else ""
-    blocks = to_blocks(md, cfg.chapter_words, doc.get_toc() if cfg.headings == "bookmarks" else None)
+    if cfg.is_epub:
+        doc, cover = None, ""  # 封面在 EPUB 正文里（通常是第一个文件的图片）
+        status.stage("解析")
+        log(f"[{cfg.name}] 解析 EPUB")
+        raw = epub.clean_markdown(parse_epub(cfg))
+        md = export_images(cfg, raw)
+        blocks = to_blocks(md, cfg.chapter_words, chapter_level=epub.chapter_level(raw))
+    else:
+        doc = fitz.open(cfg.input)
+        pages = cfg.pages if cfg.pages != "all" else f"1-{doc.page_count}"
+        cover, pages = figures.cover(doc, pages, cfg.output)
+        status.stage("解析")
+        log(f"[{cfg.name}] 解析 {pages}")
+        md = export_images(cfg, parse_pdf(cfg, pages)) if pages else ""
+        blocks = to_blocks(md, cfg.chapter_words, doc.get_toc() if cfg.headings == "bookmarks" else None)
     status.stage("体检")
     issues = preflight.check(cfg, doc, blocks)
     preflight.write(cfg, issues)
@@ -54,14 +62,14 @@ def _run(cfg, log, offline, status):
     zh = translate(cfg, blocks, load_glossary(cfg.glossaries), log, offline=offline,
                    progress=lambda done, total: status.update(done=done, total=total))
 
-    # 被识别成表格的截图换回原图；页边小图标（[+]、[!] 等）不是标题，丢掉
-    captions = figures.caption_pages(doc, cfg.figure_word)
+    # 被识别成表格的截图换回原图（只有 PDF 会这样）；页边小图标（[+]、[!] 等）不是标题，丢掉
+    captions = figures.caption_pages(doc, cfg.figure_word) if doc is not None else {}
     pairs = []
     for i, (src, cn) in enumerate(zip(blocks, zh)):
         if re.match(r"^#+ \[.{1,3}\]$", src):
             continue
         nxt = re.match(r"图 (\d+\.\d+)", zh[i + 1]) if i + 1 < len(zh) else None
-        if src.lstrip().startswith("<table") and nxt:
+        if doc is not None and src.lstrip().startswith("<table") and nxt:
             fig = figures.screenshot_for_caption(doc, captions, cfg.figure_word, nxt.group(1), cfg.output)
             if fig:
                 src = cn = fig
@@ -71,7 +79,16 @@ def _run(cfg, log, offline, status):
 
     status.stage("排版", total=2 if cfg.bilingual else 1)
     log(f"[{cfg.name}] 排版")
-    fig_map = figures.figure_html(doc, md, cfg.output)
+    if cfg.page_size:
+        page_size = tuple(cfg.page_size)
+    elif doc is not None:
+        page_size = (doc[doc.page_count // 2].rect.width, doc[doc.page_count // 2].rect.height)
+    else:
+        page_size = epub.PAGE_SIZE
+    if doc is not None:
+        fig_map = figures.figure_html(doc, md, cfg.output)
+    else:
+        fig_map = figures.scaled_html(md, cfg.output, page_size[0] - 68)  # 版心：左右页边各 34pt
     swap = lambda text: re.sub(r"^!\[\]\(images/[^)]+\)$", lambda m: fig_map.get(m.group(0), m.group(0)), text, flags=re.M)
     # 第一章之前是前置内容：标题降为 h2（不当章、不进页眉），每个标题另起一页
     chapter = chapter_pattern(cfg.chapter_words)
@@ -84,7 +101,6 @@ def _run(cfg, log, offline, status):
         outputs["bi"] = [cn if src.startswith(("![", "#", '<div class="fig"'))
                          else f'<div class="de" markdown="1">\n\n{src}\n\n</div>\n\n{cn}'
                          for src, cn in zip(blocks, zh)]
-    page_size = (doc[doc.page_count // 2].rect.width, doc[doc.page_count // 2].rect.height)
     for name, items in outputs.items():
         render(swap(as_front(items)), swap("\n\n".join(items[n_front:])), cfg.output / name,
                cfg.name, page_size, (cfg.font_regular, cfg.font_bold))
