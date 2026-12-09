@@ -17,6 +17,31 @@
 
 ## [未发布]
 
+### 新增
+
+- 支持 EPUB 输入：`dt "书名.epub"`、`dt inbox` 都认 `.epub`。解析交给本机 MinerU（`flash` 档，直接读 XHTML、不用模型），解析前照样做隐私检查。整本翻译（没有 `pages`），标题按书里原有的 h1–h6 定级（新的 `headings = "markdown"`，每个正文文件开头的标题最常用的那一级当章）；不去页眉、不接跨文件段落；书内跳转链接只留文字，脚注号变上标；图片用原图，超过版心时缩到版心宽。`inspect` 从 OPF 和目录（EPUB 3 的 nav 或 EPUB 2 的 NCX）读书名、语言和章节词。
+- 配置 `[render] page_size = [宽, 高]`（pt）：自定开本。EPUB 默认 6×9 英寸，PDF 默认仍取原书开本。
+
+### 修改
+
+- 结构体检拆成两部分：对照原 PDF 的检查（图注、截图表格、书签）只对 PDF 做，EPUB 只做看切段结果的几项。
+- 配置里的 `headings` 写错时报错（以前会悄悄按 numbers 处理）。
+- EPUB 的 OPF spine `linear="no"` 项及与 OPF nav/NCX 匹配的重复原书目录页从主阅读流和图片处理中排除；MinerU 分页标记不匹配时显式停止。图片导出阶段现在单独报告进度，PDF 自动目录只列识别出的章节，普通 h1 小节不再强制分页。
+
+### 修复
+
+- EPUB 的 PDF 输出按 OPF 封面元数据补入未出现在主阅读流中的 JPEG/PNG 封面，避免漏封面或重复封面。
+
+### 依赖
+
+- MinerU 升到 4.4.0（外部工具，不在锁定清单里）。doctrans 用到的命令和参数（`server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`、`read -f image`）没有变化；`config get` 和 `telemetry status` 的输出格式不变，隐私检查照常工作；主服务仍走 Unix 套接字、TCP 关闭。4.4.0 主要改的是分页解析的缓存和等待逻辑（`parse --wait` 分批查询状态，修复页数多时可能漏查的问题）。
+- 容器用的 `docker/requirements-mineru.txt` 按 4.4.0 重新生成：`docvortex` 0.7.2 → 0.8.2，`pypdf` 7.3.0 → 7.2.0（docvortex 0.8 限定 `pypdf<7.3`）。pip-audit 未发现已知漏洞。
+
+### 升级须知
+
+- 本机按手册 7.4 升级：`mineru server stop`，然后 `uv tool install --force --python 3.12 mineru==4.4.0`，再确认本地模式、遥测和模型（`mineru-kit models verify`）。
+- 已有文档的 `source_*.md` 缓存不会自动重新解析，译文缓存不受影响。
+
 ## [0.5.0] - 2026-12-07
 
 ### 安全

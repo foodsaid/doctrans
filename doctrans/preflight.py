@@ -1,4 +1,4 @@
-"""翻译前的结构体检：切段完成、调用模型之前，只看原文 PDF 和切段结果，几秒钟就能完成。
+"""翻译前的结构体检：切段完成、调用模型之前，只看原文 PDF 和切段结果，几秒钟就能完成（EPUB 只看切段结果）。
 结构问题（图注格式没认出、标题缺失、页眉截断段落、正文被当成代码、重复的版式文字）在这一步暴露，
 不必等几个小时翻完再从成品里找。结果写到 qa/preflight.md；严重问题按配置 preflight 决定是否停下。"""
 import collections
@@ -75,10 +75,20 @@ def prose_in_code(blocks):
 
 
 def check(cfg, doc, blocks):
-    """返回 [(级别, 项目, 说明, 示例列表)]，级别为 "stop" 或 "warn"。"""
-    selected = page_indices(cfg.pages, doc.page_count)
+    """返回 [(级别, 项目, 说明, 示例列表)]，级别为 "stop" 或 "warn"。doc 为 None（EPUB）时跳过要对照原 PDF 的 1–3 项。"""
     issues = []
+    if doc is not None:
+        selected = page_indices(cfg.pages, doc.page_count)
+        issues += pdf_checks(cfg, doc, blocks, selected)
+        rare = len(selected) / 20
+    else:
+        rare = 0
+    issues += block_checks(blocks, rare)
+    return issues
 
+
+def pdf_checks(cfg, doc, blocks, selected):
+    issues = []
     # 1. 图注：切段结果里的图注数和 PDF 里能定位到的图注行数（换回原图、排版都依赖后者）
     caption = re.compile(rf"^{re.escape(cfg.figure_word)} (\d+\.\d+)\b")
     in_blocks = {m.group(1) for b in blocks if (m := caption.match(b))}
@@ -102,7 +112,12 @@ def check(cfg, doc, blocks):
     if len(marks) >= 10 and lost:
         level = "stop" if len(lost) > len(marks) * 0.1 else "warn"
         issues.append((level, "标题缺失", f"书签里 {len(marks)} 个编号小节，切段结果缺 {len(lost)} 个", lost[:10]))
+    return issues
 
+
+def block_checks(blocks, rare):
+    """只看切段结果的检查。rare：原样重复多少次以上才算版式文字（至少 5 次）。"""
+    issues = []
     # 4. 标题后紧跟小写开头的段落：多半是页眉被当成标题，截断了跨页的段落
     cut = [f"{h[:50]} ⟶ {b[:50]}" for h, b in zip(blocks, blocks[1:])
            if h.startswith("#") and re.match(r"[a-zäöüß]", b)]
@@ -121,7 +136,7 @@ def check(cfg, doc, blocks):
 
     # 7. 原样重复多次的单行：页眉页脚、水印之类没被去掉的版式文字
     counts = collections.Counter(b for b in blocks if "\n" not in b and len(b) > 40 and not b.startswith(("#", "![", "```")))
-    repeated = [f"{b[:70]}（{n} 次）" for b, n in counts.most_common() if n >= max(5, len(selected) / 20)]
+    repeated = [f"{b[:70]}（{n} 次）" for b, n in counts.most_common() if n >= max(5, rare)]
     if repeated:
         issues.append(("warn", "重复的单行", "这些行原样出现多次，可能是没去掉的页眉页脚", repeated[:10]))
     return issues

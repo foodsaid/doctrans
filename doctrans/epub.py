@@ -1,0 +1,291 @@
+"""EPUB 输入：读元数据和目录（生成配置用），整理 MinerU 解析 EPUB 得到的 Markdown。
+
+正文解析交给 MinerU（4.4 起自带 EPUB 解析，flash 档，不用模型，同样只在本机跑）。这里只用标准库读包里的
+OPF 和目录文件。EPUB 是使用者给的不可信文件：只读声明过的几个成员，每个限制大小，XML 用标准库解析
+（不加载外部实体、不联网）。
+"""
+import collections
+from html.parser import HTMLParser
+import posixpath
+import re
+import unicodedata
+from urllib.parse import unquote, urlsplit
+import zipfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+SUFFIXES = (".pdf", ".epub")
+MAX_MEMBER = 8 * 1024 * 1024  # 单个 OPF / 目录 / 正文文件最多读这么多字节
+NS = {
+    "c": "urn:oasis:names:tc:opendocument:xmlns:container",
+    "opf": "http://www.idpf.org/2007/opf",
+    "dc": "http://purl.org/dc/elements/1.1/",
+    "x": "http://www.w3.org/1999/xhtml",
+    "ops": "http://www.idpf.org/2007/ops",
+    "ncx": "http://www.daisy.org/z3986/2005/ncx/",
+}
+LANG_CODES = {"de": "German", "en": "English", "fr": "French", "es": "Spanish", "it": "Italian", "nl": "Dutch"}
+PAGE_SIZE = (432, 648)  # EPUB 没有开本：默认 6×9 英寸（常见的技术书开本），可在 [render] page_size 改
+
+
+def is_epub(path):
+    return Path(path).suffix.lower() == ".epub"
+
+
+class _ImageSources(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.sources = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "img":
+            self.sources.extend(value for name, value in attrs if name.lower() == "src" and value)
+
+
+class _LinkLabels(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links = []
+        self._link = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag.lower() == "a":
+            self._link = [dict(attrs).get("href", ""), []]
+
+    def handle_endtag(self, tag):
+        if tag.lower() == "a" and self._link is not None:
+            self.links.append((self._link[0], "".join(self._link[1])))
+            self._link = None
+
+    def handle_data(self, data):
+        if self._link is not None:
+            self._link[1].append(data)
+
+
+class Book:
+    """EPUB 包：标题、语言、目录 [(层级, 标题)]、正文文件顺序。"""
+
+    def __init__(self, path):
+        self.path = Path(path)
+        container = self._xml("META-INF/container.xml")
+        rootfile = container.find(".//c:rootfile", NS)
+        if rootfile is None or not rootfile.get("full-path"):
+            raise ValueError(f"{Path(path).name} 不是有效的 EPUB：找不到 OPF")
+        self.opf_path = rootfile.get("full-path")
+        opf = self._xml(self.opf_path)
+        meta = opf.find("opf:metadata", NS)
+        text = lambda tag: (meta.findtext(f"dc:{tag}", "", NS) if meta is not None else "").strip()
+        self.title, self.language = text("title"), text("language")
+        self.manifest = {item.get("id"): item for item in opf.iterfind("opf:manifest/opf:item", NS)}
+        self.spine_items = [(self._href(self.manifest[ref.get("idref")]), ref.get("linear", "yes") != "no")
+                            for ref in opf.iterfind("opf:spine/opf:itemref", NS)
+                            if ref.get("idref") in self.manifest]
+        self.spine = [href for href, linear in self.spine_items if linear]
+        self.cover_path, self.cover_media_type = self._cover(meta)
+        self.cover_in_spine = self._cover_in_spine()
+        self.toc = self._nav() or self._ncx(opf)
+        self.toc_spine = self._toc_spine()
+
+    def _read(self, name):
+        """每次读都重新打开（不长时间占着文件：Windows 上占着的文件删不掉）。"""
+        with zipfile.ZipFile(self.path) as z:
+            info = z.getinfo(name)
+            if info.file_size > MAX_MEMBER:
+                raise ValueError(f"EPUB 成员 {name} 太大（{info.file_size} 字节）")
+            return z.read(info)
+
+    def _xml(self, name):
+        return ET.fromstring(self._read(name))
+
+    def _href(self, item):
+        return posixpath.normpath(posixpath.join(posixpath.dirname(self.opf_path), item.get("href", "")))
+
+    def _cover(self, meta):
+        item = next((i for i in self.manifest.values()
+                     if "cover-image" in (i.get("properties") or "").split()), None)
+        if item is None and meta is not None:
+            cover = meta.find("opf:meta[@name='cover']", NS)
+            item = self.manifest.get(cover.get("content")) if cover is not None else None
+        media_type = item.get("media-type", "") if item is not None else ""
+        if not media_type.startswith("image/"):
+            return None, None
+        return self._href(item), media_type
+
+    def read_cover(self):
+        """读 OPF 声明的封面图片；没有封面时返回 None。"""
+        return self._read(self.cover_path) if self.cover_path else None
+
+    def _cover_in_spine(self):
+        if not self.cover_path:
+            return False
+        uncertain = False
+        for name in self.spine:
+            try:
+                data = self._read(name)
+            except (KeyError, ValueError):
+                uncertain = True
+                continue
+            parser = _ImageSources()
+            parser.feed(data.decode("utf-8", errors="replace"))
+            for source in parser.sources:
+                uri = urlsplit(source)
+                if uri.scheme or uri.netloc or not uri.path:
+                    continue
+                path = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(uri.path)))
+                if path == self.cover_path:
+                    return True
+        return None if uncertain else False
+
+    def _nav(self):
+        """EPUB 3：manifest 里 properties 含 nav 的文件，取 epub:type="toc" 的 <nav>。"""
+        item = next((i for i in self.manifest.values() if "nav" in (i.get("properties") or "").split()), None)
+        if item is None:
+            return []
+        root = self._xml(self._href(item))
+        nav = next((n for n in root.iter(f"{{{NS['x']}}}nav") if n.get(f"{{{NS['ops']}}}type") == "toc"), None)
+        out = []
+
+        def walk(ol, level):
+            for li in ol.findall("x:li", NS):
+                label = li.find("x:a", NS)
+                label = label if label is not None else li.find("x:span", NS)
+                if label is not None:
+                    out.append((level, " ".join("".join(label.itertext()).split())))
+                for sub in li.findall("x:ol", NS):
+                    walk(sub, level + 1)
+
+        for ol in (nav.findall("x:ol", NS) if nav is not None else []):
+            walk(ol, 1)
+        return out
+
+    def _ncx(self, opf):
+        """EPUB 2：spine 的 toc 属性指向的 NCX 文件。"""
+        spine = opf.find("opf:spine", NS)
+        item = self.manifest.get(spine.get("toc")) if spine is not None else None
+        if item is None:
+            return []
+        out = []
+
+        def walk(parent, level):
+            for point in parent.findall("ncx:navPoint", NS):
+                label = point.findtext("ncx:navLabel/ncx:text", "", NS)
+                out.append((level, " ".join(label.split())))
+                walk(point, level + 1)
+
+        nav_map = self._xml(self._href(item)).find("ncx:navMap", NS)
+        if nav_map is not None:
+            walk(nav_map, 1)
+        return out
+
+    def _toc_spine(self):
+        """Find a linear spine document whose links reproduce the EPUB navigation TOC."""
+        labels = {self._normalize_label(label) for _, label in self.toc}
+        if len(labels) < 2:
+            return set()
+        required = min(8, max(2, (len(labels) + 19) // 20))
+        found = set()
+        spine_names = {name for name, linear in self.spine_items if linear}
+        for name, linear in self.spine_items:
+            if not linear or Path(name).suffix.lower() not in {".html", ".htm", ".xhtml"}:
+                continue
+            parser = _LinkLabels()
+            parser.feed(self._read(name).decode("utf-8", errors="replace"))
+            links = []
+            for href, label in parser.links:
+                uri = urlsplit(href)
+                target = posixpath.normpath(posixpath.join(posixpath.dirname(name), unquote(uri.path)))
+                if label.strip() and not uri.scheme and not uri.netloc and target in spine_names and target != name:
+                    links.append(self._normalize_label(label))
+            matched = {label for label in links if label in labels}
+            if (len(matched) >= required and len(matched) / len(links) >= 0.8
+                    and len(matched) / len(labels) >= 0.1):
+                found.add(name)
+        return found
+
+    @staticmethod
+    def _normalize_label(label):
+        return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", label)).strip().casefold()
+
+    def sample_text(self, limit=200_000):
+        """正文的纯文字（去标签），用于猜语言。"""
+        parts, size = [], 0
+        for name in self.spine:
+            try:
+                raw = self._read(name).decode("utf-8", errors="replace")
+            except (KeyError, ValueError):
+                continue
+            body = re.sub(r"<[^>]+>", " ", re.sub(r"(?is)<(script|style|head)\b.*?</\1>", " ", raw))
+            parts.append(body)
+            size += len(body)
+            if size >= limit:
+                break
+        return " ".join(parts)[:limit]
+
+
+def chapter_words(titles):
+    """目录里的章节词（「Kapitel 3 …」「Chapter 3 …」，编号全书不重复）。章名直接以编号开头时返回 []；
+    认不出来返回 None（用语言默认词）。同 inspect_pdf.suggest 对书签的判断。"""
+    numbers = collections.defaultdict(list)
+    for t in titles:
+        if m := re.match(r"^([^\W\d_]+) (\d+|[A-Z])\b", t.strip()):
+            numbers[m.group(1)].append(m.group(2))
+    words = [w for w, ns in sorted(numbers.items(), key=lambda kv: -len(kv[1]))
+             if len(ns) >= 2 and len(set(ns)) == len(ns)]
+    if words:
+        return words
+    bare = sum(bool(re.match(r"^\d{1,2}(?:[.:—–-]\s+|\s+)\S", t.strip())) for t in titles)
+    return [] if bare >= 2 else None
+
+
+# ---- MinerU 解析 EPUB 的 Markdown → 和 PDF 流程同样的 Markdown ----
+
+ANCHOR = re.compile(r'^<a id="[^"]*"></a>\n?', re.M)            # 每个标题前的锚点
+INTERNAL_LINK = re.compile(r"\[([^\]\n]*)\]\(#[^)\s]*\)")       # 书内跳转（锚点已去掉）
+FOOTNOTE_SPAN = re.compile(r"<span\b[^>]*>(.*?)</span>", re.S)  # 脚注：<small><span id=… class=… style=…>
+IMAGE_LINE = re.compile(r"^!\[[^\]]*\]\(doc:[^)]+\)$")
+
+
+def clean_markdown(md):
+    """去掉锚点和书内链接（脚注号变上标），脚注只留文字；图片后单个词的说明（alt 文字如「cover」）丢掉。"""
+    md = ANCHOR.sub("", md)
+    md = INTERNAL_LINK.sub(lambda m: f"<sup>{m.group(1)}</sup>" if re.fullmatch(r"\[?\d{1,3}\]?|\*", m.group(1))
+                           else m.group(1), md)
+    md = FOOTNOTE_SPAN.sub(r"\1", md)
+    blocks, out = md.split("\n\n"), []
+    for block in blocks:
+        prev = out[-1].strip() if out else ""
+        if IMAGE_LINE.match(prev) and re.fullmatch(r"\S{1,40}", block.strip()) and not block.startswith(("#", "!")):
+            continue
+        out.append(block)
+    return "\n\n".join(out)
+
+
+def chapter_level(md):
+    """章标题的层级：每个正文文件（<!-- page -->）第一个标题最常用的层级。没有标题时为 1。"""
+    firsts = collections.Counter()
+    for part in re.split(r"(?m)^<!-- page \d+ of \d+ -->$", md):
+        if m := re.search(r"(?m)^(#{1,6}) \S", part):
+            firsts[len(m.group(1))] += 1
+    return firsts.most_common(1)[0][0] if firsts else 1
+
+
+PAGE_MARKER = re.compile(r"(?m)^<!-- page (\d+) of (\d+) -->[ \t]*\r?\n?")
+
+
+def filter_linear_pages(md, book):
+    """过滤非线性页面和重复的原书目录；页标记不吻合时拒绝猜测映射。"""
+    if all(linear and name not in book.toc_spine for name, linear in book.spine_items):
+        return md
+    markers = list(PAGE_MARKER.finditer(md))
+    expected = len(book.spine_items)
+    if (len(markers) != expected or (markers and md[:markers[0].start()].strip())
+            or any(int(m.group(1)) != i + 1 or int(m.group(2)) != expected
+                   for i, m in enumerate(markers))):
+        raise ValueError(f"EPUB 的 OPF spine 有 {expected} 项，但 MinerU Markdown 的页标记不匹配；拒绝错误过滤")
+    kept = []
+    for i, marker in enumerate(markers):
+        end = markers[i + 1].start() if i + 1 < len(markers) else len(md)
+        name, linear = book.spine_items[i]
+        if linear and name not in book.toc_spine:
+            kept.append(md[marker.start():end])
+    return "".join(kept)

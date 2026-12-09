@@ -2,7 +2,7 @@
 
 [English](README.md) | **中文**
 
-本地批量把长篇外文 PDF（书、手册）翻译成中文，并按原书版式重新排版。MinerU 解析和 WeasyPrint 排版都在本机运行；翻译发送到配置的模型服务。默认只允许本机或私网模型地址，公网地址需在配置中显式设置 `allow_remote = true`；请求不走系统代理。
+本地批量把长篇外文 PDF 和 EPUB（书、手册）翻译成中文，并按原书版式重新排版。MinerU 解析和 WeasyPrint 排版都在本机运行；翻译发送到配置的模型服务。默认只允许本机或私网模型地址，公网地址需在配置中显式设置 `allow_remote = true`；请求不走系统代理。
 
 输出（每份文档一个目录）：
 
@@ -43,7 +43,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --requir
 uv tool install --python 3.12 --editable .    # 把 dt 和 doctrans 装到 PATH 上
 ```
 
-- **MinerU 4.x** 装成独立工具，当前已验证版本为 4.3.0：`uv tool install --python 3.12 mineru==4.3.0`（其他版本先按[依赖升级流程](docs/dependencies.md)验证），然后锁定本地模式：
+- **MinerU 4.x** 装成独立工具，当前已验证版本为 4.4.0：`uv tool install --python 3.12 mineru==4.4.0`（其他版本先按[依赖升级流程](docs/dependencies.md)验证），然后锁定本地模式：
   `mineru config set parse_server.local.mode managed`、`mineru telemetry disable`、`mineru-kit models download --tier standard`。
   `~/.local/bin` 不在 PATH 时，在配置里用 `[mineru] bin` 写绝对路径。
 - **模型服务**：Ollama（Windows/macOS/Linux 均可），推荐 27B 级模型。程序会关闭思考模式。
@@ -132,7 +132,7 @@ doctrans render configs/xxx.toml                   # 改了样式后只重排版
 - 截图里的界面文字保持原文；页码与原书不对应。
 - 标题层级靠编号（`3.1`、`3.1.1`）或 PDF 书签确定。两者都没有的 PDF 需要扩展 `structure.py`。
 - 代码块原样保留、不翻译；表格识别偶有缺漏，数据表格请对照原文。
-- 只处理 PDF。DOCX/PPTX/XLSX 应直接改原文件中的文字（python-docx、python-pptx、openpyxl），计划另做。
+- 处理 PDF 和 EPUB（EPUB 整本翻译、标题按书里原有层级，见[手册 4.1](docs/manual.md)；成品仍是 PDF 和 Markdown）。DOCX/PPTX/XLSX 应直接改原文件中的文字（python-docx、python-pptx、openpyxl），计划另做。
 
 ## 规模参考
 

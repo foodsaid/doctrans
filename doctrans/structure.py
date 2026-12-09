@@ -1,7 +1,8 @@
 """把 MinerU 的 Markdown 切成段落块：去页码和页眉、按编号重定标题层级、接回跨页断开的段落。
 MinerU 给的 # 层级不可靠（几乎全是 ##，页眉也被标成标题），所以只信编号：
 「<章词> N 标题」→ h1，「3.1 标题」→ h2，「3.1.1」→ h3；同一编号只有第一次出现是标题，其余是页眉。
-小节不带编号的书改用 PDF 书签定级（OutlineNormalizer）。"""
+小节不带编号的书改用 PDF 书签定级（OutlineNormalizer）。
+EPUB 的标题来自 HTML 的 h1–h6，层级可信：按原层级（以章所在的层级为 1 级）输出（MarkdownNormalizer）。"""
 import collections
 import html
 import re
@@ -202,6 +203,20 @@ class OutlineNormalizer:
         return block
 
 
+class MarkdownNormalizer:
+    """EPUB：信 Markdown 自带的标题层级。chapter_level 是章标题所在的层级，映射为 1 级，更深的依次往下，
+    最深到 4 级；比章更高的（如书名页的 h1）也算 1 级。正文不做页码、页眉判断（EPUB 没有版式文字）。"""
+
+    def __init__(self, chapter_level=1):
+        self.shift = chapter_level - 1
+
+    def __call__(self, block):
+        m = re.match(r"^(#{1,6}) +(\S[^\n]*)$", block)
+        if not m or re.match(rf"^{BULLET}", m.group(2)):
+            return block
+        return f"{'#' * min(max(len(m.group(1)) - self.shift, 1), 4)} {m.group(2).strip()}"
+
+
 def split_blocks(md):
     """按空行切块；代码围栏内部的空行不切。"""
     out, cur, fence = [], [], False
@@ -237,20 +252,26 @@ def drop_early_running_headers(raw):
     return out
 
 
-def to_blocks(md, chapter_words, outline=None):
-    """outline 给出 PDF 书签（[(层级, 标题, 页)]）时按书签定标题层级，否则按编号。"""
+def to_blocks(md, chapter_words, outline=None, chapter_level=None):
+    """outline 给出 PDF 书签（[(层级, 标题, 页)]）时按书签定标题层级，否则按编号。
+    chapter_level 给出时是 EPUB：按 Markdown 标题层级（见 MarkdownNormalizer）；<!-- page --> 是正文文件的分界，
+    不是分页，所以不去页眉页脚、不接跨页段落。"""
     raw = split_blocks(md)
+    paged = chapter_level is None
     # 一半以上的页面都出现的短块是页眉页脚里的版式文字（如密级标记「PUBLIC」）
     pages = sum(bool(PAGE_MARK.match(b)) for b in raw)
     # 较长的单行（如每隔一页印一次的页脚、版权行）原样重复这么多次，也只能是版式文字
     counts = collections.Counter(b for b in raw if len(b) <= 150 and "\n" not in b and not b.startswith(LIST_START))
-    boiler = {b for b, n in counts.items() if pages >= 20 and n >= (pages / 2 if len(b) <= 40 else pages / 4)}
-    raw = drop_early_running_headers([b for b in raw if b not in boiler])
-    normalize = OutlineNormalizer(outline, chapter_words) if outline else Normalizer(chapter_words)
+    boiler = {b for b, n in counts.items() if paged and pages >= 20 and n >= (pages / 2 if len(b) <= 40 else pages / 4)}
+    raw = drop_early_running_headers([b for b in raw if b not in boiler]) if paged else raw
+    if not paged:
+        normalize = MarkdownNormalizer(chapter_level)
+    else:
+        normalize = OutlineNormalizer(outline, chapter_words) if outline else Normalizer(chapter_words)
     blocks, after_page_break = [], False
     for block in raw:
         if PAGE_MARK.match(block):
-            after_page_break = True
+            after_page_break = paged
             continue
         block = normalize(block)
         if block is None:
@@ -264,13 +285,14 @@ def to_blocks(md, chapter_words, outline=None):
         if LATEX_TEXT.match(block):
             block = latex_to_text(block)
         prev = blocks[-1] if blocks else ""
-        if prev.startswith("```") and (
+        # 没包进代码块的代码行只出现在 PDF 里（跨页、版面识别漏掉）；EPUB 的代码块本来就完整
+        if paged and prev.startswith("```") and (
                 is_code_line(block)
                 or (after_page_break and block.startswith("```"))):
             # 代码续行（或跨页拆成两段的代码块）并回上一个代码块
             body = block.split("\n", 1)[1].rsplit("```", 1)[0] if block.startswith("```") else plain_code(block) + "\n"
             blocks[-1] = prev.rstrip()[:-3].rstrip("\n") + "\n" + body + "```"
-        elif is_code_line(block):
+        elif paged and is_code_line(block):
             blocks.append(f"```\n{plain_code(block)}\n```")
         elif LIST_TITLE.fullmatch(prev) and not block.startswith(NOT_LIST_BODY):
             blocks[-1] = f"{prev}\n\n    {block}"  # 列表小标题和它的说明合成一个列表项

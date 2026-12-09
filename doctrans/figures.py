@@ -1,6 +1,7 @@
 """图片尽量用原 PDF 里的嵌入图：MinerU 导出的是 200dpi 重渲染的大 PNG（约 5 倍体积），
 而且会把界面截图误识别成 HTML 表格（宽表右侧数据被裁掉）。"""
 import re
+from pathlib import Path
 
 import pymupdf as fitz
 
@@ -49,6 +50,15 @@ def figure_html(doc, md, out_dir):
         else:
             dst, width = src, pix.width * 72 / MINERU_DPI
         figures[m.group(0)] = fig_tag(dst, width)
+    return figures
+
+
+def scaled_html(md, out_dir, max_width):
+    """EPUB 的图本来就是原图（MinerU 只转成 PNG）：按 96dpi 换算成 pt，宽度不超过版心。返回 {Markdown 图片行: HTML}。"""
+    figures = {}
+    for m in re.finditer(r"^!\[\]\(images/(page_\d+_block_\d+)\.png\)$", md, re.M):
+        src = out_dir / "images" / f"{m.group(1)}.png"
+        figures[m.group(0)] = fig_tag(src, min(fitz.Pixmap(str(src)).width * 0.75, max_width))
     return figures
 
 
@@ -104,3 +114,26 @@ def cover(doc, pages, out_dir):
     if pages.startswith("1-"):
         return html, "2-" + pages[2:]
     return html, pages.split(",", 1)[1] if "," in pages else ""
+
+
+def epub_cover(book, out_dir, page_size, log):
+    """将 OPF 声明的 JPEG/PNG 封面原样放入输出目录，并限制在单页版心内。"""
+    if not book.cover_path:
+        return ""
+    if book.cover_in_spine:
+        return ""
+    if book.cover_in_spine is None:
+        log(f"[{book.title or 'EPUB'}] 未单独插入封面：无法确认它是否已在主阅读流中")
+        return ""
+    if book.cover_media_type not in ("image/jpeg", "image/png"):
+        log(f"[{book.title or 'EPUB'}] 未嵌入封面：暂不支持 {book.cover_media_type}")
+        return ""
+    data = book.read_cover()
+    pix = fitz.Pixmap(data)
+    out_dir = Path(out_dir)
+    images = out_dir / "images"
+    images.mkdir(parents=True, exist_ok=True)
+    dst = images / ("epub_cover.jpg" if book.cover_media_type == "image/jpeg" else "epub_cover.png")
+    dst.write_bytes(data)
+    width = min(page_size[0] - 68, (page_size[1] - 68) * pix.width / pix.height)
+    return f'<div class="cover">{fig_tag(dst, width)}</div>'

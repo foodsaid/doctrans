@@ -53,7 +53,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --requir
 uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
 ```
 
-- **MinerU 4.x** as a standalone tool: install the currently verified version with `uv tool install --python 3.12 mineru==4.3.0` (see [the dependency guide](docs/dependencies.md)), then lock it to local mode:
+- **MinerU 4.x** as a standalone tool: install the currently verified version with `uv tool install --python 3.12 mineru==4.4.0` (see [the dependency guide](docs/dependencies.md)), then lock it to local mode:
   `mineru config set parse_server.local.mode managed`, `mineru telemetry disable`, `mineru-kit models download --tier standard`.
 - **Model server**: Ollama on Windows, macOS or Linux. A 27B-class model is recommended (about 16 GB of VRAM); smaller models work with lower quality. Thinking mode is switched off by doctrans.
 - **Fonts**: Microsoft YaHei on WSL/Windows, PingFang or Noto Sans CJK on macOS/Linux, or set font files in the config.
@@ -87,7 +87,7 @@ Do not expose Ollama to the internet through cloudflared or similar tunnels.
 
 ## Usage
 
-Put PDFs into the workspace's `inbox/`, then from any directory:
+Put PDFs or EPUBs into the workspace's `inbox/`, then from any directory:
 
 ```bash
 dt "Some Book (2020, Publisher).pdf"   # one book: finds it in inbox/, writes the config and glossary, runs in the background
@@ -138,7 +138,7 @@ A book of about 1000 pages on an RTX 4080 (16 GB) with a 27B model: parsing abou
 - Heading levels come from section numbers (`3.1`, `3.1.1`) or PDF bookmarks. PDFs with neither need an extension of `structure.py`.
 - Code blocks are kept verbatim; tables split across pages become two tables.
 - Scanned PDFs, two-column layouts and formula-heavy documents are untested.
-- PDF only.
+- PDF and EPUB input. An EPUB is translated whole, keeps its own heading levels and is typeset as a PDF (see section 4.1 of the [manual](docs/manual.md), Chinese); EPUB output is not available yet.
 
 ## Documentation (Chinese)
 

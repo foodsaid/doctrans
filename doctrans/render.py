@@ -55,7 +55,7 @@ ALLOWED = {  # 标签: 允许的属性
     "a": {"href", "id"},
 }
 VOID = {"br", "hr", "img", "col"}
-DIV_CLASSES = {"fig", "de", "front"}
+DIV_CLASSES = {"cover", "fig", "de", "front"}
 CELL_STYLE = re.compile(r"text-align:\s*(left|right|center);?")  # Markdown 表格的对齐
 IMG_STYLE = re.compile(r"width:\d+(?:\.\d+)?pt")                   # 图片按原书尺寸
 IMG_SRC = re.compile(r"images/[\w.-]+")                            # 只有流水线导出的图片
@@ -151,12 +151,17 @@ class LocalOnlyFetcher(URLFetcher):
         return super().fetch(url, headers)
 
 
-def build_toc(body):
-    """目录收 h1（章）和 h2（节），页码由 WeasyPrint 的 target-counter 填。"""
+def _plain_text(text):
+    return html.unescape(re.sub(r"<[^>]+>", "", text)).strip()
+
+
+def build_toc(body, toc_headings=None):
+    """生成 PDF 目录；可选地只保留指定标题，页码由 WeasyPrint 的 target-counter 填。"""
+    allowed = {_plain_text(to_html(heading)) for heading in toc_headings} if toc_headings is not None else None
     items = []
     for level, hid, text in re.findall(r'<h([12]) id="([^"]+)">(.*?)</h\1>', body):
-        plain = re.sub(r"<[^>]+>", "", text)
-        if plain:
+        plain = _plain_text(text)
+        if plain and (allowed is None or plain in allowed):
             items.append(f'<div class="l{level}"><a href="#{hid}">{plain}</a></div>')
     return f'<nav class="toc"><h1>目录</h1>{"".join(items)}</nav>' if items else ""
 
@@ -167,12 +172,13 @@ def to_html(text):
     return re.sub(r"<p>((?:图|表) \d+\.\d+\s*[：:])", r'<p class="cap">\1', html_text)
 
 
-def render(front_md, body_md, out_path, title, page_size, fonts):
+def render(front_md, body_md, out_path, title, page_size, fonts, toc_headings=None, is_epub=False):
     """front_md：第一章之前的内容（封面、版权页、前言），排在生成的目录前面。写出 .html 和 .pdf。"""
     css = CSS.substitute(font_faces=font_faces(*fonts), page_width=f"{page_size[0]:.0f}", page_height=f"{page_size[1]:.0f}")
     front, body = to_html(front_md), to_html(body_md)
+    body_class = ' class="epub"' if is_epub else ""
     html_doc = (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>{html.escape(title)}</title>'
-                f'<style>{css}</style></head><body>{front}{build_toc(body)}{body}</body></html>')
+                f'<style>{css}</style></head><body{body_class}>{front}{build_toc(body, toc_headings)}{body}</body></html>')
     out_path.with_suffix(".html").write_text(html_doc, encoding="utf-8")
     fetcher = LocalOnlyFetcher(folders=[out_path.parent / "images"], files=font_files(*fonts))
     HTML(string=html_doc, base_url=str(out_path.parent), url_fetcher=fetcher).write_pdf(out_path.with_suffix(".pdf"))

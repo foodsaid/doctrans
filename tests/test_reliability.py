@@ -260,7 +260,7 @@ def test_status_json_tracks_stages_and_batches(book, monkeypatch):
     pipeline.run(cfg)
     seen = [s for s, *_ in stages]
     assert [s for k, s in enumerate(seen) if k == 0 or s != seen[k - 1]] == \
-        ["开始", "解析", "体检", "翻译", "排版", "质检", "完成"]
+        ["开始", "解析", "导出图片", "体检", "翻译", "排版", "质检", "完成"]
     assert ("翻译", 0, 2) in stages and ("翻译", 2, 2) in stages          # 每批写进缓存后更新进度
     final = progress.read(cfg.output)
     assert final["stage"] == "完成" and final["pid"] == os.getpid()
