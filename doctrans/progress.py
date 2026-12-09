@@ -15,6 +15,8 @@ from pathlib import Path
 
 NAME = "status.json"
 HEARTBEAT = 30          # 秒
+REPLACE_TRIES = 20      # Windows 上 status.json 正被读（dt status、杀毒软件扫描）时替换会失败：最多重试这么多次
+REPLACE_WAIT = 0.05     # 秒，每次重试前等待
 STALL_MINUTES = {       # 这么久没有进展就提示可能卡住（解析一个页范围本来就可能要几个小时）
     "解析": 240,
     "导出图片": 60,
@@ -38,9 +40,21 @@ class Status:
         self._thread = threading.Thread(target=self._beat, daemon=True)
 
     def _write(self):
+        """原子替换，读的一方不会读到写了一半的文件。Windows 上目标文件正被别的进程打开时替换会报
+        PermissionError：短暂重试；仍不行就放弃这一次（状态文件只用来看进度，不能因此中断翻译）。"""
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.data, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, self.path)  # 读的一方不会读到写了一半的文件
+        try:
+            tmp.write_text(json.dumps(self.data, ensure_ascii=False), encoding="utf-8")
+            for attempt in range(REPLACE_TRIES):
+                try:
+                    os.replace(tmp, self.path)
+                    return True
+                except PermissionError:
+                    if attempt + 1 < REPLACE_TRIES:
+                        time.sleep(REPLACE_WAIT)
+        except OSError:
+            pass
+        return False
 
     def update(self, **fields):
         with self._lock:
@@ -58,10 +72,7 @@ class Status:
         while not self._stop.wait(HEARTBEAT):
             with self._lock:
                 self.data["heartbeat"] = time.time()
-                try:
-                    self._write()
-                except OSError:
-                    pass
+                self._write()
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)

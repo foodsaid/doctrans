@@ -299,9 +299,34 @@ def test_heartbeat_keeps_beating_while_a_step_runs(tmp_path, monkeypatch):
     with progress.Status(tmp_path) as st:
         st.stage("翻译", total=5)
         first = progress.read(tmp_path)["heartbeat"]
-        time.sleep(0.3)
+        deadline = time.time() + 5  # 等心跳变化，不靠固定时长：Windows 运行机上线程调度和文件替换都可能慢
         later = progress.read(tmp_path)
+        while time.time() < deadline and not (later and later["heartbeat"] > first):
+            time.sleep(0.05)
+            later = progress.read(tmp_path) or later
     assert later["heartbeat"] > first and later["updated"] <= first + 0.01
+
+
+def test_status_write_retries_when_windows_holds_the_file(tmp_path, monkeypatch):
+    """Windows 上 status.json 正被读时 os.replace 报 PermissionError：重试后写成；一直失败也不中断任务。"""
+    from doctrans import progress
+    monkeypatch.setattr(progress, "REPLACE_WAIT", 0)
+    real, fails = os.replace, {"left": 3}
+
+    def flaky(src, dst):
+        if fails["left"]:
+            fails["left"] -= 1
+            raise PermissionError(13, "file in use")
+        real(src, dst)
+
+    monkeypatch.setattr(progress.os, "replace", flaky)
+    with progress.Status(tmp_path) as st:
+        st.stage("翻译", total=2)
+        assert progress.read(tmp_path)["stage"] == "翻译"
+        fails["left"] = 10 ** 6                                            # 一直被占用：放弃这次写入，不抛异常
+        st.advance()
+        fails["left"] = 0
+    assert progress.read(tmp_path)["stage"] == "完成"
 
 
 def test_low_disk_stops_before_anything_is_written(book, monkeypatch):
