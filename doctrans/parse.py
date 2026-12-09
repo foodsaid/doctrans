@@ -97,9 +97,13 @@ def parse_docx(cfg):
     return _parse(cfg, cfg.output / "source_all.md", "Word", ["--tier", "flash"])
 
 
-def export_images(cfg, md, on_progress=None):
+UNREADABLE_IMAGE = "cannot identify image file"  # MinerU 解不开文档里内嵌的图（如 Word 里的 WMF/EMF 矢量图）
+
+
+def export_images(cfg, md, on_progress=None, skipped=None):
     """把 MinerU 的 doc: 图片引用导出成 images/page_N_block_M.png。小于 1KB 的碎图（分隔线等）丢弃，
-    文件保留以便续跑时知道已处理过。on_progress(done, total) 可报告导出进度。"""
+    文件保留以便续跑时知道已处理过。on_progress(done, total) 可报告导出进度。
+    MinerU 解不开的内嵌图片略过（留一个空文件作记号，续跑不再重试），引用记进 skipped 列表；其它错误照常报错。"""
     img_dir = cfg.output / "images"
     img_dir.mkdir(exist_ok=True)
     source_lines = md.splitlines()
@@ -113,9 +117,14 @@ def export_images(cfg, md, on_progress=None):
             name = re.sub(r"[^\w]+", "_", m.group(1).split("/", 2)[-1]) + ".png"
             if not (img_dir / name).exists():
                 result = _run([cfg.mineru, "read", m.group(1), "-f", "image", "-o", img_dir / name], 600)
-                if result.returncode:
+                if result.returncode and UNREADABLE_IMAGE in (result.stderr or "") + (result.stdout or ""):
+                    (img_dir / name).write_bytes(b"")
+                elif result.returncode:
                     raise RuntimeError(f"MinerU 导出图片 {m.group(1)} 失败: {(result.stderr or result.stdout).strip()[-300:]}")
-            if (img_dir / name).stat().st_size < 1024:
+            size = (img_dir / name).stat().st_size
+            if size == 0 and skipped is not None:
+                skipped.append(m.group(1))
+            if size < 1024:
                 done += 1
                 if on_progress:
                     on_progress(done, total)

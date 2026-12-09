@@ -52,9 +52,6 @@ def resolve(arg):
     p = Path(arg).expanduser()
     for candidate in (p, home() / arg, home() / "inbox" / arg):
         if candidate.is_dir():
-            for q in sorted(candidate.iterdir()):
-                if q.is_file() and q.suffix.lower() in office.LEGACY:
-                    print(f"跳过 {office.unsupported(q, epub.SUFFIXES)}", file=sys.stderr)
             return inbox_pdfs(candidate)
         if candidate.is_file():
             if reason := office.unsupported(candidate, epub.SUFFIXES):
