@@ -1,6 +1,7 @@
 """用本地 MinerU 把 PDF / EPUB / Word 解析为 Markdown，并导出图片。只走本地模式，解析前检查隐私设置。"""
 import hashlib
 import json
+import os
 import re
 import subprocess
 import time
@@ -25,7 +26,14 @@ class ParseFailed(RuntimeError):
 QUICK = 120  # 秒：查状态、读配置、启动本地服务这类命令。MinerU 卡死时不至于让任务永远挂着
 
 
+def mineru_env():
+    """调用 MinerU 用的环境变量：强制英文输出。MinerU 按系统语言选中文或英文（Windows、macOS 看系统界面语言），
+    中文输出是「状态(state): disabled」「本地 mineru 服务未运行」，doctrans 按英文键名和关键字解析会读不出来。"""
+    return {**os.environ, "MINERU_LANG": "en"}
+
+
 def _run(cmd, timeout, **kw):
+    kw.setdefault("env", mineru_env())
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, **kw)
     except subprocess.TimeoutExpired as e:
@@ -34,8 +42,9 @@ def _run(cmd, timeout, **kw):
 
 
 def setting(text, key):
-    """从 MinerU 的输出里精确取出某一项的值（「key = value [来源]」或「key: value」）。取不到返回 None。"""
-    m = re.search(rf"^\s*{re.escape(key)}\s*[=:]\s*(\S+)", text, re.M)
+    """从 MinerU 的输出里精确取出某一项的值（「key = value [来源]」「key: value」，或中文输出的「状态(state): value」）。
+    取不到返回 None。"""
+    m = re.search(rf"^\s*(?:[^\s(]*\()?{re.escape(key)}\)?\s*[=:]\s*(\S+)", text, re.M)
     return m.group(1).lower() if m else None
 
 

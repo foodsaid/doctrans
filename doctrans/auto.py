@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from . import config, epub, lock, notify, office, progress
+from . import config, epub, lock, notify, office, parse, progress
 
 STATE_NAME = ".dt-running.json"
 LOCK_NAME = ".dt.lock"
@@ -393,7 +393,8 @@ def _mineru_running(cfg_paths):
     bins = {config.load(p).mineru for p in cfg_paths} or {"mineru"}
     for mineru in bins:
         try:
-            out = subprocess.run([mineru, "server", "status"], capture_output=True, text=True, timeout=60)
+            out = subprocess.run([mineru, "server", "status"], capture_output=True, text=True, timeout=60,
+                                 env=parse.mineru_env())
         except (OSError, subprocess.SubprocessError):
             continue
         text = out.stdout + out.stderr

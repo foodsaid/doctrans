@@ -256,3 +256,26 @@ def test_only_listeners_of_the_named_program_count(monkeypatch):
     monkeypatch.setattr(sysinfo, "tcp_listeners", lambda: [(any4, 8080, 1), (lo, 16580, 2), (any4, 16581, 2)])
     monkeypatch.setattr(sysinfo, "_cmdline", lambda pid: {1: "nginx", 2: "/home/u/.local/bin/mineru server"}[pid])
     assert sysinfo.exposed_listeners("mineru") == [(any4, 16581, 2)]
+
+
+def test_mineru_is_always_called_with_english_output(monkeypatch, tmp_path):
+    """MinerU 按系统语言输出中文时（Windows、macOS 的中文系统），按英文键名解析会读不出设置而拒绝运行。"""
+    envs = []
+
+    def run(cmd, **kwargs):
+        if cmd[0] == "mineru":                       # macOS 上还会调 lsof、ps 查监听地址，那些不算
+            envs.append(kwargs.get("env") or {})
+        return fake_mineru("managed", "disabled")(cmd, **kwargs)
+
+    monkeypatch.setattr(parse.subprocess, "run", run)
+    parse.check_local_only("mineru")
+    assert envs and all(env.get("MINERU_LANG") == "en" for env in envs)
+
+
+def test_settings_are_read_from_localized_output_but_only_by_exact_key():
+    zh = "状态(state): disabled\n来源(source): user\n"
+    assert parse.setting(zh, "state") == "disabled" and parse.setting(zh, "source") == "user"
+    assert parse.setting("state: Disabled", "state") == "disabled"
+    assert parse.setting("parse_server.local.mode = managed  [override]", "parse_server.local.mode") == "managed"
+    assert parse.setting("上次状态(laststate): disabled", "state") is None                  # 键名要完全一致
+    assert parse.setting("note: state: disabled", "state") is None

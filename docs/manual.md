@@ -2,7 +2,7 @@
 
 本手册可离线阅读，覆盖安装、日常操作、排查、升级、迁移。
 
-**所有命令都在 Linux / WSL2 终端里执行，不能在 PowerShell 或 CMD 里执行**（MinerU 和 doctrans 装在 Linux 一侧）。Windows 上先打开 WSL 终端。
+**下文的命令按 Linux / WSL2 终端写**（MinerU 和 doctrans 装在 Linux 一侧）。Windows 上先打开 WSL 终端。想让 MinerU 解析用上 NVIDIA 显卡，改在 Windows 本机部署，见 3.7。
 
 **手册里的路径是示例，要换成你机器上的实际路径。** 先设两个变量，后面的命令都用它们：
 
@@ -219,6 +219,70 @@ $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
 - `~/.mineru` 必须只有你自己可写（`chmod 700 ~/.mineru`），否则 MinerU 拒绝启动。
 - 前台命令把实时输出显示在当前终端，完整日志写入 `work/<书名>/run.log`。可以另开一个 `docker compose run --rm doctrans status` 查看运行中的任务：别的容器里的任务按锁文件心跳判断（每分钟刷新，3 分钟没刷新才算已退出）。要停任务，到运行它的终端按 Ctrl+C，或 `docker stop` 那个容器。
 - 完成通知的桌面弹窗在容器里不可用。
+
+### 3.7 原生 Windows（MinerU 解析用上显卡）
+
+WSL 里的 MinerU 只能用 CPU 解析：它在 Linux 上靠 WebGPU / Vulkan 用显卡，而 WSL 里没有 NVIDIA 显卡的这两种驱动（日志里是 `Linux WebGPU device policy selected CPU; no eligible visible GPU`）。有文字层的电子书影响不大；**扫描件、公式和表格多的书**要逐块跑视觉模型，CPU 上很慢。Windows 本机的 MinerU 走 DirectML，能用上独显。
+
+**实测对比**（同一台机器：RTX 4080 16 GB；同一份 70 页的扫描手册，印刷体、双栏，公式和数值表格多，共 1041 个视觉识别块；MinerU 同为 4.4.0，翻译同为 WSL 里的 Ollama）：
+
+| | WSL（MinerU 用 CPU） | Windows 本机（MinerU 用 DirectML） |
+|---|---|---|
+| MinerU 选的设备 | `selected CPU; no eligible visible GPU` | `mode=gpu, reason=discrete_gpu` |
+| 视觉识别前 910 块 | 51 分钟（越往后越慢，大表格约 60 秒一块） | 3 分 50 秒（约 1 块/秒） |
+| 全书解析 | 80 分钟后仍未完成，中止 | 约 14 分钟 |
+| 解析 + 翻译 + 排版 | 估计 3 小时以上 | 38 分钟 |
+| 显卡占用 | 0%（只有翻译时 Ollama 用显卡） | 解析时 100%，显存约 8 GB |
+
+翻译耗时两边一样（都是 WSL 里的 Ollama 走 CUDA），差别全在解析。有文字层的电子书解析本来就快，换不换差别不大；**扫描件、公式和表格多的书才值得换到 Windows 本机跑**。
+
+**为什么这样调整：**
+
+- **不在 WSL 里折腾显卡**：MinerU 4.4 在 Linux 上只支持 WebGPU / Vulkan，不支持 CUDA；WSL 里的 WebGPU 只能看到微软的虚拟显卡，也没有把 Vulkan 转到 DirectX 的驱动，硬配也是 CPU。Windows 版 MinerU 自带 DirectML，装好即用。
+- **只把解析搬到 Windows，Ollama 不动**：Ollama 在 WSL 里已经用 CUDA，Windows 本机连 `http://localhost:11434` 就能用，配置不用改，两边共用一套模型。
+- **MSYS2 装 Pango**：WeasyPrint 排版要 Pango，Windows 上没有，用 MSYS2 装并用 `WEASYPRINT_DLL_DIRECTORIES` 指过去（和 CI 的 Windows 测试同一做法）。
+- **固定 MinerU 版本、拷模型**：和 WSL 同为 4.4.0，解析结果一致；模型直接拷，不用重下 2 GB。
+- **强制 MinerU 英文输出**：中文系统上 MinerU 默认输出中文，doctrans 以前会读不出隐私设置而拒绝运行；现在 doctrans 调用时自动设 `MINERU_LANG=en`，不用手动处理（macOS 中文系统同理）。
+
+翻译用的 Ollama 走 CUDA，WSL 里本来就用显卡，不用动；Windows 本机的 doctrans 用 `http://localhost:11434` 就能连到 WSL 里的 Ollama。
+
+以下命令在 Windows 的 CMD 里执行（路径里的用户名换成你的）：
+
+```bat
+:: 1. 工具：uv（管 Python 和依赖）、MSYS2（提供排版用的 Pango）
+winget install --id astral-sh.uv -e
+winget install --id MSYS2.MSYS2 -e
+C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-pango"
+
+:: 2. MinerU（和 3.2 同一版本），设成本地模式、关遥测
+uv tool install mineru==4.4.0 --python 3.12
+uv tool update-shell
+cd /d %USERPROFILE%\.mineru && mineru server start
+mineru config set parse_server.local.mode managed
+mineru telemetry disable
+
+:: 3. doctrans（解压发布包或检出代码到 C:\Users\你\doctrans 后）
+cd /d C:\Users\你\doctrans
+uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe --require-hashes -r requirements.txt
+uv pip install --python .venv\Scripts\python.exe --no-deps -e .
+```
+
+- MinerU 的模型约 2 GB，第一次解析时自动下载；WSL 里已经下好的话，可以把 `~/.mineru/models` 整个拷到 `%USERPROFILE%\.mineru\models`，省得再下。
+- 每次用之前设好环境变量（可以写进一个 `dtenv.cmd`，用 `call dtenv.cmd` 执行）：
+
+  ```bat
+  set PATH=%USERPROFILE%\.local\bin;C:\Users\你\doctrans\.venv\Scripts;%PATH%
+  set WEASYPRINT_DLL_DIRECTORIES=C:\msys64\mingw64\bin
+  set DOCTRANS_HOME=C:\Users\你\doctrans-data
+  set PYTHONUTF8=1
+  ```
+
+- 确认 MinerU 用上了显卡：解析过一次后，`%USERPROFILE%\.mineru\logs\doclib.log` 里有 `Runtime device selected: backend=onnx, mode=gpu`。
+- MSYS2 默认镜像下载慢时，把 `C:\msys64\etc\pacman.d\mirrorlist.mingw` 和 `mirrorlist.msys` 里离你近的镜像挪到最前面。
+- `uv` 报 `Missing expected target directory for Python minor version link` 时（`AppData\Roaming` 被重定向的机器上会这样），设 `setx UV_PYTHON_INSTALL_DIR %USERPROFILE%\.uv-python` 和 `setx UV_TOOL_DIR %USERPROFILE%\.uv-tools` 后重开 CMD 再装。
+- 原生 Windows 上查不了 MinerU 的监听地址（见 3.5），doctrans 会注明；其余隐私检查照常。
+- 数据工作区和 WSL 的分开放。两边各自有翻译缓存；要沿用 WSL 里已经翻好的，把整个 `work/书名` 目录拷过来即可（配置里的路径是相对的）。
 
 ## 4. 日常操作：翻译一份新文档
 
@@ -684,6 +748,6 @@ cd $DOCTRANS && .githooks/check-tree
 - **表格**：跨页的表格会被拆成两张；截图偶尔被识别成表格（工具会按图注换回原图）。重要的数据表格请对照原文核对。
 - **代码块不翻译**，代码里的注释保持原文。
 - **标题识别**依赖编号、书签或印刷的目录页（见 `headings`）。三样都没有的 PDF，只能认出带编号的标题，其余需要人工调整。
-- **扫描件**会走 OCR，速度慢，识别质量因扫描而异，先抽查。原文件结构不规范（老扫描件常见）时会自动修复后再解析，见「常见问题」。
+- **扫描件**会走 OCR，速度慢，识别质量因扫描而异，先抽查。有的扫描件自带一层（多半认错了的）OCR 文字层，`inspect` 看文字层里像词的片段太少时会提示「文字层像是乱码」，这时同样按扫描件对待。原文件结构不规范（老扫描件常见）时会自动修复后再解析，见「常见问题」。
 - **公式**：PDF 里的行间公式（单独成行的）换成从原书页面截的图，原样显示，不翻译；行内公式（夹在句子里的，如 F<sub>x</sub>、v<sub>θ</sub>）排成上下标文字，分式写成 a/b。行间公式和 MinerU 的块对不上时保留 LaTeX 原文，日志里会说明。查过的块号记在输出目录的 `formulas.json`，删掉它会重新查。
 - 处理 PDF、EPUB 和 Word（.docx）；EPUB 另出一份中文 EPUB，Word 只输出 PDF 和 Markdown。PowerPoint / Excel 应直接改原文件里的文字，本工具不处理。
