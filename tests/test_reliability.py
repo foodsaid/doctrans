@@ -112,6 +112,13 @@ def test_reply_copying_a_markdown_escape_is_repaired(monkeypatch):
     assert ask_with_reply(monkeypatch, reply) == [{"i": 0, "zh": "小额捐款（\\$1 到 \\$5,000）\n第二行，路径 C:\\x"}]
 
 
+def test_reply_breaking_a_line_with_a_backslash_is_repaired(monkeypatch):
+    """翻译表格时，有的模型把换行写成反斜杠后面直接跟真实换行（「|\\⏎|」），不是「\\n」。
+    补成「\\n」，表格照样分行；只修反斜杠后面的换行，不动别的。"""
+    reply = '[{"i": 0, "zh": "| 扉页 | iv |\\\n| 献词 | vii |\\n| 前言 | ix |"}]'
+    assert ask_with_reply(monkeypatch, reply) == [{"i": 0, "zh": "| 扉页 | iv |\n| 献词 | vii |\n| 前言 | ix |"}]
+
+
 def test_reply_that_repair_cannot_fix_still_fails(monkeypatch):
     with pytest.raises(ValueError):
         ask_with_reply(monkeypatch, '[{"i": 0, "zh": "缺了引号}]')

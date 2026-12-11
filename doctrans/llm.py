@@ -181,6 +181,8 @@ ESCAPE = re.compile(r"\\(.)", re.S)
 
 
 def _double_invalid_escape(m):
+    if m.group(1) == "\n":  # 反斜杠后面直接是真实换行：本想写的是 \n
+        return "\\n"
     return m.group(0) if m.group(1) in '"\\/bfnrtu' else "\\" + m.group(0)
 
 
@@ -195,7 +197,8 @@ def loads_lenient(text):
     """解析模型回复的 JSON。temperature 0 下小模型有几种固定的坏写法，重试输出也一样：
     - 原文以弯引号结尾（…“army.”）时，把收尾的 JSON 引号写成中文右引号（「。”}」）；
     - 原文以没配对的「]」结尾时，把它写到 JSON 引号外面（「。"], {」）；
-    - 把原文的 Markdown 转义（「\\$」）原样抄进字符串，成了非法转义。
+    - 把原文的 Markdown 转义（「\\$」）原样抄进字符串，成了非法转义；
+    - 表格里的换行写成反斜杠加真实换行，不是「\\n」。
     解析失败时修补后再试一次；补了还不行就报原来的错。合法的回复不做任何改动。"""
     try:
         return json.loads(text)
