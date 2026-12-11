@@ -10,6 +10,7 @@
 |---|---|
 | `zh.pdf` | 纯中文版：原书开本（Word 取文档页面，EPUB 默认 6×9 英寸，均可配置）、带页码的中文目录、章/节/小节三级书签、原书图片 |
 | `bi.pdf` | 逐段对照版（原文灰色在上，中文在下） |
+| `zh.epub` | 只在原文是 EPUB 时生成：中文 EPUB，按章分文件、带目录和原书封面，在手机和阅读器上读 |
 | `zh.md` | Markdown 译文，可直接放进知识库 |
 | `qa/report.md` | 质检：残留排版标记、疑似漏译、术语偏差、页数和书签，以及抽样页截图 |
 | `qa/preflight.md` | 翻译前的结构体检：图注没认出、标题缺失、页眉截断段落、正文被当成代码、没去掉的页眉页脚 |
@@ -98,7 +99,7 @@ dt purge "书名.pdf"   # 交付后删掉中间文件（--all 整本删，--mine
 cd ~/doctrans-data
 doctrans inspect inbox/*.pdf                       # 1. 体检，生成 configs/<名>.toml 草稿
 #    核对建议页码范围：能识别「1: Introduction」等编号书签；确认正文页完整，原目录和识别到的索引页已跳过
-#    同名配置不会覆盖；检查 domain、章节词
+#    同一份文件的配置不会覆盖；同名的另一种格式另起名字（如「书名 (epub)」）；检查 domain、章节词
 doctrans glossary configs/xxx.toml 1035-1052 -o glossary/xxx/index.csv   # 2. 可选：从书后索引生成术语表
 #    另建 glossary/xxx/manual.csv 写核心术语（文件名排序在前的优先）
 doctrans run configs/xxx.toml                      # 3. 先把 pages 改成一章试跑，满意后改回全书
@@ -132,7 +133,7 @@ doctrans render configs/xxx.toml                   # 改了样式后只重排版
 
 - 目前只输出简体中文。
 - 截图里的界面文字保持原文；页码与原书不对应。
-- PDF 的标题层级靠编号（`3.1`、`3.1.1`）或 PDF 书签确定，两者都没有的 PDF 需要扩展 `structure.py`；EPUB 和 Word 沿用文档里原有的标题层级。
+- PDF 的标题层级靠编号（`3.1`、`3.1.1`）、PDF 书签或印刷的目录页确定；三样都没有的 PDF 只能认出带编号的标题。EPUB 和 Word 沿用文档里原有的标题层级。
 - 代码块原样保留、不翻译；表格识别偶有缺漏，数据表格请对照原文。
 - 处理 PDF、EPUB 和 Word（.docx）（EPUB 和 Word 整份翻译、标题按原有层级，见[手册 4.1、4.2](docs/manual.md)；成品仍是 PDF 和 Markdown，不回写 Word；旧 .doc 先另存为 .docx）。PPTX/XLSX 应直接改原文件中的文字（python-pptx、openpyxl），计划另做。
 

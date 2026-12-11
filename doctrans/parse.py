@@ -4,10 +4,20 @@ import subprocess
 import time
 from pathlib import Path
 
+import pymupdf as fitz
+
 from . import metafile, office, sysinfo
 
 PARSE_WAIT = 14400  # 秒：单个页范围的解析最多等这么久
 IMAGE = re.compile(r"^!\[[^\]]*\]\((doc:[^)]+)\)$")
+
+
+REPAIRED = "source_repaired.pdf"  # MinerU 读不了原 PDF 时解析的副本（输出目录里，导出图片后删掉）
+NO_SOURCE = "No active source file"  # MinerU 导出图片时找不到解析过的文件
+
+
+class ParseFailed(RuntimeError):
+    """MinerU 跑完了但没解析成（不含超时）。"""
 
 
 QUICK = 120  # 秒：查状态、读配置、启动本地服务这类命令。MinerU 卡死时不至于让任务永远挂着
@@ -77,14 +87,60 @@ def _parse(cfg, md_path, what, options, source=None):
                 break
             time.sleep(6)
         if result.returncode or not md_path.exists():
-            raise RuntimeError(f"MinerU 解析 {what} 失败: {(result.stderr or result.stdout).strip()[-500:]}")
+            raise ParseFailed(f"MinerU 解析 {what} 失败: {(result.stderr or result.stdout).strip()[-500:]}")
     return md_path.read_text(encoding="utf-8")
 
 
-def parse_pdf(cfg, pages):
-    """pages 可写多个范围（如 2-4,6,19-1034），每个范围单独解析并缓存，追加范围时不必重解析已有部分。"""
-    return "\n\n".join(_parse(cfg, cfg.output / f"source_{rng}.md", rng, ["--pages", rng, "--tier", "standard"])
-                       for rng in pages.split(","))
+def repaired_pdf(src, dst):
+    """用 PyMuPDF 整份重存一份：它能容忍的结构错误（如字典里重复的键、坏掉的交叉引用表）写出来就规整了。
+    页数和页序不变。PyMuPDF 也打不开时返回 None。"""
+    try:
+        with fitz.open(src) as doc:
+            doc.save(dst, garbage=1)
+    except (RuntimeError, ValueError):
+        Path(dst).unlink(missing_ok=True)
+        return None
+    return dst
+
+
+def parse_pdf(cfg, pages, log=None):
+    """pages 可写多个范围（如 2-4,6,19-1034），每个范围单独解析并缓存，追加范围时不必重解析已有部分。
+    MinerU 读不了原 PDF（多半是文件结构不规范）时，用 PyMuPDF 重存的副本再试一次，原文件不动。
+    副本要留到图片导出完（MinerU 导出图片时还要读它），由 export_pdf_images 删掉。"""
+    copy, source, parts = cfg.output / REPAIRED, None, []
+    for rng in pages.split(","):
+        md_path, options = cfg.output / f"source_{rng}.md", ["--pages", rng, "--tier", "standard"]
+        try:
+            parts.append(_parse(cfg, md_path, rng, options, source))
+        except ParseFailed as e:
+            if source is not None or not repaired_pdf(cfg.input, copy):
+                copy.unlink(missing_ok=True)
+                raise
+            source = copy
+            if log:
+                log(f"[{cfg.name}] MinerU 读不了原 PDF（{str(e).splitlines()[-1][-120:]}），"
+                    "改用 PyMuPDF 重存的副本解析")
+            try:
+                parts.append(_parse(cfg, md_path, rng, options, source))
+            except ParseFailed:
+                copy.unlink(missing_ok=True)
+                raise
+    return "\n\n".join(parts)
+
+
+def export_pdf_images(cfg, md, on_progress=None, skipped=None):
+    """PDF 的 export_images。解析用的是重存的副本时，导出完删掉副本；续跑时副本已经不在了
+    （MinerU 报 No active source file），在原位置重新生成一份（内容相同）再导出。"""
+    copy = cfg.output / REPAIRED
+    try:
+        try:
+            return export_images(cfg, md, on_progress, skipped)
+        except RuntimeError as e:
+            if NO_SOURCE not in str(e) or not repaired_pdf(cfg.input, copy):
+                raise
+            return export_images(cfg, md, on_progress, skipped)
+    finally:
+        copy.unlink(missing_ok=True)
 
 
 def parse_epub(cfg):

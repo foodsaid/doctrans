@@ -18,7 +18,7 @@ class Config:
     glossaries: list[Path] = field(default_factory=list)
     chapter_words: list[str] = field(default_factory=lambda: ["Kapitel", "Anhang"])
     figure_word: str = "Abbildung"
-    headings: str = "numbers"  # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签；markdown：EPUB / Word 按原标题层级
+    headings: str = "numbers"  # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签；contents：按印刷目录（没有书签的 PDF）；markdown：EPUB / Word 按原标题层级
     # 环境变量 DOCTRANS_LLM_URL 优先于配置里的 [llm] url：容器方式里统一指向 http://ollama:11434，宿主机生成的配置不用改
     llm_url: str = field(default_factory=lambda: os.environ.get("DOCTRANS_LLM_URL", "http://localhost:11434/v1/chat/completions"))
     model: str = "qwen3.8:27b"
@@ -83,8 +83,8 @@ def load(path):
         raise SystemExit(f"{path}: [llm] api_key_env 写环境变量名（如 \"DOCTRANS_API_KEY\"），不要直接写 key")
     if not re.match(r"https?://[^/\s]+", cfg.llm_url):
         raise SystemExit(f"{path}: [llm] url 必须是 http:// 或 https:// 开头的完整地址，现在是 {cfg.llm_url!r}")
-    if cfg.headings not in ("numbers", "bookmarks", "markdown"):
-        raise SystemExit(f"{path}: [structure] headings 只能是 numbers、bookmarks 或 markdown，现在是 {cfg.headings!r}")
+    if cfg.headings not in ("numbers", "bookmarks", "contents", "markdown"):
+        raise SystemExit(f"{path}: [structure] headings 只能是 numbers、bookmarks、contents 或 markdown，现在是 {cfg.headings!r}")
     if cfg.page_size is not None and not (
             isinstance(cfg.page_size, list) and len(cfg.page_size) == 2
             and all(isinstance(v, (int, float)) and 144 <= v <= 2000 for v in cfg.page_size)):

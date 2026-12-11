@@ -9,6 +9,11 @@ import re
 
 PAGE_MARK = re.compile(r"^<!-- page \d+ of \d+ -->$")
 SENTENCE_END = re.compile(r"[.:!?)»“\"]$")
+# 目录页的标题（小写比较）
+TOC_TITLES = {"content", "inhalt", "inhaltsverzeichnis", "contents", "table of contents", "sommaire", "índice", "indice", "inhoud"}
+# 印刷目录的一行：「1. Introduction 3」「- 4.1 Licensing … 12」「Grundlagen ........ 17」
+TOC_ENTRY = re.compile(r"^(?:[-*•]\s+)?(?:(?P<number>\d{1,2}(?:\.\d{1,2})*)\.?\s+)?(?P<title>[^\n]*?[^\W\d_][^\n]*?)"
+                       r"(?:\s*(?:\.\s?){2,}\s*|\s*…+\s*|\s+)(?P<page>\d{1,4})$")
 PAGE_NUMBER = re.compile(r"^(?:\d{1,4}|\[ *(?:\d{1,4}|[ivxlc]{1,6}) *\])$")  # 「12」「[ 12 ]」「[ vi ]」
 SECTION = re.compile(r"^#*\s*((?:\d+|[A-Z])(?:\.\d+)+)\s+([^\n]{1,100})$")
 LIST_TITLE = re.compile(r"- \*\*[^\n]+\*\*")
@@ -252,10 +257,42 @@ def drop_early_running_headers(raw):
     return out
 
 
-def to_blocks(md, chapter_words, outline=None, chapter_level=None):
+def printed_contents(md, min_entries=5):
+    """没有书签的 PDF：从 MinerU 解析出的印刷目录生成大纲 [(层级, 标题, 页码)]，层级按编号的段数
+    （「4」一级、「4.1」二级，不带编号的算一级）；同时从 Markdown 里去掉目录行和目录页标题。
+    只认文档前三分之一里最早的、至少 min_entries 条且页码不倒退的一串目录行。找不到时返回 ([], md)。"""
+    lines = md.split("\n")
+    entries = {}  # 行号 → 匹配
+    for i, line in enumerate(lines[:max(len(lines) // 3, 200)]):
+        if line.strip():
+            entries[i] = TOC_ENTRY.match(line.strip())
+    best, run = [], []
+    for i, m in entries.items():
+        if m and (not run or int(m.group("page")) >= int(entries[run[-1]].group("page"))):
+            run.append(i)
+            continue
+        if len(run) >= min_entries:
+            break
+        run = [i] if m else []
+    best = run if len(run) >= min_entries else []
+    if not best:
+        return [], md
+    outline = []
+    for i in best:
+        m = entries[i]
+        number, title = m.group("number"), " ".join(m.group("title").split())
+        outline.append((number.count(".") + 1 if number else 1, f"{number} {title}" if number else title, int(m.group("page"))))
+    drop = set(best)
+    before = next((j for j in range(best[0] - 1, -1, -1) if lines[j].strip()), None)
+    if before is not None and title_key(lines[before]) in TOC_TITLES:
+        drop.add(before)
+    return outline, "\n".join(line for i, line in enumerate(lines) if i not in drop)
+
+
+def to_blocks(md, chapter_words, outline=None, chapter_level=None, furniture=None):
     """outline 给出 PDF 书签（[(层级, 标题, 页)]）时按书签定标题层级，否则按编号。
     chapter_level 给出时是 EPUB：按 Markdown 标题层级（见 MarkdownNormalizer）；<!-- page --> 是正文文件的分界，
-    不是分页，所以不去页眉页脚、不接跨页段落。"""
+    不是分页，所以不去页眉页脚、不接跨页段落。furniture 是判断版面元素（侧边导航栏等）的函数（见 layout），可无。"""
     raw = split_blocks(md)
     paged = chapter_level is None
     # 一半以上的页面都出现的短块是页眉页脚里的版式文字（如密级标记「PUBLIC」）
@@ -263,7 +300,8 @@ def to_blocks(md, chapter_words, outline=None, chapter_level=None):
     # 较长的单行（如每隔一页印一次的页脚、版权行）原样重复这么多次，也只能是版式文字
     counts = collections.Counter(b for b in raw if len(b) <= 150 and "\n" not in b and not b.startswith(LIST_START))
     boiler = {b for b, n in counts.items() if paged and pages >= 20 and n >= (pages / 2 if len(b) <= 40 else pages / 4)}
-    raw = drop_early_running_headers([b for b in raw if b not in boiler]) if paged else raw
+    raw = [b for b in raw if b not in boiler and not (furniture and not PAGE_MARK.match(b) and furniture(b))]
+    raw = drop_early_running_headers(raw) if paged else raw
     if not paged:
         normalize = MarkdownNormalizer(chapter_level)
     else:

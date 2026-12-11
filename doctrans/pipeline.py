@@ -7,11 +7,11 @@ import time
 
 import pymupdf as fitz
 
-from . import epub, figures, office, preflight, progress, qa
-from .parse import export_images, parse_docx, parse_epub, parse_pdf
+from . import epub, epub_out, figures, layout, office, preflight, progress, qa
+from .parse import export_images, export_pdf_images, parse_docx, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
-from .structure import chapter_pattern, listify, to_blocks
+from .structure import chapter_pattern, listify, printed_contents, to_blocks
 from .translate import load_glossary, translate
 
 
@@ -40,9 +40,9 @@ def _run(cfg, log, offline, status):
 
     skipped = []
 
-    def export_with_progress(raw):
+    def export_with_progress(raw, export=export_images):
         status.stage("导出图片")
-        md = export_images(cfg, raw, lambda done, total: status.update(done=done, total=total), skipped)
+        md = export(cfg, raw, lambda done, total: status.update(done=done, total=total), skipped)
         if skipped:
             log(f"[{cfg.name}] {len(skipped)} 张图片 MinerU 无法导出，已略过（见 qa/preflight.md）")
         return md
@@ -72,8 +72,14 @@ def _run(cfg, log, offline, status):
         cover, pages = figures.cover(doc, pages, cfg.output)
         status.stage("解析")
         log(f"[{cfg.name}] 解析 {pages}")
-        md = export_with_progress(parse_pdf(cfg, pages)) if pages else ""
-        blocks = to_blocks(md, cfg.chapter_words, doc.get_toc() if cfg.headings == "bookmarks" else None)
+        md = export_with_progress(parse_pdf(cfg, pages, log), export_pdf_images) if pages else ""
+        outline = doc.get_toc() if cfg.headings == "bookmarks" else None
+        if cfg.headings == "contents":  # 没有书签：用印刷目录定标题层级
+            outline, md = printed_contents(md)
+            if not outline:
+                log(f"[{cfg.name}] 没找到印刷目录（编号、标题、页码一行一条），改按编号定标题层级")
+        furniture = layout.furniture(doc, preflight.page_indices(pages, doc.page_count)) if pages else None
+        blocks = to_blocks(md, cfg.chapter_words, outline or None, furniture=furniture)
     status.stage("体检")
     issues = preflight.check(cfg, doc, blocks)
     if skipped:
@@ -105,7 +111,7 @@ def _run(cfg, log, offline, status):
     blocks, zh = listify([p[0] for p in pairs]), listify([p[1] for p in pairs])
     (cfg.output / "zh.md").write_text("\n\n".join(zh) + "\n", encoding="utf-8")
 
-    status.stage("排版", total=2 if cfg.bilingual else 1)
+    status.stage("排版", total=(2 if cfg.bilingual else 1) + (book is not None))
     log(f"[{cfg.name}] 排版")
     if cfg.page_size:
         page_size = tuple(cfg.page_size)
@@ -148,7 +154,26 @@ def _run(cfg, log, offline, status):
                cfg.name, page_size, (cfg.font_regular, cfg.font_bold),
                toc_headings=toc_headings, is_epub=native)
         status.advance()
+    if book is not None:  # EPUB 输入：另出一份中文 EPUB，在手机和阅读器上读
+        cover_file = next(cfg.output.glob("images/epub_cover.*"), None) if cover else None
+        epub_out.write(cfg.output / "zh.epub", epub_chapters(blocks, zh, n_front, chapter), book.title or cfg.name,
+                       cfg.output / "images", authors=book.authors, cover=cover_file,
+                       source_id=epub_out.source_id(cfg.input))
+        status.advance()
 
     status.stage("质检")
     report = qa.report(cfg, blocks, zh, load_glossary(cfg.glossaries))
     log(f"[{cfg.name}] 完成: {cfg.output}（质检: {report}）")
+
+
+def epub_chapters(blocks, zh, n_front, chapter):
+    """译文按章切开 [(章名, Markdown)]：第一章之前的前置内容一份，之后每遇到章标题另起一份。
+    原文没有认出章标题时按一级标题切。"""
+    starts = [i for i in range(n_front, len(blocks)) if chapter.match(blocks[i])] \
+        or [i for i in range(n_front, len(blocks)) if blocks[i].startswith("# ")]
+    if not starts or starts[0] != n_front:
+        starts = [n_front, *starts]
+    parts = [("前言", zh[:n_front])] if n_front else []
+    parts += [("", zh[a:b]) for a, b in zip(starts, [*starts[1:], len(zh)])]
+    return [(name, "\n\n".join(items)) for name, items in parts if items]
+

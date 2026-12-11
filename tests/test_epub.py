@@ -272,6 +272,11 @@ def test_epub_end_to_end_with_fake_model(epub_book, monkeypatch):
     preflight_md = (out / "qa" / "preflight.md").read_text(encoding="utf-8")
     assert "图注格式" not in preflight_md and "书签" not in preflight_md        # 只对 PDF 做的检查跳过
     assert "残留标记 0 类" in (out / "qa" / "report.md").read_text(encoding="utf-8")
+    from .test_epub_out import check_epub                                       # EPUB 输入另出一份中文 EPUB
+    _, files = check_epub(out / "zh.epub")
+    chapters = [text for name, text in files.items() if name.startswith("chapter")]
+    assert len(chapters) == 3 and "译1 Einleitung" in chapters[1] and "译2 Auswertung" in chapters[2]
+    assert 'src="images/page_3_block_6.png"' in "".join(chapters) and "<table>" in "".join(chapters)
 
     cfg_path = epub_book
     cfg_path.write_text(cfg_path.read_text(encoding="utf-8") + "[render]\npage_size = [420, 595]\n", encoding="utf-8")

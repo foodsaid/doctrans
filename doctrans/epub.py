@@ -76,6 +76,8 @@ class Book:
         meta = opf.find("opf:metadata", NS)
         text = lambda tag: (meta.findtext(f"dc:{tag}", "", NS) if meta is not None else "").strip()
         self.title, self.language = text("title"), text("language")
+        self.authors = [c.text.strip() for c in meta.iterfind("dc:creator", NS) if c.text and c.text.strip()] \
+            if meta is not None else []
         self.manifest = {item.get("id"): item for item in opf.iterfind("opf:manifest/opf:item", NS)}
         self.spine_items = [(self._href(self.manifest[ref.get("idref")]), ref.get("linear", "yes") != "no")
                             for ref in opf.iterfind("opf:spine/opf:itemref", NS)
