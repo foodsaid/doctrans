@@ -140,7 +140,7 @@ def test_parse_docx_runs_privacy_check_and_parses_the_whole_document(tmp_path, m
 
     monkeypatch.setattr(parse, "check_local_only", lambda mineru: calls.append(["privacy"]))
     monkeypatch.setattr(parse.subprocess, "run", run)
-    cfg = type("Cfg", (), {"output": tmp_path, "input": tmp_path / "b.docx", "mineru": "mineru"})()
+    cfg = type("Cfg", (), {"output": tmp_path, "input": make_docx(tmp_path / "b.docx"), "mineru": "mineru"})()
     assert parse.parse_docx(cfg) == "# x\n"
     assert calls[0] == ["privacy"]
     cmd = calls[1]

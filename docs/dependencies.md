@@ -4,17 +4,18 @@
 
 ## 1. Python 依赖（随 doctrans 安装）
 
-直接依赖只有三个，声明在 `pyproject.toml`：
+直接依赖有四个，声明在 `pyproject.toml`：
 
 | 包 | 用途 | 允许范围 | 已验证版本 | 许可证 |
 |---|---|---|---|---|
 | PyMuPDF | 读 PDF：书签、原图、封面、成品质检 | `>=1.28.2,<2` | 1.28.2 | AGPL-3.0 |
 | WeasyPrint | HTML → PDF 排版 | `>=70,<71` | 70.0 | BSD-3 |
 | Markdown | Markdown → HTML | `>=3.11.4` | 3.11.4 | BSD-3 |
+| metafile-render | Word 里的 WMF/EMF 矢量图 → PNG（MinerU 内部转这类图有缺陷，见 `doctrans/metafile.py`）；macOS Intel 没有安装包，不装 | `>=0.4.2,<0.5` | 0.4.2 | MIT |
 
 开发依赖：pytest（测试）、ruff（静态检查）。
 
-**锁定清单**：`requirements.txt`（运行）和 `requirements-dev.txt`（运行 + 开发）把上面三个包连同它们的间接依赖全部钉死到具体版本。CI 用锁定清单安装，所以"测试通过"指的就是这一组版本。两个文件由工具生成，不要手改：
+**锁定清单**：`requirements.txt`（运行）和 `requirements-dev.txt`（运行 + 开发）把上面四个包连同它们的间接依赖全部钉死到具体版本。CI 用锁定清单安装，所以"测试通过"指的就是这一组版本。两个文件由工具生成，不要手改：
 
 ```bash
 uv pip compile pyproject.toml --universal --python-version 3.11 -o requirements.txt --no-header --generate-hashes

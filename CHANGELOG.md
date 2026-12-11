@@ -29,7 +29,16 @@
 
 - 直接指定旧版 Word（.doc）等不支持的文件时，不再报 PyMuPDF 的打开错误，而是说明只支持哪些格式。
 - Word 里有 MinerU 解不开的内嵌图片（如 WMF/EMF）时，不再整份失败：这些图片略过，记在 `qa/preflight.md`。
+- Word 里的 WMF/EMF 矢量图不再丢失：MinerU 4.4.0 把只写了窗口范围的 WMF（PowerPoint 贴进来的幻灯片图多是这样）缩成一个像素、不画其中的截图，导出时又报错略过。现在解析前先把这类图转成 PNG（修正上述两处，Symbol 字体的「©」等也改对），MinerU 解析的是换过图的副本。三个平台都用 metafile-render 自己的回放渲染（不用 Windows 的 GDI），结果一致。
 - Windows：`status.json` 正被读取（`dt status`、杀毒软件扫描）时，写进度不再失败，也不会因此中断翻译：替换文件失败时短暂重试，仍不行就跳过这一次更新。
+
+### 依赖
+
+- 新增 metafile-render（MIT，`>=0.4.2,<0.5`，间接依赖 pyclipper）：把 Word 里的 WMF/EMF 转成 PNG。MinerU 内部用的也是它。macOS Intel 没有安装包，不装；那里这类图照旧略过。
+
+### 升级须知
+
+- 已经翻过、矢量图被略过的 Word 文档：删掉输出目录里的 `source_all.md` 和 `images/` 后重跑即可补上图片，翻译缓存不失效。
 
 ## [0.6.0] - 2026-12-09
 

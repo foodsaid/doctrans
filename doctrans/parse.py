@@ -4,7 +4,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import sysinfo
+from . import metafile, office, sysinfo
 
 PARSE_WAIT = 14400  # 秒：单个页范围的解析最多等这么久
 IMAGE = re.compile(r"^!\[[^\]]*\]\((doc:[^)]+)\)$")
@@ -66,11 +66,11 @@ def check_listen():
     return exposed is not None
 
 
-def _parse(cfg, md_path, what, options):
-    """解析一次并缓存到 md_path（已有就直接读）。"""
+def _parse(cfg, md_path, what, options, source=None):
+    """解析一次并缓存到 md_path（已有就直接读）。source 默认是 cfg.input。"""
     if not md_path.exists():
         check_local_only(cfg.mineru)
-        cmd = [cfg.mineru, "parse", cfg.input, *options, "--wait", str(PARSE_WAIT), "-o", md_path]
+        cmd = [cfg.mineru, "parse", source or cfg.input, *options, "--wait", str(PARSE_WAIT), "-o", md_path]
         for _ in range(30):  # 本地服务刚启动的头几秒解析端还没就绪，等一等再试
             result = _run(cmd, PARSE_WAIT + 600)
             if "not ready" not in result.stdout + result.stderr:
@@ -92,12 +92,25 @@ def parse_epub(cfg):
     return _parse(cfg, cfg.output / "source_all.md", "EPUB", ["--tier", "flash"])
 
 
-def parse_docx(cfg):
-    """Word 整份解析一次（和 EPUB 一样：不接受 --pages，只有 flash 档，直接读 OOXML，不用模型）。"""
-    return _parse(cfg, cfg.output / "source_all.md", "Word", ["--tier", "flash"])
+def parse_docx(cfg, log=None):
+    """Word 整份解析一次（和 EPUB 一样：不接受 --pages，只有 flash 档，直接读 OOXML，不用模型）。
+    文档里的 WMF/EMF 图 MinerU 转不好，先换成 PNG：解析的是换过图的副本（解析完删掉），原文件不动。"""
+    md_path = cfg.output / "source_all.md"
+    if md_path.exists():
+        return md_path.read_text(encoding="utf-8")
+    copy = cfg.output / "source_images.docx"
+    try:
+        converted, failed = office.rasterize_metafiles(cfg.input, copy)
+        if log and (converted or failed):
+            log(f"[{cfg.name}] Word 里的矢量图（WMF/EMF）转成 PNG：{converted} 张"
+                + (f"，{failed} 张转不了（解析后略过）" if failed else "")
+                + ("" if metafile.available() else "；没装 metafile-render，见 docs/dependencies.md"))
+        return _parse(cfg, md_path, "Word", ["--tier", "flash"], copy if converted else None)
+    finally:
+        copy.unlink(missing_ok=True)
 
 
-UNREADABLE_IMAGE = "cannot identify image file"  # MinerU 解不开文档里内嵌的图（如 Word 里的 WMF/EMF 矢量图）
+UNREADABLE_IMAGE = "cannot identify image file"  # MinerU 解不开文档里内嵌的图（如 Word 里转不了的 WMF/EMF 矢量图）
 
 
 def export_images(cfg, md, on_progress=None, skipped=None):

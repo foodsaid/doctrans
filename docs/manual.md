@@ -264,7 +264,8 @@ Word 文档的处理方式和 EPUB 基本相同：交给本机 MinerU 用 `flash
 - **开本**取文档最后一节的页面尺寸（如 A4、Letter）；文档没写时用 6×9 英寸。同样可以在 `[render] page_size` 改。
 - **页眉页脚**：MinerU 把页眉页脚的文字追加在正文末尾，和页眉页脚里的段落一字不差的段落会被丢掉。
 - **只支持 .docx**，不支持旧的 .doc。直接指定 .doc 时会报错，`dt inbox` 不处理它。
-- MinerU 解不开的内嵌图片（多为 WMF/EMF 矢量图）会略过并记在 `qa/preflight.md`，不中断翻译。
+- **WMF/EMF 矢量图**（老文档和 PowerPoint 贴进来的幻灯片图多是这种）：MinerU 转不好（整张空白或缺截图），所以解析前先用 metafile-render 把它们转成 PNG，交给 MinerU 的是换过图的副本（解析完删掉，原文件不动），日志里记一行转了多少张。转不了的、以及其它 MinerU 解不开的内嵌图片会略过并记在 `qa/preflight.md`，不中断翻译。macOS Intel 上没有 metafile-render 的安装包，这类图都会略过。
+- 用旧版本解析过、矢量图被略过的文档：删掉输出目录里的 `source_all.md` 和 `images/` 后重跑，会重新解析并补上图片；翻译缓存保留，不用重新翻译。
 - 不支持的内容：修订和批注不处理（请先接受或拒绝修订）；文本框、脚注、尾注、公式和 SmartArt 是否保留取决于 MinerU，请看成品核对。
 - 编号列表的序号沿用 MinerU 的输出，跨章可能连续编号。
 - 生成的是 `zh.pdf`、可选的 `bi.pdf` 和 `zh.md`，不回写 Word。只想改原文件里的文字、保留 Word 版式时，本工具不合适。
@@ -293,7 +294,7 @@ dt status
 **完成通知**：后台任务结束时弹一条桌面通知（Linux 用 notify-send，WSL 和 Windows 弹消息框，macOS 用通知中心），内容只有书的文件名和状态。不想要就设环境变量 `DOCTRANS_NOTIFY=off`。想转发到别处（n8n、企业微信等），设 `DOCTRANS_NOTIFY_CMD`，任务结束时执行这条命令，汇总从标准输入传入，`DOCTRANS_RESULT` 是 `ok` 或 `failed`。doctrans 自己不联网，转发由你的命令完成：
 
 ```bash
-export DOCTRANS_NOTIFY_CMD='curl -s -X POST --data-binary @- http://192.168.1.10:5678/webhook/doctrans'
+export DOCTRANS_NOTIFY_CMD='curl -s -X POST --data-binary @- http://192.168.x.x:5678/webhook/doctrans'
 ```
 
 停止后台任务（已翻译的段落都在缓存里，重新执行同一条命令即可续上）：
