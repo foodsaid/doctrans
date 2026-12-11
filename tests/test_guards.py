@@ -263,7 +263,8 @@ def test_mineru_is_always_called_with_english_output(monkeypatch, tmp_path):
     envs = []
 
     def run(cmd, **kwargs):
-        envs.append(kwargs.get("env") or {})
+        if cmd[0] == "mineru":                       # macOS 上还会调 lsof、ps 查监听地址，那些不算
+            envs.append(kwargs.get("env") or {})
         return fake_mineru("managed", "disabled")(cmd, **kwargs)
 
     monkeypatch.setattr(parse.subprocess, "run", run)
