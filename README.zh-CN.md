@@ -61,7 +61,7 @@ uv tool install --python 3.12 --editable .    # 把 dt 和 doctrans 装到 PATH 
 
 ```toml
 [llm]
-url = "http://192.168.1.50:11434/v1/chat/completions"   # 那台机器的地址
+url = "http://192.168.x.x:11434/v1/chat/completions"   # 换成那台机器的局域网地址
 ```
 
 doctrans 只把书稿发往本机或私网地址（`192.168.x.x`、`10.x.x.x`、`172.16–31.x.x`、Tailscale 的 `100.64–127.x.x`、IPv6 的 `fd..`），也不走系统代理（`HTTP_PROXY` 等）。填了公网地址会拒绝运行；确需使用公网服务时，在 `[llm]` 里显式写 `allow_remote = true`。解析（MinerU）始终在运行 doctrans 的这台机器上本地完成。

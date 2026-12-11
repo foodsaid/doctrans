@@ -70,7 +70,7 @@ The translation model does not have to run where doctrans runs. A common setup i
 
 ```toml
 [llm]
-url = "http://192.168.1.50:11434/v1/chat/completions"   # address of that machine
+url = "http://192.168.x.x:11434/v1/chat/completions"   # replace with that machine's LAN address
 ```
 
 If the model endpoint requires an API key (for example an authenticating reverse proxy in front of Ollama), set `api_key_env = "DOCTRANS_API_KEY"` under `[llm]` and put the key in that environment variable. The key is read only from the environment and sent as `Authorization: Bearer`; it never goes into configs, logs or caches.

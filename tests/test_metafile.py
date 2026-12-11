@@ -131,7 +131,7 @@ def test_dib_bitblt_becomes_stretchdib_with_the_same_rectangle():
 def test_to_png_renders_the_whole_slide():
     """修正前 MinerU（metafile-render）把整幅图缩进左上角一个像素，位图也画不出来。"""
     from metafile_render import render_metafile
-    broken = Image.open(io.BytesIO(render_metafile(slide(), output_format="png").data)).convert("RGBA")
+    broken = Image.open(io.BytesIO(render_metafile(slide(), output_format="png", backend="replay").data)).convert("RGBA")
     assert broken.getpixel((200, 300))[3] == 0                                   # 透明：什么都没画上
     image = Image.open(io.BytesIO(metafile.to_png(slide(), ".wmf"))).convert("RGBA")
     assert image.size == (1000, 667)                                             # 1500×1000 单位、300 单位/英寸、200 DPI

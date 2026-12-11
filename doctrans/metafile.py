@@ -168,7 +168,8 @@ def available():
 
 
 def to_png(data, suffix):
-    """WMF/EMF → PNG 字节（200 DPI）。没装 metafile-render 或渲染失败返回 None。"""
+    """WMF/EMF → PNG 字节（200 DPI）。没装 metafile-render 或渲染失败返回 None。
+    固定用它自己的回放渲染：Windows 上它默认改用系统 GDI，上面的字节修正在 GDI 下没验证过，三个平台结果也会不一样。"""
     try:
         from metafile_render import render_metafile
     except ImportError:
@@ -176,6 +177,6 @@ def to_png(data, suffix):
     if suffix.lower() == ".wmf":
         data = fix_wmf(data)
     try:
-        return render_metafile(data, output_format="png").data
+        return render_metafile(data, output_format="png", backend="replay").data
     except Exception:  # 不可信文件：任何解析/渲染错误都只算这张图转不了
         return None

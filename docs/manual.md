@@ -294,7 +294,7 @@ dt status
 **完成通知**：后台任务结束时弹一条桌面通知（Linux 用 notify-send，WSL 和 Windows 弹消息框，macOS 用通知中心），内容只有书的文件名和状态。不想要就设环境变量 `DOCTRANS_NOTIFY=off`。想转发到别处（n8n、企业微信等），设 `DOCTRANS_NOTIFY_CMD`，任务结束时执行这条命令，汇总从标准输入传入，`DOCTRANS_RESULT` 是 `ok` 或 `failed`。doctrans 自己不联网，转发由你的命令完成：
 
 ```bash
-export DOCTRANS_NOTIFY_CMD='curl -s -X POST --data-binary @- http://192.168.1.10:5678/webhook/doctrans'
+export DOCTRANS_NOTIFY_CMD='curl -s -X POST --data-binary @- http://192.168.x.x:5678/webhook/doctrans'
 ```
 
 停止后台任务（已翻译的段落都在缓存里，重新执行同一条命令即可续上）：

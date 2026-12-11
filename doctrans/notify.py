@@ -4,7 +4,7 @@
    设环境变量 DOCTRANS_NOTIFY=off 关掉。
 2. 自定义命令：环境变量 DOCTRANS_NOTIFY_CMD，结束时执行它，汇总通过标准输入和环境变量 DOCTRANS_SUMMARY 传入，
    任务状态在 DOCTRANS_RESULT（ok / failed）。想转发到 n8n、企业微信等，在这条命令里自己写（doctrans 本身不联网）。
-   例：DOCTRANS_NOTIFY_CMD='curl -s -X POST --data-binary @- http://192.168.1.10:5678/webhook/doctrans'
+   例：DOCTRANS_NOTIFY_CMD='curl -s -X POST --data-binary @- http://192.168.x.x:5678/webhook/doctrans'
 通知内容只有书的文件名和状态，不含正文。
 """
 import os
