@@ -53,7 +53,7 @@ def _offsets(records):
         p += struct.unpack_from("<I", records, p)[0] * 2
 
 
-def slide(symbol=b"\xe3", arial=b" SAP AG"):
+def slide(symbol=b"\xe3", arial=b" Example Inc."):
     """左半边是 DIBStretchBlt 拉伸的一块红色位图，底下一行 Symbol 字体的「©」加 Arial 的字。"""
     return make_wmf([
         record(metafile.SETMAPMODE, struct.pack("<h", 8)),
