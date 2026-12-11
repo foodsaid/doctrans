@@ -72,7 +72,7 @@ def _run(cfg, log, offline, status):
         cover, pages = figures.cover(doc, pages, cfg.output)
         status.stage("解析")
         log(f"[{cfg.name}] 解析 {pages}")
-        md = export_with_progress(parse_pdf(cfg, pages)) if pages else ""
+        md = export_with_progress(parse_pdf(cfg, pages, log)) if pages else ""
         blocks = to_blocks(md, cfg.chapter_words, doc.get_toc() if cfg.headings == "bookmarks" else None)
     status.stage("体检")
     issues = preflight.check(cfg, doc, blocks)
