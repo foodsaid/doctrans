@@ -11,6 +11,7 @@ from pathlib import Path
 import pymupdf as fitz
 
 from . import epub, office
+from .structure import TOC_TITLES, title_key
 
 LANGS = {  # 语言: (常见虚词, 章节词, 图注词)
     "German": ({"der", "die", "und", "nicht", "mit", "für", "ist", "werden", "sie"}, ["Kapitel", "Anhang"], "Abbildung"),
@@ -20,7 +21,6 @@ LANGS = {  # 语言: (常见虚词, 章节词, 图注词)
     "Italian": ({"il", "la", "che", "e", "di", "è", "per", "con", "non"}, ["Capitolo", "Appendice"], "Figura"),
     "Dutch": ({"de", "het", "en", "van", "een", "is", "voor", "met", "niet"}, ["Hoofdstuk", "Bijlage"], "Afbeelding"),
 }
-TOC_TITLES = {"content", "inhalt", "inhaltsverzeichnis", "contents", "table of contents", "sommaire", "índice", "indice", "inhoud"}
 INDEX_TITLES = {"index", "register", "stichwortverzeichnis", "indice analitico", "índice alfabético"}
 
 
@@ -31,6 +31,19 @@ def detect_language(doc):
 def language_of(sample):
     words = collections.Counter(w.lower() for w in re.findall(r"[^\W\d_]+", sample))
     return max(LANGS, key=lambda lang: sum(words[w] for w in LANGS[lang][0]))
+
+
+def contents_page(doc, limit=15):
+    """没有书签时找印刷目录页：前 limit 页里有「Contents / Inhalt …」标题、且至少 5 行是页码或以页码结尾的页。
+    返回 (页索引, 条目是否带编号)，找不到返回 None。"""
+    for i in range(min(limit, doc.page_count)):
+        lines = [" ".join(line.split()) for line in doc[i].get_text().splitlines() if line.strip()]
+        if not any(title_key(line) in TOC_TITLES for line in lines):
+            continue
+        if sum(bool(re.search(r"(?:^|\s|\.)\d{1,4}$", line)) for line in lines) >= 5:
+            numbered = sum(bool(re.match(r"^\d{1,2}(?:\.\d{1,2})*\.?(?:\s|$)", line)) for line in lines) >= 5
+            return i, numbered
+    return None
 
 
 def suggest(doc):
@@ -84,6 +97,8 @@ def suggest(doc):
     pages = ",".join(f"{a}-{b}" if a != b else str(a) for a, b in ranges) or "all"
     # 章节词：[] 表示章名直接以编号开头；None 表示没识别出来，用该语言的默认词
     found = [w for w, n in words.most_common() if n >= 1]
+    if not toc_entries and (printed := contents_page(doc)):  # 没有书签、有印刷目录：按印刷目录定级
+        return pages, index, [] if printed[1] else None, "contents"
     return pages, index, [] if bare else (found or None), headings
 
 
@@ -106,6 +121,8 @@ def inspect(pdf, configs_dir, name=None, domain="", ui_labels=None, extra_glossa
           f"书签 {len(doc.get_toc())} 条，语言 {lang}")
     if with_text < doc.page_count * 0.8:
         print("  注意: 多数页没有文字层（扫描件），MinerU 会走 OCR，速度慢、需抽查识别质量")
+    if headings == "contents":
+        print("  没有书签：按印刷目录定标题层级（headings = \"contents\"）；目录里没列的标题排成最低一级")
     index_note = f"{index[0]}-{index[1]}" if index else "未识别"
     return write_config(pdf, configs_dir, name, domain, ui_labels, extra_glossaries, lang=lang, words=words,
                         headings=headings, pages_block=f"""# 要翻译的页：已跳过原目录和索引（索引在 {index_note}，可用 doctrans glossary 生成术语表）。
@@ -192,7 +209,7 @@ domain = {q(domain)}            # 书的主题，如 "ERP software"，写进提�
 [structure]
 chapter_words = {json.dumps(default_words if words is None else words, ensure_ascii=False)}
 figure_word = "{figure_word}"
-headings = "{headings}"   # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签定级（小节不带编号的书）；markdown：EPUB / Word 按原标题层级
+headings = "{headings}"   # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签定级（小节不带编号的书）；contents：按印刷目录定级（没有书签的 PDF）；markdown：EPUB / Word 按原标题层级
 
 [llm]
 model = "qwen3.8:27b"

@@ -138,7 +138,7 @@ A book of about 1000 pages on an RTX 4080 (16 GB) with a 27B model: parsing abou
 
 - Output language is Simplified Chinese only.
 - Text inside screenshots stays untranslated; page numbers do not match the original.
-- PDF heading levels come from section numbers (`3.1`, `3.1.1`) or PDF bookmarks. PDFs with neither need an extension of `structure.py`. EPUBs and Word documents keep their own heading levels.
+- PDF heading levels come from section numbers (`3.1`, `3.1.1`), PDF bookmarks, or a printed table of contents. In a PDF with none of these, only numbered headings are recognized. EPUBs and Word documents keep their own heading levels.
 - Code blocks are kept verbatim; tables split across pages become two tables.
 - Scanned PDFs, two-column layouts and formula-heavy documents are untested.
 - PDF, EPUB and Word (.docx) input. EPUB and Word documents are translated whole, keep their own heading levels and are typeset as a PDF (see sections 4.1 and 4.2 of the [manual](docs/manual.md), Chinese); EPUB and Word output are not available. Convert legacy .doc files to .docx first.

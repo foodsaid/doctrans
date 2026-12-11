@@ -7,11 +7,11 @@ import time
 
 import pymupdf as fitz
 
-from . import epub, epub_out, figures, office, preflight, progress, qa
+from . import epub, epub_out, figures, layout, office, preflight, progress, qa
 from .parse import export_images, parse_docx, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
-from .structure import chapter_pattern, listify, to_blocks
+from .structure import chapter_pattern, listify, printed_contents, to_blocks
 from .translate import load_glossary, translate
 
 
@@ -73,7 +73,13 @@ def _run(cfg, log, offline, status):
         status.stage("解析")
         log(f"[{cfg.name}] 解析 {pages}")
         md = export_with_progress(parse_pdf(cfg, pages, log)) if pages else ""
-        blocks = to_blocks(md, cfg.chapter_words, doc.get_toc() if cfg.headings == "bookmarks" else None)
+        outline = doc.get_toc() if cfg.headings == "bookmarks" else None
+        if cfg.headings == "contents":  # 没有书签：用印刷目录定标题层级
+            outline, md = printed_contents(md)
+            if not outline:
+                log(f"[{cfg.name}] 没找到印刷目录（编号、标题、页码一行一条），改按编号定标题层级")
+        furniture = layout.furniture(doc, preflight.page_indices(pages, doc.page_count)) if pages else None
+        blocks = to_blocks(md, cfg.chapter_words, outline or None, furniture=furniture)
     status.stage("体检")
     issues = preflight.check(cfg, doc, blocks)
     if skipped:

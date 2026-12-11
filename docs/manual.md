@@ -437,7 +437,7 @@ glossaries = ["../glossary/mybook/*.csv"]
 [structure]
 chapter_words = ["Chapter", "Appendix"]   # 章标题的词；章名直接以编号开头时写 []
 figure_word = "Figure"                    # 原文图注词
-headings = "numbers"                      # numbers、bookmarks 或 markdown（EPUB / Word），见下
+headings = "numbers"                      # numbers、bookmarks、contents 或 markdown（EPUB / Word），见下
 
 [llm]
 url = "http://localhost:11434/v1/chat/completions"
@@ -472,6 +472,9 @@ preflight = "stop" # 翻译前结构体检有严重问题时：stop 停下不调
 
 - `numbers`：小节带编号（3.1、3.1.1）。按编号定标题层级。
 - `bookmarks`：小节不带编号，或章名直接以编号开头。按 PDF 自带的书签定层级。PDF 没有书签时不能用这个模式。
+- `contents`：PDF 没有书签，但有印刷的目录页（每行是编号、标题、页码，如「4.1 Licensing … 12」）。按印刷目录定层级：「4」是章，「4.1」是节，不带编号的条目算章；目录里没列的标题排成最低一级。原目录页的条目会从正文里去掉（成品有生成的中文目录）。找不到印刷目录时退回按编号定级，日志里会说明。`inspect` 在没有书签、前 15 页里有「Contents / Inhalt …」目录页时自动选它。
+
+不管哪种模式，PDF 每页同一位置重复出现的文字（幻灯片导出的 PDF 侧边的章节导航栏、每页顶上的书名等）都会去掉，不进译文。判断靠位置：同一段文字落在同一位置的页数达到所选页数的四成（至少 5 页）。和这些文字同名的真标题（例如章名页上的大字章名）会保留。
 - `markdown`：EPUB 和 Word 用，信文档里原有的标题层级（见 4.1、4.2）。
 
 ## 6. 常见问题
