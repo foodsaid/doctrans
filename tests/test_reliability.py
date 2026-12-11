@@ -99,6 +99,32 @@ def test_reply_that_repair_cannot_fix_still_fails(monkeypatch):
         ask_with_reply(monkeypatch, '[{"i": 0, "zh": "缺了引号}]')
 
 
+def test_paragraph_wrapped_in_brackets_is_sent_without_them(book, monkeypatch):
+    """整段被方括号包住的批注（[Wörtlich: "…"]）：小模型会把正文的「]」和 JSON 的括号弄混，输出坏 JSON，
+    重试也一样，最后保留原文。送模型前拆掉外层方括号，译完再包回去；缓存仍按原段落记。"""
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    sent = []
+
+    def model(url, model, system, user, timeout=900, **kw):
+        srcs = [x["src"] for x in json.loads(user)]
+        sent.extend(srcs)
+        if any(s.startswith("[") for s in srcs):
+            raise ValueError("Expecting ',' delimiter")       # 模拟小模型被方括号搞乱
+        return fake_ask_json(url, model, system, user)
+
+    monkeypatch.setattr(translate, "ask_json", model)
+    blocks = ['[Wörtlich: "ohne festen Sitz."]', "[Link](http://x) und [Fußnote][1]", "[a] und [b]", "Normal."]
+    zh = translate.translate(cfg, blocks, [], quiet)
+    assert zh[0] == '[译Wörtlich: "ohne festen Sitz."]'
+    assert 'Wörtlich: "ohne festen Sitz."' in sent
+    assert zh[3] == "译Normal."
+    cache = translate.load_cache(cfg.output / "translate_cache.jsonl", quiet)[0]
+    assert cache[translate.block_key(blocks[0])] == zh[0]
+    # 只拆整段外层成对的方括号：链接、引用式脚注、两组并列的方括号不动（照样送原文）
+    assert "[Link](http://x) und [Fußnote][1]" in sent and "[a] und [b]" in sent
+
+
 def test_finished_batches_are_cached_even_when_another_batch_fails(book, monkeypatch):
     cfg = config.load(book)
     cfg.output.mkdir(parents=True, exist_ok=True)
