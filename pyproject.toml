@@ -8,6 +8,8 @@ dependencies = [
     "pymupdf>=1.28.2,<2",   # 2.x 是大改版，验证通过前不放开（见 docs/dependencies.md）
     "markdown>=3.11.4",
     "weasyprint>=70,<71",   # 70 起才有 URLFetcher 类（排版只读本地文件靠它）；大版本常有破坏性变化，验证后再放开
+    # Word 里的 WMF/EMF 矢量图转 PNG。只有 macOS Intel 没有安装包：那里缺了它，这类图照旧略过
+    "metafile-render>=0.4.2,<0.5; sys_platform != 'darwin' or platform_machine != 'x86_64'",
 ]
 
 [project.optional-dependencies]

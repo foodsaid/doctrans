@@ -5,10 +5,14 @@
 XML 用标准库解析（不加载外部实体、不联网）。
 """
 import collections
+import posixpath
 import re
+import shutil
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+from . import metafile
 
 MAX_MEMBER = 32 * 1024 * 1024  # 单个 XML 最多读这么多字节（document.xml 比 EPUB 的单个正文文件大得多）
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -101,6 +105,77 @@ class Document:
     def sample_text(self, limit=200_000):
         """正文的纯文字，用于猜语言。"""
         return " ".join(_text(p) for p in self._body.iter(f"{{{W}}}p"))[:limit]
+
+
+# ---- 矢量图换成 PNG（MinerU 解析前） ----
+
+METAFILE = re.compile(r"word/media/[^/]+\.(?:wmf|emf)", re.I)
+RELS = re.compile(r"(?:.*/)?_rels/[^/]+\.rels")
+TARGET = re.compile(r'(\bTarget=")([^"]+)(")')
+PNG_DEFAULT = '<Default Extension="png" ContentType="image/png"/>'
+
+
+def rasterize_metafiles(src, dst):
+    """把 Word 包里的 WMF/EMF 图换成 PNG，写到 dst（MinerU 解不开这类图，见 metafile.py）。
+    关系文件里的引用跟着改，[Content_Types].xml 补上 PNG 类型，其它成员原样复制。
+    返回 (换掉的张数, 换不了的张数)；一张都没换时不写 dst。"""
+    with zipfile.ZipFile(src) as z:
+        infos = z.infolist()
+        taken = {i.filename for i in infos}
+        renamed, pngs, failed = {}, {}, 0
+        for info in infos:
+            if not METAFILE.fullmatch(info.filename):
+                continue
+            png = metafile.to_png(z.read(info), Path(info.filename).suffix) if info.file_size <= MAX_MEMBER else None
+            if png is None:
+                failed += 1
+                continue
+            stem = info.filename.rsplit(".", 1)[0]
+            new = next(n for n in (f"{stem}.png", *(f"{stem}_{k}.png" for k in range(1, len(taken) + 2)))
+                       if n not in taken)
+            taken.add(new)
+            renamed[info.filename], pngs[new] = new, png
+        if not renamed:
+            return 0, failed
+        with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as out:
+            for info in infos:
+                name = info.filename
+                if name in renamed:
+                    out.writestr(renamed[name], pngs[renamed[name]])
+                elif RELS.fullmatch(name) and info.file_size <= MAX_MEMBER:
+                    out.writestr(info, _retarget(name, z.read(info).decode("utf-8"), renamed))
+                elif name == "[Content_Types].xml" and info.file_size <= MAX_MEMBER:
+                    out.writestr(info, _content_types(z.read(info).decode("utf-8"), renamed))
+                else:
+                    with z.open(info) as f, out.open(info, "w") as g:
+                        shutil.copyfileobj(f, g)
+    return len(renamed), failed
+
+
+def _retarget(rels_name, text, renamed):
+    """关系文件里指向换掉的图的 Target 改成新文件名（相对路径以关系文件所属部件的目录为基准）。"""
+    base = posixpath.dirname(posixpath.dirname(rels_name))  # word/_rels/x.rels → word
+
+    def swap(m):
+        target = m.group(2)
+        if "://" in target:
+            return m.group(0)
+        part = target[1:] if target.startswith("/") else posixpath.normpath(posixpath.join(base, target))
+        if part not in renamed:
+            return m.group(0)
+        head = target.rsplit("/", 1)[0] + "/" if "/" in target else ""
+        return m.group(1) + head + posixpath.basename(renamed[part]) + m.group(3)
+    return TARGET.sub(swap, text)
+
+
+def _content_types(text, renamed):
+    """补上 PNG 的默认类型；指名换掉的图的 Override 去掉（新文件按扩展名取类型）。"""
+    for old in renamed:
+        text = re.sub(rf'<Override\b[^>]*PartName="/{re.escape(old)}"[^>]*/>', "", text, flags=re.I)
+    if not re.search(r'<Default\b[^>]*Extension="png"', text, re.I):
+        text = re.sub(r"<Types\b([^>]*?)(/?)>",
+                      lambda m: f"<Types{m.group(1)}>{PNG_DEFAULT}" + ("</Types>" if m.group(2) else ""), text, count=1)
+    return text
 
 
 # ---- MinerU 解析 Word 的 Markdown → 和 PDF 流程同样的 Markdown ----

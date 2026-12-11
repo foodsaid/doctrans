@@ -63,7 +63,7 @@ def _run(cfg, log, offline, status):
         document = office.Document(cfg.input)
         status.stage("解析")
         log(f"[{cfg.name}] 解析 Word")
-        raw = office.clean_markdown(parse_docx(cfg), document)
+        raw = office.clean_markdown(parse_docx(cfg, log), document)
         md = export_with_progress(raw)
         blocks = to_blocks(md, cfg.chapter_words, chapter_level=office.chapter_level(raw))
     else:
@@ -78,8 +78,9 @@ def _run(cfg, log, offline, status):
     issues = preflight.check(cfg, doc, blocks)
     if skipped:
         issues.append(("warn", "图片无法导出",
-                       "这些图片 MinerU 解不开（多为 Word 里的 WMF/EMF 矢量图），成品里没有它们。"
-                       "需要时请在原文档里把它们换成 PNG/JPEG 后重新解析（先 dt purge 清掉中间文件）。", skipped[:20]))
+                       "这些图片 MinerU 解不开（多为 Word 里转不了的 WMF/EMF 矢量图），成品里没有它们。"
+                       "需要时请在原文档里把它们换成 PNG/JPEG，删掉输出目录里的 source_all.md 和 images 后重跑"
+                       "（翻译缓存保留）。", skipped[:20]))
     preflight.write(cfg, issues)
     log(f"[{cfg.name}] 结构体检: {preflight.summary(issues)}" + ("（见 qa/preflight.md）" if issues else ""))
     if not offline and cfg.preflight == "stop" and any(level == "stop" for level, *_ in issues):
