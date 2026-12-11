@@ -1,4 +1,6 @@
 """用本地 MinerU 把 PDF / EPUB / Word 解析为 Markdown，并导出图片。只走本地模式，解析前检查隐私设置。"""
+import hashlib
+import json
 import re
 import subprocess
 import time
@@ -133,6 +135,7 @@ def export_pdf_images(cfg, md, on_progress=None, skipped=None):
     （MinerU 报 No active source file），在原位置重新生成一份（内容相同）再导出。"""
     copy = cfg.output / REPAIRED
     try:
+        md = formula_images(cfg, md)
         try:
             return export_images(cfg, md, on_progress, skipped)
         except RuntimeError as e:
@@ -141,6 +144,84 @@ def export_pdf_images(cfg, md, on_progress=None, skipped=None):
             return export_images(cfg, md, on_progress, skipped)
     finally:
         copy.unlink(missing_ok=True)
+
+
+PAGE = re.compile(r"^(<!-- page (\d+) of \d+ -->)$", re.M)
+FORMULA = re.compile(r"^\$\$\s*(.+?)\s*\$\$$", re.S)
+PLAIN_FORMULA = re.compile(r"^[\d\s.,:;()\-–—]+$")  # 只有数字和标点的「公式」：多是页码标签（「1 - 4」）
+FORMULA_CACHE = "formulas.json"
+
+
+def _squash(text):
+    return re.sub(r"\s+", "", text)
+
+
+def _doc_prefix(cfg, md):
+    """MinerU 文档库里这份 PDF 的定位前缀（doc:短号/tier:档位）。先从图片引用里取；没有图片时按解析过的文件
+    （原文件，或 MinerU 读不了原文件时重存的副本）的 SHA-256 推算，读一页试试对不对。找不到返回 None。"""
+    m = re.search(r"\(doc:([0-9a-f]+)/tier:(\w+)/", md)
+    if m:
+        return f"doc:{m.group(1)}/tier:{m.group(2)}"
+    page = PAGE.search(md)
+    if not page:
+        return None
+    page = page.group(2)
+    for path in (cfg.input, cfg.output / REPAIRED):
+        if not Path(path).exists() and not (Path(path).name == REPAIRED and repaired_pdf(cfg.input, path)):
+            continue
+        digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()[:7]
+        prefix = f"doc:{digest}/tier:standard"
+        if not _run([cfg.mineru, "read", f"{prefix}/page:{page}", "--no-marker"], QUICK).returncode:
+            return prefix
+    return None
+
+
+def _formula_block(cfg, prefix, page, position, formula):
+    """在页上找这个公式对应的 MinerU 块：先看它在页里的位置，再看前后两块（页尾的零碎文字有时并进上一块）。"""
+    want = _squash(formula)
+    for n in (position, position + 1, position - 1, position + 2, position - 2):
+        if n < 1:
+            continue
+        loc = f"{prefix}/page:{page}/block:{n}"
+        result = _run([cfg.mineru, "read", loc, "--no-marker"], QUICK)
+        if not result.returncode and _squash(result.stdout) == want:
+            return loc
+    return None
+
+
+def formula_images(cfg, md, log=None):
+    """PDF 里的行间公式（$$…$$）：WeasyPrint 不会排 LaTeX，改成从原书页面截的图（MinerU 按块导出），
+    原书怎么印就怎么显示，也不经过模型。只有数字和标点的「公式」还原成文字。对不上块的公式保留原样。
+    块号查过一次记在 formulas.json 里，续跑不再查。"""
+    from .structure import LATEX_TEXT, split_blocks
+    cache_path = cfg.output / FORMULA_CACHE
+    cache = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+    prefix, missing = False, 0
+    parts = PAGE.split(md)  # [页前内容, 页标记, 页号, 页内容, 页标记, 页号, 页内容, …]
+    for i in range(3, len(parts), 3):
+        page, blocks = int(parts[i - 1]), split_blocks(parts[i])
+        for position, block in enumerate(blocks, start=1):
+            m = FORMULA.match(block)
+            if not m or LATEX_TEXT.match(block):
+                continue
+            if PLAIN_FORMULA.match(m.group(1)):
+                parts[i] = parts[i].replace(block, m.group(1), 1)
+                continue
+            key = f"{page}:{hashlib.sha1(block.encode()).hexdigest()[:16]}"
+            if key not in cache:
+                if prefix is False:
+                    prefix = _doc_prefix(cfg, md)
+                cache[key] = _formula_block(cfg, prefix, page, position, m.group(0)) if prefix else None
+            if cache[key]:
+                parts[i] = parts[i].replace(block, f"![formula]({cache[key]})", 1)
+            else:
+                missing += 1
+    if cache:
+        cache_path.write_text(json.dumps(cache, ensure_ascii=False, indent=0), encoding="utf-8")
+    if missing and log:
+        log(f"[{cfg.name}] {missing} 个公式没对上 MinerU 的块，保留 LaTeX 原文")
+    del parts[2::3]  # 去掉页号分组，剩下 页前内容、页标记、页内容……
+    return "".join(parts)
 
 
 def parse_epub(cfg):

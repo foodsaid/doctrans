@@ -1,0 +1,110 @@
+"""公式：行间公式换成 MinerU 按块导出的原书截图，行内公式排成上下标文字。用伪 MinerU，不依赖真实服务。"""
+import json
+import subprocess
+
+from doctrans import parse, qa, render
+from doctrans.mathtext import inline_math, to_html
+
+from .test_guards import fake_mineru
+
+
+def test_inline_formulas_become_html_but_code_and_prices_do_not():
+    assert to_html(r"a _ {\theta} = \frac {1}{r} (r ^ {2})") == "a<sub>θ</sub> = 1/r (r<sup>2</sup>)"
+    assert to_html(r"\sqrt{x^2 + y^2} \leq \mathbf{V}_{1} \cos \gamma") == "√(x<sup>2</sup> + y<sup>2</sup>) ≤ V<sub>1</sub> cos γ"
+    assert to_html(r"\frac{a+b}{c}") == "(a+b)/c"
+    assert inline_math("坐标$(r,\\theta)$与 $F_x$。") == "坐标<var>(r,θ)</var>与 <var>F<sub>x</sub></var>。"   # 中文紧挨着也认
+    for text in ["costs $5 and $10", "`echo $HOME$x`", "```\nA=$a_b$\n```", "$$x$$"]:
+        assert inline_math(text) == text, text                                           # 价格、代码、行间公式不动
+    html_text = render.to_html("分量 $v_{r}$ 和 $v_\\theta$")
+    assert "<var>v<sub>r</sub></var>" in html_text and "<var>v<sub>θ</sub></var>" in html_text  # 排版白名单保留
+
+
+PAGE = """<!-- page 5 of 9 -->
+
+1 - 1
+
+Text with $F$.
+
+$$
+F _ {x} = m a _ {x}
+$$
+
+![Image block](doc:abc1234/tier:standard/page:5/block:4)
+
+$$
+1 - 4
+$$
+
+$$\\text{SELECT * FROM t}$$
+
+$$
+a _ {y} = \\frac {d ^ {2} y}{d t ^ {2}}
+$$
+
+<!-- page 6 of 9 -->
+
+$$
+r ^ {2} = K
+$$
+
+end
+"""
+
+
+def mineru_blocks(calls, shift=None):
+    """伪 MinerU：read 某页某块时返回该块的 Markdown；shift={页: 偏移} 模拟页尾零碎文字并进上一块导致的错位。"""
+    privacy = fake_mineru("managed", "disabled")
+    pages = {}
+    for part in PAGE.split("<!-- page ")[1:]:
+        number, body = part.split(" of 9 -->", 1)
+        pages[int(number)] = [b.strip() for b in body.strip().split("\n\n")]
+
+    def run(cmd, **kwargs):
+        if cmd[1] != "read":
+            return privacy(cmd, **kwargs)
+        calls.append(cmd[2])
+        page = int(cmd[2].split("/page:")[1].split("/")[0])
+        if "/block:" not in cmd[2]:
+            return subprocess.CompletedProcess(cmd, 0, stdout="\n\n".join(pages[page]), stderr="")
+        n = int(cmd[2].rsplit(":", 1)[1]) + (shift or {}).get(page, 0)
+        blocks = pages[page]
+        text = blocks[n - 1] if 1 <= n <= len(blocks) else ""
+        return subprocess.CompletedProcess(cmd, 0 if text else 1, stdout=text, stderr="" if text else "Error: no block")
+    return run
+
+
+def cfg_for(tmp_path, name="work"):
+    out = tmp_path / name
+    out.mkdir()
+    return type("Cfg", (), {"output": out, "input": tmp_path / "x.pdf", "mineru": "mineru", "name": "t"})()
+
+
+def test_display_formulas_become_block_images_with_a_cache(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(parse.subprocess, "run", mineru_blocks(calls))
+    cfg = cfg_for(tmp_path)
+    md = parse.formula_images(cfg, PAGE)
+    assert "![formula](doc:abc1234/tier:standard/page:5/block:3)" in md
+    assert "![formula](doc:abc1234/tier:standard/page:5/block:7)" in md
+    assert "![formula](doc:abc1234/tier:standard/page:6/block:1)" in md
+    assert "\n1 - 4\n" in md and "$$\n1 - 4" not in md                                  # 只有数字的「公式」还原成文字
+    assert "$$\\text{SELECT * FROM t}$$" in md                                           # 被认成公式的代码另有处理
+    assert "Text with $F$." in md and md.count("<!-- page") == 2                         # 行内公式和页标记不动
+    assert json.loads((cfg.output / "formulas.json").read_text(encoding="utf-8"))
+    calls.clear()
+    assert parse.formula_images(cfg, PAGE) == md and calls == []                          # 续跑：查过的不再查
+
+
+def test_formula_blocks_are_found_when_numbering_is_off_and_left_alone_when_missing(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(parse.subprocess, "run", mineru_blocks(calls, shift={5: -1}))   # MinerU 的块号比位置小 1
+    md = parse.formula_images(cfg_for(tmp_path), PAGE)
+    assert "page:5/block:4)" in md and "page:5/block:8)" in md
+    monkeypatch.setattr(parse.subprocess, "run", mineru_blocks(calls, shift={5: 9, 6: 9}))  # 对不上：保留 LaTeX
+    md = parse.formula_images(cfg_for(tmp_path, "other"), PAGE)
+    assert "F _ {x} = m a _ {x}" in md and "![formula]" not in md
+
+
+def test_formula_paragraphs_are_not_reported_as_untranslated():
+    zh = ["$$\nF = ma\n$$", "轨道方程 $\\Gamma = \\frac{a(1 - \\epsilon^2)}{1 + \\epsilon \\cos \\theta} = \\frac{p}{1 + \\epsilon \\cos \\theta}$ 偏心率"]
+    assert qa.untranslated(zh, zh) == []

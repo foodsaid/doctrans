@@ -135,7 +135,8 @@ doctrans render configs/xxx.toml                   # 改了样式后只重排版
 - 截图里的界面文字保持原文；页码与原书不对应。
 - PDF 的标题层级靠编号（`3.1`、`3.1.1`）、PDF 书签或印刷的目录页确定；三样都没有的 PDF 只能认出带编号的标题。EPUB 和 Word 沿用文档里原有的标题层级。
 - 代码块原样保留、不翻译；表格识别偶有缺漏，数据表格请对照原文。
-- 处理 PDF、EPUB 和 Word（.docx）（EPUB 和 Word 整份翻译、标题按原有层级，见[手册 4.1、4.2](docs/manual.md)；成品仍是 PDF 和 Markdown，不回写 Word；旧 .doc 先另存为 .docx）。PPTX/XLSX 应直接改原文件中的文字（python-pptx、openpyxl），计划另做。
+- 扫描件走 OCR，已用一份公开的老讲义验证，但识别质量因扫描而异，请抽查。PDF 里的行间公式排成原书截图（不翻译、不重排），行内公式排成上下标文字。双栏排版未验证。
+- 处理 PDF、EPUB 和 Word（.docx）（EPUB 和 Word 整份翻译、标题按原有层级，见[手册 4.1、4.2](docs/manual.md)；成品是 PDF 和 Markdown，EPUB 另有一份中文 EPUB；不回写 Word；旧 .doc 先另存为 .docx）。PPTX/XLSX 应直接改原文件中的文字（python-pptx、openpyxl），计划另做。
 
 ## 规模参考
 
