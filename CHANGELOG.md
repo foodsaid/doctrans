@@ -21,6 +21,10 @@
 
 - Word（.docx）输入：`dt "手册.docx"`、`dt inbox` 和 `doctrans inspect` 都认 .docx。和 EPUB 一样交给本机 MinerU 的 `flash` 档整份解析（不用模型，解析前照常做隐私检查），标题按 Word 原有的标题样式分级，成品是 `zh.pdf`、`bi.pdf` 和 `zh.md`。开本取文档的页面尺寸；MinerU 追加在正文末尾的页眉页脚文字丢掉；标题和图注外的整段粗体去掉。生成配置时从元数据读书名和语言，从「标题 1」样式的段落认章节词。只支持 .docx，旧 .doc 需先另存。
 
+### 修改
+
+- 容器方式：Ollama 网关（`ollama-gateway`）改为 `restart: unless-stopped`，机器或 Docker 重启后自动起来，不用每次先手动 `up`。手册补上网关方式下的启动命令。
+
 ### 修复
 
 - 直接指定旧版 Word（.doc）等不支持的文件时，不再报 PyMuPDF 的打开错误，而是说明只支持哪些格式。

@@ -195,6 +195,8 @@ $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
    docker compose up -d ollama && docker compose run --rm --entrypoint python doctrans /opt/check/isolation_check.py --expect-ollama
    ```
 
+   网关方式（`COMPOSE_PROFILES=ollama-gateway`）把第一条里的 `ollama` 换成 `ollama-gateway`。不要在网关方式下 `up -d ollama`：点名启动会绕过 profile，多起一份占显卡的 Ollama。
+
    ```bash
    docker compose run --rm doctrans doctor
    ```
@@ -213,7 +215,7 @@ $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
 
 - 书的配置不用改：容器里用 `DOCTRANS_LLM_URL` 把模型地址统一指向 `http://ollama:11434`，并用 `DOCTRANS_MINERU_BIN=mineru` 覆盖配置里可能指向宿主机的 `[mineru] bin`。
 - 下载新的 Ollama 模型：临时启动宿主机服务 `sudo systemctl start ollama && ollama pull 模型名 && sudo systemctl stop ollama`，再 `docker compose restart ollama`。
-- Ollama 在局域网另一台机器上时：`.env` 里改 `COMPOSE_PROFILES=ollama-gateway` 并设 `OLLAMA_UPSTREAM=IP:11434`。网关只转发到这一个地址。
+- Ollama 在局域网另一台机器上时：`.env` 里改 `COMPOSE_PROFILES=ollama-gateway` 并设 `OLLAMA_UPSTREAM=IP:11434`。网关只转发到这一个地址。网关设了 `restart: unless-stopped`：`up -d ollama-gateway` 一次之后，机器或 Docker 重启时会自动起来；不用了就 `docker compose stop ollama-gateway`。
 - `~/.mineru` 必须只有你自己可写（`chmod 700 ~/.mineru`），否则 MinerU 拒绝启动。
 - 前台命令把实时输出显示在当前终端，完整日志写入 `work/<书名>/run.log`。可以另开一个 `docker compose run --rm doctrans status` 查看运行中的任务：别的容器里的任务按锁文件心跳判断（每分钟刷新，3 分钟没刷新才算已退出）。要停任务，到运行它的终端按 Ctrl+C，或 `docker stop` 那个容器。
 - 完成通知的桌面弹窗在容器里不可用。
