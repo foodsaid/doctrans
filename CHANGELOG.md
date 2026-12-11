@@ -17,6 +17,8 @@
 
 ## [未发布]
 
+## [0.7.0] - 2026-12-11
+
 ### 新增
 
 - Word（.docx）输入：`dt "手册.docx"`、`dt inbox` 和 `doctrans inspect` 都认 .docx。和 EPUB 一样交给本机 MinerU 的 `flash` 档整份解析（不用模型，解析前照常做隐私检查），标题按 Word 原有的标题样式分级，成品是 `zh.pdf`、`bi.pdf` 和 `zh.md`。开本取文档的页面尺寸；MinerU 追加在正文末尾的页眉页脚文字丢掉；标题和图注外的整段粗体去掉。生成配置时从元数据读书名和语言，从「标题 1」样式的段落认章节词。只支持 .docx，旧 .doc 需先另存。
@@ -29,7 +31,7 @@
 
 - 直接指定旧版 Word（.doc）等不支持的文件时，不再报 PyMuPDF 的打开错误，而是说明只支持哪些格式。
 - Word 里有 MinerU 解不开的内嵌图片（如 WMF/EMF）时，不再整份失败：这些图片略过，记在 `qa/preflight.md`。
-- Word 里的 WMF/EMF 矢量图不再丢失：MinerU 4.4.0 把只写了窗口范围的 WMF（PowerPoint 贴进来的幻灯片图多是这样）缩成一个像素、不画其中的截图，导出时又报错略过。现在解析前先把这类图转成 PNG（修正上述两处，Symbol 字体的「©」等也改对），MinerU 解析的是换过图的副本。三个平台都用 metafile-render 自己的回放渲染（不用 Windows 的 GDI），结果一致。
+- Word 里的 WMF/EMF 矢量图不再丢失：MinerU 4.4.0 把只写了窗口范围的 WMF（PowerPoint 贴进来的幻灯片图多是这样）缩成一个像素、不画其中的截图，导出时又报错略过。现在解析前先把这类图转成 PNG（修正上述两处，Symbol / Wingdings 字体的「©」「•」等也改对），MinerU 解析的是换过图的副本。三个平台都用 metafile-render 自己的回放渲染（不用 Windows 的 GDI），结果一致。
 - Windows：`status.json` 正被读取（`dt status`、杀毒软件扫描）时，写进度不再失败，也不会因此中断翻译：替换文件失败时短暂重试，仍不行就跳过这一次更新。
 
 ### 依赖
@@ -38,6 +40,7 @@
 
 ### 升级须知
 
+- 新增了依赖 metafile-render：本机安装的，升级后按 README 用 `requirements.txt` 重新安装一次依赖；容器方式重新构建镜像。
 - 已经翻过、矢量图被略过的 Word 文档：删掉输出目录里的 `source_all.md` 和 `images/` 后重跑即可补上图片，翻译缓存不失效。
 
 ## [0.6.0] - 2026-12-09
