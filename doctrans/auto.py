@@ -65,7 +65,7 @@ def resolve(arg):
             return hits
         if len(hits) > 1:
             names = "\n".join(f"  {q.name}" for q in hits)
-            raise SystemExit(f"「{arg}」匹配到多个文件，请写得更具体：\n{names}")
+            raise SystemExit(f"「{arg}」匹配到多个文件，请写得更具体（同一本书有几种格式时加上扩展名）：\n{names}")
     raise SystemExit(f"找不到「{arg}」：当前目录和 {home() / 'inbox'} 里都没有")
 
 
@@ -101,18 +101,18 @@ def guess_domain(pdf):
 def ensure_config(pdf, log=print):
     """已有配置就沿用；没有就生成（界面名称中文带原文，带上 glossary/common），有书后索引时自动生成术语表。"""
     from .glossary import build
-    from .inspect_pdf import inspect, suggest
+    from .inspect_pdf import _configured_input, inspect, suggest
     existing = find_config(pdf)
     if existing:
         return existing
     ws = home()
-    name = Path(pdf).stem.strip() or "doc"
-    n = 2
-    while (ws / "configs" / f"{name}.toml").exists():  # 同名但不是同一个文件
-        name = f"{Path(pdf).stem.strip()} ({n})"
-        n += 1
-    path = inspect(pdf, ws / "configs", name=name, domain=guess_domain(pdf), ui_labels="both",
-                   extra_glossaries=[ws / "glossary" / "common"])
+    base = Path(pdf).stem.strip() or "doc"
+    # 同一本书的另一种格式已有配置（同名、扩展名不同）：共用它的术语表（EPUB、Word 没法从索引生成）
+    sibling = _configured_input(ws / "configs" / f"{base}.toml")
+    shared = [ws / "glossary" / base] if sibling and sibling.suffix.lower() != Path(pdf).suffix.lower() else []
+    path = inspect(pdf, ws / "configs", name=base, domain=guess_domain(pdf), ui_labels="both",
+                   extra_glossaries=[*shared, ws / "glossary" / "common"])
+    name = path.stem
     # EPUB 的索引是链接列表、Word 没有页码，暂不抽术语
     index = None if epub.is_epub(pdf) or office.is_docx(pdf) else suggest(fitz.open(pdf))[1]
     glossary_dir = ws / "glossary" / name

@@ -14,6 +14,7 @@ One folder per document:
 |---|---|
 | `zh.pdf` | Chinese edition: original page size (Word: the document's page size; EPUB: 6×9 in by default; configurable), generated table of contents with page numbers, three-level bookmarks, the original figures |
 | `bi.pdf` | Bilingual edition, paragraph by paragraph (source in grey above, Chinese below) |
+| `zh.epub` | Only for EPUB input: a Chinese EPUB, one file per chapter, with a table of contents and the original cover, for phones and e-readers |
 | `zh.md` | The translation as clean Markdown, ready for a knowledge base |
 | `qa/report.md` | Quality report: leftover markup in the PDF, paragraphs that look untranslated, glossary deviations, page and bookmark counts, sample page screenshots |
 | `qa/preflight.md` | Structure check run before any model call: unrecognised captions, missing headings, headers cutting paragraphs, prose taken for code, leftover page furniture |

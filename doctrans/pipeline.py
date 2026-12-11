@@ -7,7 +7,7 @@ import time
 
 import pymupdf as fitz
 
-from . import epub, figures, office, preflight, progress, qa
+from . import epub, epub_out, figures, office, preflight, progress, qa
 from .parse import export_images, parse_docx, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
@@ -105,7 +105,7 @@ def _run(cfg, log, offline, status):
     blocks, zh = listify([p[0] for p in pairs]), listify([p[1] for p in pairs])
     (cfg.output / "zh.md").write_text("\n\n".join(zh) + "\n", encoding="utf-8")
 
-    status.stage("排版", total=2 if cfg.bilingual else 1)
+    status.stage("排版", total=(2 if cfg.bilingual else 1) + (book is not None))
     log(f"[{cfg.name}] 排版")
     if cfg.page_size:
         page_size = tuple(cfg.page_size)
@@ -148,7 +148,26 @@ def _run(cfg, log, offline, status):
                cfg.name, page_size, (cfg.font_regular, cfg.font_bold),
                toc_headings=toc_headings, is_epub=native)
         status.advance()
+    if book is not None:  # EPUB 输入：另出一份中文 EPUB，在手机和阅读器上读
+        cover_file = next(cfg.output.glob("images/epub_cover.*"), None) if cover else None
+        epub_out.write(cfg.output / "zh.epub", epub_chapters(blocks, zh, n_front, chapter), book.title or cfg.name,
+                       cfg.output / "images", authors=book.authors, cover=cover_file,
+                       source_id=epub_out.source_id(cfg.input))
+        status.advance()
 
     status.stage("质检")
     report = qa.report(cfg, blocks, zh, load_glossary(cfg.glossaries))
     log(f"[{cfg.name}] 完成: {cfg.output}（质检: {report}）")
+
+
+def epub_chapters(blocks, zh, n_front, chapter):
+    """译文按章切开 [(章名, Markdown)]：第一章之前的前置内容一份，之后每遇到章标题另起一份。
+    原文没有认出章标题时按一级标题切。"""
+    starts = [i for i in range(n_front, len(blocks)) if chapter.match(blocks[i])] \
+        or [i for i in range(n_front, len(blocks)) if blocks[i].startswith("# ")]
+    if not starts or starts[0] != n_front:
+        starts = [n_front, *starts]
+    parts = [("前言", zh[:n_front])] if n_front else []
+    parts += [("", zh[a:b]) for a, b in zip(starts, [*starts[1:], len(zh)])]
+    return [(name, "\n\n".join(items)) for name, items in parts if items]
+

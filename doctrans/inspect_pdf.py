@@ -5,6 +5,7 @@ import glob
 import json
 import os
 import re
+import tomllib
 from pathlib import Path
 
 import pymupdf as fitz
@@ -134,14 +135,47 @@ def inspect_docx(path, configs_dir, name=None, domain="", ui_labels=None, extra_
                         pages_block="# Word 整份翻译（没有页码范围）；开本默认取文档页面，可在 [render] page_size 改\n")
 
 
+def _configured_input(path):
+    """配置里 input 指向的文件（按配置所在目录解析）。读不出来时返回 None。"""
+    try:
+        with open(path, "rb") as f:
+            raw = tomllib.load(f)
+        return (path.parent / raw["input"]).resolve()
+    except (OSError, KeyError, TypeError, tomllib.TOMLDecodeError):
+        return None
+
+
+def config_name(pdf, configs_dir, base):
+    """配置名（也是输出目录名、术语表目录名）。已有同名配置指向别的文件时另起名字：
+    同一本书的另一种格式叫「名字 (epub)」，同格式的不同文件叫「名字 (2)」……
+    返回 (名字, 是否已有指向这个文件的配置)。"""
+    real = Path(pdf).resolve()
+    fmt = real.suffix.lower().lstrip(".")
+    spaced = not re.fullmatch(r"[a-z0-9-]+", base)  # 自动生成的短名（slug）用连字符，书名用括号
+    numbered = [f"{base} ({n})" if spaced else f"{base}-{n}" for n in range(2, 1000)]
+    first = _configured_input(Path(configs_dir) / f"{base}.toml")
+    other_format = first is not None and first != real and first.suffix.lower() != real.suffix.lower()
+    by_format = [f"{base} ({fmt})" if spaced else f"{base}-{fmt}"] if other_format else []
+    for name in [base, *by_format, *numbered]:
+        path = Path(configs_dir) / f"{name}.toml"
+        if not path.exists():
+            return name, False
+        if _configured_input(path) == real:
+            return name, True
+    raise SystemExit(f"{Path(pdf).name}：同名配置太多，请改文件名")
+
+
 def write_config(pdf, configs_dir, name, domain, ui_labels, extra_glossaries, lang, words, headings, pages_block):
-    slug = name or re.sub(r"[^A-Za-z0-9]+", "-", pdf.stem).strip("-").lower()[:40] or "doc"
+    base = name or re.sub(r"[^A-Za-z0-9]+", "-", pdf.stem).strip("-").lower()[:40] or "doc"
     configs_dir = Path(configs_dir).resolve()
     configs_dir.mkdir(parents=True, exist_ok=True)
+    slug, existing = config_name(pdf, configs_dir, base)
     out = configs_dir / f"{slug}.toml"
-    if out.exists():
+    if existing:
         print(f"  已存在 {out}，未覆盖")
         return out
+    if slug != base:
+        print(f"  已有同名配置（另一个文件），这份叫「{slug}」")
     rel = lambda p: Path(os.path.relpath(p, configs_dir)).as_posix()
     _, default_words, figure_word = LANGS[lang]
     q = lambda s: json.dumps(s, ensure_ascii=False)  # TOML 基本字符串：引号、反斜杠要转义
