@@ -60,6 +60,8 @@ services:
   ollama-gateway:
     <<: *hardening
     profiles: [ollama-gateway]
+    # 网关无状态、只占几 MB 内存；doctrans 每次 run 都要靠它连模型，所以随 Docker 自动起来，重启后不用手动 up
+    restart: unless-stopped
     image: alpine/socat:1.8.1.3@sha256:0e7fa20211dba39c1759e602901c4b0121a17ab626cdce7f2c001ad73a5f6771
     user: "65534:65534"
     command: ["TCP-LISTEN:11434,fork,reuseaddr", "TCP:${OLLAMA_UPSTREAM:-ollama-upstream-not-set:11434}"]
