@@ -174,15 +174,33 @@ def ask_json(url, model, system, user, timeout=900, allow_remote=False, key=None
 
 # 中文右引号后面直接是对象结尾：收尾的 JSON 引号被写成了「”」
 CHINESE_CLOSING_QUOTE = re.compile(r"”(\s*\})")
+# 正文结尾的「]」被写到 JSON 引号外面、丢了「}」：「。"], {」「。"]]」「。"]}]」
+BRACKET_AFTER_QUOTE = re.compile(r'(?<!\\)"\]\s*\}?(?=\s*(?:,\s*\{|\]\s*$))')
+# 反斜杠加一个字符；JSON 只认 \" \\ \/ \b \f \n \r \t \u
+ESCAPE = re.compile(r"\\(.)", re.S)
+
+
+def _double_invalid_escape(m):
+    return m.group(0) if m.group(1) in '"\\/bfnrtu' else "\\" + m.group(0)
+
+
+def repair_json(text):
+    """小模型几种重试也改不掉的写法，逐个补回去。只在解析失败后才用。"""
+    text = CHINESE_CLOSING_QUOTE.sub(r'”"\1', text)
+    text = BRACKET_AFTER_QUOTE.sub(']"}', text)
+    return ESCAPE.sub(_double_invalid_escape, text)
 
 
 def loads_lenient(text):
-    """解析模型回复的 JSON。原文以弯引号结尾（…“army.”）时，小模型常把收尾的 JSON 引号写成中文右引号（「。”}」），
-    temperature 0 下重试也一样。解析失败时补上漏掉的引号再试一次；补了还不行就报原来的错。合法的回复不做任何改动。"""
+    """解析模型回复的 JSON。temperature 0 下小模型有几种固定的坏写法，重试输出也一样：
+    - 原文以弯引号结尾（…“army.”）时，把收尾的 JSON 引号写成中文右引号（「。”}」）；
+    - 原文以没配对的「]」结尾时，把它写到 JSON 引号外面（「。"], {」）；
+    - 把原文的 Markdown 转义（「\\$」）原样抄进字符串，成了非法转义。
+    解析失败时修补后再试一次；补了还不行就报原来的错。合法的回复不做任何改动。"""
     try:
         return json.loads(text)
     except ValueError as e:
-        fixed = CHINESE_CLOSING_QUOTE.sub(r'”"\1', text)
+        fixed = repair_json(text)
         if fixed == text:
             raise
         try:

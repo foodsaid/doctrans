@@ -94,6 +94,24 @@ def test_valid_reply_with_a_chinese_quote_before_a_brace_is_left_alone(monkeypat
     assert ask_with_reply(monkeypatch, ok) == [{"i": 0, "zh": "公式 {“x”} 与 “y”}"}]
 
 
+def test_reply_putting_a_closing_bracket_after_the_quote_is_repaired(monkeypatch):
+    """原文以没配对的「]」结尾（[…ff. 1, 2.] ]、两段批注并在一起）时，拆不掉外层方括号，
+    小模型把正文的「]」写到 JSON 引号外面，还丢了「}」：「。"], {」。"""
+    middle = '[{"i": 0, "zh": "[注：见第二卷。"], {"i": 1, "zh": "第二段。"}]'
+    assert ask_with_reply(monkeypatch, middle) == [{"i": 0, "zh": "[注：见第二卷。]"}, {"i": 1, "zh": "第二段。"}]
+    last = '[{"i": 0, "zh": "第一段。"}, {"i": 1, "zh": "[注：见第二卷。"]]'
+    assert ask_with_reply(monkeypatch, last) == [{"i": 0, "zh": "第一段。"}, {"i": 1, "zh": "[注：见第二卷。]"}]
+    kept_brace = '[{"i": 0, "zh": "[注：见第二卷。"]}]'
+    assert ask_with_reply(monkeypatch, kept_brace) == [{"i": 0, "zh": "[注：见第二卷。]"}]
+
+
+def test_reply_copying_a_markdown_escape_is_repaired(monkeypatch):
+    """原文里的 Markdown 转义（pandoc 写的「\\$1」）被原样抄进 JSON 字符串，成了非法转义「\\$」。
+    补成「\\\\$」，译文和原文一样保留「\\$」；合法的转义不动。"""
+    reply = '[{"i": 0, "zh": "小额捐款（\\$1 到 \\$5,000）\\n第二行，路径 C:\\\\x"}]'
+    assert ask_with_reply(monkeypatch, reply) == [{"i": 0, "zh": "小额捐款（\\$1 到 \\$5,000）\n第二行，路径 C:\\x"}]
+
+
 def test_reply_that_repair_cannot_fix_still_fails(monkeypatch):
     with pytest.raises(ValueError):
         ask_with_reply(monkeypatch, '[{"i": 0, "zh": "缺了引号}]')
