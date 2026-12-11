@@ -8,7 +8,7 @@ import time
 import pymupdf as fitz
 
 from . import epub, epub_out, figures, layout, office, preflight, progress, qa
-from .parse import export_images, parse_docx, parse_epub, parse_pdf
+from .parse import export_images, export_pdf_images, parse_docx, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
 from .structure import chapter_pattern, listify, printed_contents, to_blocks
@@ -40,9 +40,9 @@ def _run(cfg, log, offline, status):
 
     skipped = []
 
-    def export_with_progress(raw):
+    def export_with_progress(raw, export=export_images):
         status.stage("导出图片")
-        md = export_images(cfg, raw, lambda done, total: status.update(done=done, total=total), skipped)
+        md = export(cfg, raw, lambda done, total: status.update(done=done, total=total), skipped)
         if skipped:
             log(f"[{cfg.name}] {len(skipped)} 张图片 MinerU 无法导出，已略过（见 qa/preflight.md）")
         return md
@@ -72,7 +72,7 @@ def _run(cfg, log, offline, status):
         cover, pages = figures.cover(doc, pages, cfg.output)
         status.stage("解析")
         log(f"[{cfg.name}] 解析 {pages}")
-        md = export_with_progress(parse_pdf(cfg, pages, log)) if pages else ""
+        md = export_with_progress(parse_pdf(cfg, pages, log), export_pdf_images) if pages else ""
         outline = doc.get_toc() if cfg.headings == "bookmarks" else None
         if cfg.headings == "contents":  # 没有书签：用印刷目录定标题层级
             outline, md = printed_contents(md)
