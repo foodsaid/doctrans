@@ -33,6 +33,22 @@ def language_of(sample):
     return max(LANGS, key=lambda lang: sum(words[w] for w in LANGS[lang][0]))
 
 
+GARBLED = 0.5  # 文字层「像词」的比例低于这个值，就当乱码
+WORD_TOKEN = re.compile(r"^[^\W\d_]{2,}[.,;:!?)]*$")  # 由字母组成的词（可带句末标点）
+
+
+def text_layer_quality(doc, samples=40):
+    """文字层里「像词」的片段所占比例（抽样页的中位数）。正常排版的书在 0.85 以上；扫描件自带的 OCR 层
+    认错时满是「_'"」「=.'(:+_-)」这类碎片，比例很低。抽样页都没什么字时返回 None。"""
+    step = max(1, doc.page_count // samples)
+    scores = []
+    for i in range(0, doc.page_count, step):
+        tokens = doc[i].get_text().split()
+        if len(tokens) >= 30:
+            scores.append(sum(bool(WORD_TOKEN.match(t)) for t in tokens) / len(tokens))
+    return sorted(scores)[len(scores) // 2] if scores else None
+
+
 def contents_page(doc, limit=15):
     """没有书签时找印刷目录页：前 limit 页里有「Contents / Inhalt …」标题、且至少 5 行是页码或以页码结尾的页。
     返回 (页索引, 条目是否带编号)，找不到返回 None。"""
@@ -119,8 +135,12 @@ def inspect(pdf, configs_dir, name=None, domain="", ui_labels=None, extra_glossa
     rect = doc[doc.page_count // 2].rect
     print(f"{pdf.name}: {doc.page_count} 页，有文字层 {with_text} 页，开本 {rect.width:.0f}×{rect.height:.0f}pt，"
           f"书签 {len(doc.get_toc())} 条，语言 {lang}")
+    quality = text_layer_quality(doc) if with_text >= doc.page_count * 0.8 else None
     if with_text < doc.page_count * 0.8:
         print("  注意: 多数页没有文字层（扫描件），MinerU 会走 OCR，速度慢、需抽查识别质量")
+    elif quality is not None and quality < GARBLED:
+        print(f"  注意: 文字层像是乱码（像词的片段只占 {quality:.0%}，正常的书在 85% 以上），多半是扫描件自带的 OCR 层。"
+              "这样的书按扫描件对待：速度慢、需抽查识别质量；语言、章节词、目录页的自动判断也可能不准，请核对")
     if headings == "contents":
         print("  没有书签：按印刷目录定标题层级（headings = \"contents\"）；目录里没列的标题排成最低一级")
     index_note = f"{index[0]}-{index[1]}" if index else "未识别"

@@ -78,3 +78,21 @@ def test_no_bookmark_deck_gets_chapters_from_printed_contents(tmp_path):
     blocks = to_blocks(md, words, outline, furniture=layout.furniture(doc, range(doc.page_count)))
     assert [b for b in blocks if b.startswith("#")] == ["# 1 Introduction", "# 2 Market Research", "# 3 Licensing"]
     assert blocks.count("Body text on page 5.") == 1 and len(blocks) == 6
+
+
+def test_garbled_ocr_text_layer_is_reported(tmp_path, capsys):
+    """扫描件自带的 OCR 层认错时满是符号碎片：inspect 要提示按扫描件对待，正常文字层不提示。"""
+    from doctrans.inspect_pdf import inspect, text_layer_quality
+    garbled, clean = fitz.open(), fitz.open()
+    junk = "_'\" =.'(:+_-) ._ \\_ k_ -._ 1o / -1 V'_ (_**) =1--_ M_\\ l \"-k--_-) _-_f_-t--_ " * 3
+    prose = "The pressure ratio across a shock wave depends on the Mach number of the free stream flow. " * 3
+    for doc, text in ((garbled, junk), (clean, prose)):
+        for _ in range(6):
+            doc.new_page().insert_textbox(fitz.Rect(50, 50, 550, 700), text, fontsize=10)
+    assert text_layer_quality(garbled) < 0.5 < 0.85 < text_layer_quality(clean)
+    garbled.save(tmp_path / "scan.pdf")
+    clean.save(tmp_path / "book.pdf")
+    inspect(tmp_path / "scan.pdf", tmp_path / "configs")
+    assert "文字层像是乱码" in capsys.readouterr().out
+    inspect(tmp_path / "book.pdf", tmp_path / "configs")
+    assert "乱码" not in capsys.readouterr().out
