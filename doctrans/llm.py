@@ -169,7 +169,26 @@ def ask_json(url, model, system, user, timeout=900, allow_remote=False, key=None
     m = re.search(r"\[.*\]", content, re.S)
     if not m:
         raise ValueError("回复里没有 JSON 数组")
-    return json.loads(m.group(0))
+    return loads_lenient(m.group(0))
+
+
+# 中文右引号后面直接是对象结尾：收尾的 JSON 引号被写成了「”」
+CHINESE_CLOSING_QUOTE = re.compile(r"”(\s*\})")
+
+
+def loads_lenient(text):
+    """解析模型回复的 JSON。原文以弯引号结尾（…“army.”）时，小模型常把收尾的 JSON 引号写成中文右引号（「。”}」），
+    temperature 0 下重试也一样。解析失败时补上漏掉的引号再试一次；补了还不行就报原来的错。合法的回复不做任何改动。"""
+    try:
+        return json.loads(text)
+    except ValueError as e:
+        fixed = CHINESE_CLOSING_QUOTE.sub(r'”"\1', text)
+        if fixed == text:
+            raise
+        try:
+            return json.loads(fixed)
+        except ValueError:
+            raise e from None
 
 
 def warmup(url, model, allow_remote=False, key=None, log=print, timeout=900):

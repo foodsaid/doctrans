@@ -74,6 +74,31 @@ def test_persistent_model_failure_stops_after_the_retry_budget(monkeypatch):
     assert sum(slept) >= llm.RETRY_BUDGET and max(slept) <= 120
 
 
+def ask_with_reply(monkeypatch, reply):
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: reply)
+    return llm.ask_json("http://localhost:11434/v1/chat/completions", "m", "s", "u", log=quiet)
+
+
+def test_reply_closing_a_string_with_a_chinese_quote_is_repaired(monkeypatch):
+    """原文以弯引号结尾（…“army.”）时，小模型常把收尾的 JSON 引号也写成中文右引号：「。”}」。
+    temperature 0 下每次重试输出都一样，以前整段只能保留原文。"""
+    single = '[{"i": 0, "zh": "形成一支“军队”。”}]'
+    assert ask_with_reply(monkeypatch, single) == [{"i": 0, "zh": "形成一支“军队”。”"}]
+    batch = '[{"i": 0, "zh": "他说：“好。”}, {"i": 1, "zh": "正常的一段。"}]'
+    assert ask_with_reply(monkeypatch, batch) == [{"i": 0, "zh": "他说：“好。”"}, {"i": 1, "zh": "正常的一段。"}]
+
+
+def test_valid_reply_with_a_chinese_quote_before_a_brace_is_left_alone(monkeypatch):
+    """修补只在解析失败时才用：本来合法的回复（字符串里恰好有「”}」）原样返回。"""
+    ok = '[{"i": 0, "zh": "公式 {“x”} 与 “y”}"}]'
+    assert ask_with_reply(monkeypatch, ok) == [{"i": 0, "zh": "公式 {“x”} 与 “y”}"}]
+
+
+def test_reply_that_repair_cannot_fix_still_fails(monkeypatch):
+    with pytest.raises(ValueError):
+        ask_with_reply(monkeypatch, '[{"i": 0, "zh": "缺了引号}]')
+
+
 def test_finished_batches_are_cached_even_when_another_batch_fails(book, monkeypatch):
     cfg = config.load(book)
     cfg.output.mkdir(parents=True, exist_ok=True)
