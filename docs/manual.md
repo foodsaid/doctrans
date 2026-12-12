@@ -587,7 +587,7 @@ model = "qwen4"
 
 - 只能写 `[llm]`（`url`、`model`、`batch`、`parallel`、`allow_remote`、`api_key_env`）、`[render]`（`bilingual`、`font_regular`、`font_bold`）、`[mineru]`（`bin`）、`[qa]`（`preflight`）。写了页码、语言这类每本书的设置，或者字段名拼错，会停下并指出来，不会悄悄不生效。
 - 优先级从高到低：环境变量（`DOCTRANS_LLM_URL`、`DOCTRANS_MINERU_BIN`）、这本书的配置、`doctrans.toml`、程序默认值。书的配置里写了哪个字段，只覆盖那一个。
-- 自动生成的新书配置不再写 `model`，跟着 `doctrans.toml` 走。0.9.0 以前生成的配置里写着 `model = "qwen3.8:27b"`，会继续用它；`dt setup` 会把这些书列出来，要跟默认走就删掉那一行。
+- 自动生成的新书配置不再写 `model`，跟着 `doctrans.toml` 走。0.9.0 及以前生成的配置里写着 `model = "qwen3.8:27b"`，会继续用它；`dt setup` 会把这些书列出来，要跟默认走就删掉那一行。
 - Ollama 里不带标签的名字就是 `:latest`：写 `qwen4` 和 `qwen4:latest` 一样。
 
 `ui_labels` 怎么选：
