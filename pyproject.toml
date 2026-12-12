@@ -1,6 +1,6 @@
 [project]
 name = "doctrans"
-version = "0.8.0"
+version = "0.9.0"
 description = "本地批量翻译长篇 PDF（书、手册）为中文，并按原书版式重排"
 license = "AGPL-3.0-only"
 requires-python = ">=3.11"
