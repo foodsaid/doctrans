@@ -158,3 +158,21 @@ def test_technical_books_list_items_bold_ui_labels_and_product_names():
     found = names.candidates(blocks, "English")
     assert "Furthermore" not in found and "We’ve" not in found and "Finish" not in found
     assert "SAP Gateway" in found and "Gateway" not in found
+
+
+def test_kept_quotations_in_another_language_are_listed_apart_from_missed_translations():
+    """英文书里保留原文的拉丁文、法文诗句是引文，不是漏译；作者自己写的英文诗句没译才是漏译。"""
+    latin = "“Nec bella fuerunt,\nFaginus astabat dum scyphus ante dapes.”"
+    latin2 = "“Erret, et extremos alter scrutetur Iberos.\nPlus habet hic vitæ, plus habet ille viæ.”"
+    french = "« Je ne sais quoi de plus doux que la vie au bord du lac, quand le soleil se couche sur les eaux. »"
+    english = "“Nor wars did men molest,\nWhen only beechen bowls were in request.”"
+    for text in (latin, latin2, french):
+        assert qa.other_language(text, "English"), text
+    assert not qa.other_language(english, "English")
+    for text in ["Electricity, 76 Electrodynamics, 13, 19, 41, 44, 76 Electron, 21, 22 Ellipse, 54",   # 索引
+                 "Kipling (Rudyard). BARRACK-ROOM BALLADS. 第 205,000 册。Cr. 8vo. Buckram, gilt top.",  # 半译
+                 "<table><tr><td><em>Ruskin</em></td><td>Modern Painters</td><td>Sesame and Lilies</td></tr></table>"]:
+        assert not qa.other_language(text, "English"), text
+    assert not qa.other_language(latin, "Latin") and not qa.other_language(latin, "Japanese")   # 只认英文、德文原书
+    assert qa.other_language("Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium.", "German")
+    assert not qa.other_language("Als Gregor Samsa eines Morgens aus unruhigen Träumen erwachte, fand er sich.", "German")

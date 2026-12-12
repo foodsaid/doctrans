@@ -18,6 +18,9 @@ INDEX_LINE = re.compile(r"(?:[,，]\s*\d{1,4}(?:[-–]\d{1,4})?)+[.,，。]?$|^\
 PAGE_REF = re.compile(r"[,，]\s*\d{1,4}\b")
 CATALOGUE = re.compile(r"\b\d{1,2}s\.\s*(?:\d{1,2}d\.\s*)?net\b|£\d|\b(?:Cr|Fcap|Demy|Pott)\.?\s+\d+(?:vo|mo|00)\b"
                        r"|\bUniv\. Press\b|\bPress, \d{4}\b|\bLtd\.|\b[A-Z][a-z]+(?:-[a-z]+)? Edition\.")
+MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?"
+# 技术报告的参考文献：「[1] 作者 (2019) 题名」「[2] 题名 … April 2014.」；年份写成引用的样子，正文里的「In 2019」不算
+NUMBERED_REFERENCE = re.compile(rf"^\[\d{{1,3}}\]\s.*(?:\((?:1[89]|20)\d{{2}}[a-z]?\)|\b{MONTH} (?:1[89]|20)\d{{2}}\b)", re.S)
 CITATION = re.compile(r"^[^:\n]{5,100}\s?[:：]\s?(?:[A-Z]\.\s?)+(?:de |van |von )?[A-Z][a-z]+")  # 「书名: E. B. Wilson …」
 
 
@@ -34,10 +37,34 @@ def reference_matter(block):
     refs = len(PAGE_REF.findall(text))
     if refs >= 4 and refs * 6 >= len(text.split()):
         return True  # 几十条索引排成了一段
+    if NUMBERED_REFERENCE.match(block) and len(block) < 600:
+        return True
     if CATALOGUE.search(text) and len(text) < 600 or (len(text) < 300 and CITATION.match(text)):
         return True
     letters = LATIN.findall(text)
     return len(letters) >= 40 and sum(c.isupper() for c in letters) >= len(letters) * 0.8
+
+
+# 原书语言里最常见的虚词：一段保留原文、几乎没有这些词的，是另一种语言的引文（拉丁文、法文诗句等）
+FUNCTION_WORDS = {
+    "english": {"the", "and", "of", "to", "a", "in", "is", "was", "that", "it", "he", "she", "with", "for", "as", "his",
+                "her", "were", "be", "by", "on", "not", "at", "this", "had", "but", "from", "or", "which", "did", "when",
+                "only", "they", "we", "you", "i", "my", "are", "have", "all", "so", "no", "there", "their"},
+    "german": {"der", "die", "das", "und", "ist", "nicht", "ein", "eine", "zu", "den", "von", "mit", "sich", "des",
+               "auf", "für", "im", "dem", "er", "sie", "es", "ich", "war", "aus", "als", "auch", "nach", "wie", "an"},
+}
+
+
+def other_language(block, source_lang, min_words=6):
+    """保留原文的这段是不是另一种语言（原书是英文或德文时才判断）：原书语言的虚词不到 4%。"""
+    common = next((v for k, v in FUNCTION_WORDS.items() if source_lang.lower().startswith((k, k[:2]))), None)
+    text = HTML_TAG.sub(" ", block)
+    words = [w.lower() for w in re.findall(r"[^\W\d_]+", text)]
+    # 带中文的（译了一半）、带标签的（表格）、数字多的（索引、书目）不是引文
+    if not common or len(words) < min_words or CJK.search(text) or "<" in block or \
+            len(re.findall(r"\d", text)) > len(text) * 0.03:
+        return False
+    return sum(w in common for w in words) < len(words) * 0.04
 
 
 def _foreign_prose(text):
@@ -156,6 +183,8 @@ def report(cfg, blocks, zh, glossary):
     left = untranslated(blocks, zh)
     reference = [b for b in left if reference_matter(b)]
     left = [b for b in left if not reference_matter(b)]
+    quoted = [b for b in left if other_language(b, cfg.source_lang)]
+    left = [b for b in left if b not in quoted]
     misses = glossary_misses(blocks, zh, glossary)
     names_csv = cfg.output / "names.csv"  # 这本书的专名表（见 names.py）：同一个名字有几种译法的报出来
     proper = load_glossary([names_csv]) if names_csv.exists() else []
@@ -169,7 +198,7 @@ def report(cfg, blocks, zh, glossary):
     levels = collections.Counter(level for level, *_ in pdf.get_toc())
     size_mb = (cfg.output / "zh.pdf").stat().st_size / 1e6
     lines += [f"- 页数 {pdf.page_count}，体积 {size_mb:.1f} MB，书签 {dict(sorted(levels.items()))}",
-              f"- 段落 {len(blocks)}，疑似漏译 {len(left)}（另有保留原文的书目、索引、广告 {len(reference)}），术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，"
+              f"- 段落 {len(blocks)}，疑似漏译 {len(left)}（另有保留原文的书目、索引、广告 {len(reference)}，外文引文 {len(quoted)}），术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，"
               f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}，"
               f"译文里新出现的网址/标签 {len(added)}，专名译法偏差 {len(name_misses)}",
               "- 翻译前的结构体检见 qa/preflight.md", ""]
@@ -184,6 +213,9 @@ def report(cfg, blocks, zh, glossary):
         lines += ["## 疑似漏译", ""] + [f"- {b[:120]}" for b in left[:50]] + [""]
     if reference:
         lines += ["## 保留原文的书目、索引、出版广告（不算漏译，需要时核对）", ""] + [f"- {b[:120]}" for b in reference[:50]] + [""]
+    if quoted:
+        lines += [f"## 保留原文的外文引文（和原书的 {cfg.source_lang} 不是一种语言，多是诗句、引语；不算漏译，需要时核对）", ""]
+        lines += [f"- {b[:120]}" for b in quoted[:50]] + [""]
     if code_prose:
         lines += ["## 代码块里的正文（原样保留、没有翻译）", ""] + [f"- {b}" for b in code_prose[:50]] + [""]
     if labels:

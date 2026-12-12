@@ -58,3 +58,25 @@ def test_body_only_pdf_has_no_font_outline(tmp_path):
     for _ in range(3):
         doc.new_page().insert_textbox(fitz.Rect(72, 72, 520, 700), BODY * 5, fontsize=10)
     assert fonts.outline(doc, range(3)) == []
+
+
+def test_wrapped_heading_lines_in_separate_blocks_become_one_heading(tmp_path):
+    """网页另存的 PDF 常把折行标题的每一行放成单独的文字块：同一页紧挨着的同字号标题行合成一条。"""
+    doc = fitz.open(make_book(tmp_path / "book.pdf"))
+    page = doc.new_page()
+    page.insert_text((72, 90), "ON THE DUTY OF CIVIL", fontsize=24)
+    page.insert_text((72, 118), "DISOBEDIENCE", fontsize=24)           # 折行：紧挨着上一行
+    page.insert_textbox(fitz.Rect(72, 320, 520, 420), BODY, fontsize=10)
+    page.insert_text((72, 440), "Measuring Again", fontsize=14)
+    page.insert_textbox(fitz.Rect(72, 460, 520, 560), BODY, fontsize=10)
+    entries = fonts.outline(doc, range(doc.page_count))
+    assert (1, "ON THE DUTY OF CIVIL DISOBEDIENCE", 5) in entries
+    assert not any(t == "DISOBEDIENCE" for _, t, _ in entries)
+    assert (2, "Measuring Again", 5) in entries                      # 中间隔着正文的不合并
+    assert (2, "Measuring Flow", 2) in entries and (2, "Floods", 2) in entries
+    far = doc.new_page()                                              # 同字号、但隔得远：两个标题
+    far.insert_text((72, 90), "Bridges Again", fontsize=24)
+    far.insert_text((72, 400), "Old Records Again", fontsize=24)
+    far.insert_textbox(fitz.Rect(72, 420, 520, 520), BODY, fontsize=10)
+    titles = [t for _, t, _ in fonts.outline(doc, range(doc.page_count))]
+    assert "Bridges Again" in titles and "Old Records Again" in titles
