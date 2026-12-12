@@ -1,0 +1,122 @@
+﻿# doctrans 一键安装（原生 Windows，MinerU 解析用 DirectML 上显卡）。在 PowerShell 里执行：
+#   powershell -ExecutionPolicy Bypass -File install.ps1 [-Yes]
+#
+# 做的事（每一步都能重复执行）：
+#   1. 检查 uv；没有 Pango 时用 winget 装 MSYS2 再装 Pango（先问），并把 WEASYPRINT_DLL_DIRECTORIES 写进用户环境变量
+#   2. 从 GitHub Release 下载 doctrans 安装包和锁定清单，按 SHA256SUMS 校验，
+#      装进独立环境（依赖按哈希安装，--require-hashes），把 dt、doctrans 放到 %USERPROFILE%\.local\bin
+#   3. 安装已验证版本的 MinerU；下载它的模型（约 2 GB，先问）
+#   4. 本机配置：把 MinerU 锁成本地模式、关遥测，建工作区，检查环境（dt setup，不联网）
+#
+# 只连 GitHub Release、PyPI（uv 装依赖）、MSYS2 镜像和 MinerU 的模型下载地址。不需要管理员权限。
+param([switch]$Yes)
+$ErrorActionPreference = "Stop"
+
+$Version = if ($env:DOCTRANS_VERSION) { $env:DOCTRANS_VERSION } else { "0.8.0" }
+$MineruVersion = "4.4.0"
+$Release = "https://github.com/foodsaid/doctrans/releases/download/v$Version"
+$Prefix = if ($env:DOCTRANS_PREFIX) { $env:DOCTRANS_PREFIX } else { Join-Path $env:LOCALAPPDATA "doctrans" }
+$Bin = if ($env:DOCTRANS_BIN) { $env:DOCTRANS_BIN } else { Join-Path $env:USERPROFILE ".local\bin" }
+$PangoDir = "C:\msys64\mingw64\bin"
+$env:PYTHONUTF8 = "1"
+
+function Say($text) { Write-Host "`n==> $text" }
+function Fail($text) { Write-Host "`n✗ $text" -ForegroundColor Red; exit 1 }
+function Ask($question) {
+    if ($Yes) { return $true }
+    return (Read-Host "$question [y/N]") -match '^[yY]$'
+}
+
+Say "1/4 检查工具"
+if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+    Fail "需要 uv（管理 Python 和依赖）：winget install --id astral-sh.uv -e，装好后开一个新的 PowerShell 重新执行本脚本"
+}
+if (Test-Path (Join-Path $PangoDir "libpango-1.0-0.dll")) {
+    Write-Host "Pango 已安装 ✓"
+} elseif (Ask "排版需要 Pango：现在用 winget 安装 MSYS2，再用它安装 Pango？") {
+    if (-not (Test-Path "C:\msys64\usr\bin\bash.exe")) { winget install --id MSYS2.MSYS2 -e --accept-package-agreements }
+    & C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-pango"
+    if ($LASTEXITCODE -ne 0) { Fail "Pango 没装上：见手册 3.7（MSYS2 镜像慢时换近的镜像）" }
+} else {
+    Fail "没装 Pango：见手册 3.7，装好后重新执行本脚本"
+}
+[Environment]::SetEnvironmentVariable("WEASYPRINT_DLL_DIRECTORIES", $PangoDir, "User")
+$env:WEASYPRINT_DLL_DIRECTORIES = $PangoDir
+
+Say "2/4 安装 doctrans $Version"
+$Tmp = Join-Path ([IO.Path]::GetTempPath()) ("doctrans-" + [Guid]::NewGuid())
+New-Item -ItemType Directory -Path $Tmp | Out-Null
+try {
+    $Wheel = "doctrans-$Version-py3-none-any.whl"
+    foreach ($f in @($Wheel, "requirements.txt", "SHA256SUMS")) {
+        Invoke-WebRequest -UseBasicParsing -Uri "$Release/$f" -OutFile (Join-Path $Tmp $f)
+    }
+    $sums = @{}
+    foreach ($line in Get-Content (Join-Path $Tmp "SHA256SUMS")) {
+        $hash, $name = $line -split '\s+', 2
+        $sums[$name.Trim()] = $hash.ToLower()
+    }
+    foreach ($f in @($Wheel, "requirements.txt")) {
+        $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $Tmp $f)).Hash.ToLower()
+        if ($sums[$f] -ne $actual) { Fail "校验失败：$f 和 Release 里的 SHA256SUMS 对不上，已停止" }
+        Write-Host "${f}: OK"
+    }
+    $Venv = Join-Path $Prefix "venv"
+    if (Test-Path $Venv) { Remove-Item -Recurse -Force $Venv }
+    New-Item -ItemType Directory -Force -Path $Prefix, $Bin | Out-Null
+    uv venv --quiet --python 3.12 $Venv
+    $Py = Join-Path $Venv "Scripts\python.exe"
+    uv pip install --quiet --python $Py --require-hashes -r (Join-Path $Tmp "requirements.txt")
+    uv pip install --quiet --python $Py --no-deps (Join-Path $Tmp $Wheel)
+    if ($LASTEXITCODE -ne 0) { Fail "doctrans 没装上" }
+} finally {
+    Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
+}
+foreach ($cmd in @("dt", "doctrans")) {  # 小启动脚本：设好编码和 Pango 路径再调用环境里的命令
+    Set-Content -Encoding ASCII -Path (Join-Path $Bin "$cmd.cmd") -Value @(
+        "@echo off",
+        "set PYTHONUTF8=1",
+        "set WEASYPRINT_DLL_DIRECTORIES=$PangoDir",
+        "`"$Venv\Scripts\$cmd.exe`" %*"
+    )
+}
+Write-Host "doctrans $Version → $Bin\dt.cmd ✓"
+
+Say "3/4 MinerU $MineruVersion（本地解析，DirectML 用显卡）"
+$current = ""
+if (Get-Command mineru -ErrorAction SilentlyContinue) {
+    $current = ((mineru --version 2>$null) -join " " | Select-String -Pattern '\d+\.\d+\.\d+').Matches.Value
+}
+if ($current -eq $MineruVersion) {
+    Write-Host "MinerU $current 已安装 ✓"
+} else {
+    uv tool install --quiet --force --python 3.12 "mineru==$MineruVersion"
+    uv tool update-shell | Out-Null
+}
+$ToolBin = (uv tool dir --bin)
+$env:PATH = "$Bin;$ToolBin;$env:PATH"
+$Models = Join-Path $env:USERPROFILE ".mineru\models"
+if ((Test-Path $Models) -and (Get-ChildItem $Models | Select-Object -First 1)) {
+    Write-Host "MinerU 的模型已下载 ✓"
+} elseif (Ask "下载 MinerU 的模型（约 2 GB）？不下载的话第一次解析时自动下载") {
+    mineru-kit models download --tier standard
+}
+
+Say "4/4 本机配置和环境检查"
+if ((& "$Bin\dt.cmd" --help 2>$null) -join " " -match "[{,]setup[,}]") {
+    & "$Bin\dt.cmd" setup
+} else {  # 0.8.0 还没有 dt setup：直接做它的 MinerU 那两步
+    $MineruHome = Join-Path $env:USERPROFILE ".mineru"
+    New-Item -ItemType Directory -Force -Path $MineruHome | Out-Null
+    Push-Location $MineruHome; mineru server start 2>$null | Out-Null; Pop-Location
+    mineru config set parse_server.local.mode managed
+    mineru telemetry disable
+    & "$Bin\doctrans.cmd" doctor
+}
+
+$userPath = [Environment]::GetEnvironmentVariable("PATH", "User")
+if (-not (($userPath -split ';') -contains $Bin)) {
+    Write-Host "`n提示：$Bin 不在 PATH 里。执行下面这行后开一个新的 PowerShell："
+    Write-Host "  [Environment]::SetEnvironmentVariable('PATH', `"$Bin;`" + [Environment]::GetEnvironmentVariable('PATH','User'), 'User')"
+}
+Write-Host "`n完成。把书放进 $env:USERPROFILE\doctrans-data\inbox，然后执行：dt `"书名.pdf`""
