@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import parse
 
-MINERU_VERSION = "4.4.0"  # 已验证的 MinerU 版本，和 docs/dependencies.md 第 2 节一致
+MINERU_VERSION = "4.4.4"  # 已验证的 MinerU 版本，和 docs/dependencies.md 第 2 节一致
 WORKSPACE = ("inbox", "configs", "glossary/common", "work")
 
 
