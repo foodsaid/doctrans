@@ -150,6 +150,52 @@ def test_paragraph_wrapped_in_brackets_is_sent_without_them(book, monkeypatch):
     assert "[Link](http://x) und [Fußnote][1]" in sent and "[a] und [b]" in sent
 
 
+def test_reply_length_is_capped_and_a_cut_off_reply_is_reported(monkeypatch):
+    """小模型偶尔陷入重复、一直生成，以前要等 15 分钟超时，还被当成服务故障反复重发。
+    现在请求带输出上限（按输入长度留足余量），回复被截断时抛 Truncated，不当成服务故障。"""
+    sent = []
+
+    def urlopen(req, timeout):
+        sent.append(json.loads(req.data))
+        return FakeResponse(json.dumps({"choices": [{"message": {"content": '[{"i": 0, "zh": "好好好'},
+                                                     "finish_reason": "length"}]}).encode())
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    user = json.dumps([{"i": 0, "src": "x" * 3000}])
+    with pytest.raises(llm.Truncated):
+        llm.ask_json("http://localhost:11434/v1/chat/completions", "m", "s", user, log=quiet)
+    assert len(sent) == 1 and sent[0]["max_tokens"] >= len(user)          # 一次就停，不当成瞬时故障重发
+    assert llm.output_limit("[]") >= 1024                                   # 短请求也留足余量
+
+
+def test_warmup_reply_cut_off_at_one_token_is_fine(monkeypatch):
+    def urlopen(req, timeout):
+        return FakeResponse(json.dumps({"choices": [{"message": {"content": "O"}, "finish_reason": "length"}]}).encode())
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    assert llm.warmup("http://localhost:11434/v1/chat/completions", "m", log=quiet) >= 0
+
+
+def test_cut_off_batch_falls_back_to_single_paragraphs_without_retrying(book, monkeypatch):
+    """被截断的批次原样重试也一样（温度为 0），直接退回逐段；逐段也被截断的保留原文。"""
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    cfg.batch, cfg.parallel = 3, 1
+    calls = []
+
+    def model(url, model, system, user, timeout=900, **kw):
+        items = json.loads(user)
+        calls.append(len(items))
+        if len(items) > 1 or "Endlos" in items[0]["src"]:
+            raise llm.Truncated("回复被截断")
+        return fake_ask_json(url, model, system, user)
+
+    monkeypatch.setattr(translate, "ask_json", model)
+    out = translate.translate(cfg, ["Erster Satz.", "Endlos wiederholt.", "Dritter Satz."], [], quiet)
+    assert calls == [3, 1, 1, 1]
+    assert out == ["译Erster Satz.", "Endlos wiederholt.", "译Dritter Satz."]
+
+
 def test_finished_batches_are_cached_even_when_another_batch_fails(book, monkeypatch):
     cfg = config.load(book)
     cfg.output.mkdir(parents=True, exist_ok=True)

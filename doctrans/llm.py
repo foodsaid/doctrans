@@ -35,6 +35,16 @@ class RequestRejected(ValueError):
     """模型服务拒绝了这一次请求（如内容超出上下文长度）。只影响这一批：调用方按格式错误处理，逐段重试后保留原文。"""
 
 
+class Truncated(ValueError):
+    """回复写到输出上限被截断：模型多半陷入了重复。温度为 0 时原样重发也一样，调用方应改小请求（逐段）。"""
+
+
+def output_limit(user):
+    """回复的 token 上限。译文的 token 数一般不到输入字符数的一半，按输入字符数给，留足余量，
+    只拦住陷入重复、一直生成的回复（以前一写就是上万 token，直到 15 分钟超时）。"""
+    return max(1024, len(user))
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise urllib.error.HTTPError(req.full_url, code, f"模型服务要求重定向到 {newurl}，已拒绝", headers, fp)
@@ -109,10 +119,13 @@ def _transient(e):
     return isinstance(e, (TimeoutError, ConnectionError, http.client.HTTPException, urllib.error.URLError))
 
 
-def _post(url, model, req, timeout):
+def _post(url, model, req, timeout, strict_length=False):
     try:
         with urlopen(req, timeout=timeout) as r:
-            return json.load(r)["choices"][0]["message"]["content"]
+            choice = json.load(r)["choices"][0]
+        if strict_length and choice.get("finish_reason") == "length":
+            raise Truncated("回复写到输出上限被截断（模型可能陷入了重复）")
+        return choice["message"]["content"]
     except urllib.error.HTTPError as e:
         try:
             detail = json.loads(e.read())["error"]["message"]
@@ -131,8 +144,11 @@ def _post(url, model, req, timeout):
         raise
 
 
-def chat(url, model, system, user, timeout=900, allow_remote=False, key=None, log=print, **extra):
-    """发一次对话请求，返回回复文字。瞬时故障按退避重试，持续失败抛 ModelUnavailable。"""
+def chat(url, model, system, user, timeout=900, allow_remote=False, key=None, log=print, limit=None, **extra):
+    """发一次对话请求，返回回复文字。瞬时故障按退避重试，持续失败抛 ModelUnavailable。
+    给了 limit 时回复最多 limit 个 token，写满被截断时抛 Truncated。"""
+    if limit:
+        extra["max_tokens"] = limit
     check_endpoint(url, allow_remote)
     body = {
         "model": model,
@@ -146,7 +162,7 @@ def chat(url, model, system, user, timeout=900, allow_remote=False, key=None, lo
     while True:
         req = urllib.request.Request(url, data=data, headers=_headers(key, json_body=True))
         try:
-            return _post(url, model, req, timeout)
+            return _post(url, model, req, timeout, strict_length=bool(limit))
         except (ModelUnavailable, RequestRejected):
             raise
         except (OSError, http.client.HTTPException) as e:
@@ -165,7 +181,8 @@ def chat(url, model, system, user, timeout=900, allow_remote=False, key=None, lo
 
 def ask_json(url, model, system, user, timeout=900, allow_remote=False, key=None, log=print):
     """发一次对话请求，返回模型回复中的 JSON 数组。格式不对时抛 ValueError，由调用方重试。"""
-    content = chat(url, model, system, user, timeout=timeout, allow_remote=allow_remote, key=key, log=log)
+    content = chat(url, model, system, user, timeout=timeout, allow_remote=allow_remote, key=key, log=log,
+                   limit=output_limit(user))
     m = re.search(r"\[.*\]", content, re.S)
     if not m:
         raise ValueError("回复里没有 JSON 数组")
