@@ -53,12 +53,37 @@ def figure_html(doc, md, out_dir):
     return figures
 
 
+def compact(src, width_pt, dpi=MINERU_DPI, jpeg_ratio=0.5):
+    """排进 PDF 用的图：比版心宽度 × dpi 还大的缩小；照片类（存成 JPEG 不到 PNG 一半大）另存 JPEG。
+    带透明通道的、线条图照旧用 PNG。原图不动（中文 EPUB 还用它）。返回要嵌入的文件。"""
+    pix = fitz.Pixmap(str(src))
+    if pix.alpha or pix.n not in (1, 3):
+        return src
+    limit = round(width_pt * dpi / 72)
+    shrunk = pix.width > limit
+    if shrunk:
+        pix = fitz.Pixmap(pix, limit, round(pix.height * limit / pix.width))
+    jpeg = pix.tobytes("jpeg", jpg_quality=85)
+    png = pix.tobytes("png") if shrunk else None
+    if len(jpeg) < (len(png) if shrunk else src.stat().st_size) * jpeg_ratio:
+        dst = src.with_suffix(".jpg")
+        dst.write_bytes(jpeg)
+    elif shrunk:
+        dst = src.with_name(f"{src.stem}_page.png")
+        dst.write_bytes(png)
+    else:
+        return src
+    return dst
+
+
 def scaled_html(md, out_dir, max_width):
-    """EPUB 的图本来就是原图（MinerU 只转成 PNG）：按 96dpi 换算成 pt，宽度不超过版心。返回 {Markdown 图片行: HTML}。"""
+    """EPUB、Word 的图本来就是原图（MinerU 只转成 PNG）：按 96dpi 换算成 pt，宽度不超过版心；
+    嵌入前按版心缩小、照片改存 JPEG（见 compact）。返回 {Markdown 图片行: HTML}。"""
     figures = {}
     for m in re.finditer(r"^!\[\]\(images/(page_\d+_block_\d+)\.png\)$", md, re.M):
         src = out_dir / "images" / f"{m.group(1)}.png"
-        figures[m.group(0)] = fig_tag(src, min(fitz.Pixmap(str(src)).width * 0.75, max_width))
+        width = min(fitz.Pixmap(str(src)).width * 0.75, max_width)
+        figures[m.group(0)] = fig_tag(compact(src, width), width)
     return figures
 
 

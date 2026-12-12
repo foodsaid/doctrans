@@ -67,6 +67,21 @@ def other_language(block, source_lang, min_words=6):
     return sum(w in common for w in words) < len(words) * 0.04
 
 
+def split_words(blocks, zh):
+    """前一两个字母被换成汉字、后半截留着的外文词（「Gutenberg」→「格utenberg」）：[(译文里的样子, 原词)]。"""
+    found = []
+    for src, cn in zip(blocks, zh):
+        words = set(re.findall(r"[A-Za-z]+", src))
+        lower = {w.lower() for w in words}
+        for m in re.finditer(r"[一-鿿]([a-z]{3,})", cn):
+            frag = m.group(1)
+            whole = next((w for w in words if len(w) > len(frag) and w.lower().endswith(frag)
+                          and len(w) - len(frag) <= 2), None)
+            if whole and frag not in lower:
+                found.append((m.group(0), whole))
+    return found
+
+
 def _foreign_prose(text):
     """去掉链接、网址、代码、界面标签、行内公式等本来就保留原文的部分后，拉丁字母多、中文极少。"""
     prose = INLINE.sub(" ", NOT_PROSE.sub(" ", HTML_TAG.sub(" ", text)))
@@ -190,6 +205,7 @@ def report(cfg, blocks, zh, glossary):
     proper = load_glossary([names_csv]) if names_csv.exists() else []
     name_misses = glossary_misses(blocks, zh, [(s, t) for s, t in proper if s not in dict(glossary)])
     code_prose = prose_in_code(blocks)
+    halves = split_words(blocks, zh)
     labels = latin_labels(zh, glossary) if cfg.ui_labels != "auto" else []
     added = added_markup(blocks, zh)
     lines = [f"# 质检报告：{cfg.name}", ""]
@@ -200,7 +216,7 @@ def report(cfg, blocks, zh, glossary):
     lines += [f"- 页数 {pdf.page_count}，体积 {size_mb:.1f} MB，书签 {dict(sorted(levels.items()))}",
               f"- 段落 {len(blocks)}，疑似漏译 {len(left)}（另有保留原文的书目、索引、广告 {len(reference)}，外文引文 {len(quoted)}），术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，"
               f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}，"
-              f"译文里新出现的网址/标签 {len(added)}，专名译法偏差 {len(name_misses)}",
+              f"译文里新出现的网址/标签 {len(added)}，专名译法偏差 {len(name_misses)}，半截外文词 {len(halves)}",
               "- 翻译前的结构体检见 qa/preflight.md", ""]
     if leftovers:
         lines += ["## 残留标记（成品里露出的排版符号，按页核对）", ""]
@@ -209,6 +225,9 @@ def report(cfg, blocks, zh, glossary):
     if added:
         lines += ["## 译文里新出现的网址或 HTML 标签（原文没有：模型幻觉或原文里藏的指令，请核对）", ""]
         lines += [f"- {head} … → {', '.join(new[:5])}" for head, new in added[:50]] + [""]
+    if halves:
+        lines += ["## 半截外文词（模型把外文词的头一两个字母写成了汉字；改译文或删缓存重译）", ""]
+        lines += [f"- {bad}（原文 {word}）" for bad, word in halves[:50]] + [""]
     if left:
         lines += ["## 疑似漏译", ""] + [f"- {b[:120]}" for b in left[:50]] + [""]
     if reference:

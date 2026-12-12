@@ -172,7 +172,7 @@ def test_docx_end_to_end_with_fake_model(word_doc, monkeypatch):
     assert "# 译1 Einleitung" in zh_md and "## 译1.1 Grundlagen" in zh_md and "Vertraulich" not in zh_md
     html = (out / "zh.html").read_text(encoding="utf-8")
     assert '<body class="epub">' in html and html.count('<div class="front"></div>') == 3
-    assert 'src="images/page_1_block_9.png" style="width:527pt"' in html          # 宽图缩到版心（595 - 68）
+    assert 'src="images/page_1_block_9.jpg" style="width:527pt"' in html          # 宽图缩到版心（595 - 68）
     pdf = fitz.open(out / "zh.pdf")
     assert (round(pdf[0].rect.width), round(pdf[0].rect.height)) == (595, 842)   # 开本取 Word 文档的页面
     titles = [t for _, t, _ in pdf.get_toc()]

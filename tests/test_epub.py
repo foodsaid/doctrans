@@ -263,8 +263,8 @@ def test_epub_end_to_end_with_fake_model(epub_book, monkeypatch):
     titles = [t for _, t, _ in pdf.get_toc()]
     assert "目录" in titles and "译1 Einleitung" in titles and "译2 Auswertung" in titles
     html = (out / "zh.html").read_text(encoding="utf-8")
-    assert 'src="images/page_3_block_6.png" style="width:364pt"' in html         # 宽图缩到版心（432 - 左右页边 68）
-    assert 'src="images/page_1_block_1.png" style="width:225pt"' in html         # 小图按 96dpi 原大
+    assert 'src="images/page_3_block_6.jpg" style="width:364pt"' in html         # 宽图缩到版心（432 - 左右页边 68）
+    assert 'src="images/page_1_block_1.jpg" style="width:225pt"' in html         # 小图按 96dpi 原大
     nav = html.split('<nav class="toc">', 1)[1].split("</nav>", 1)[0]
     assert nav.count('<div class="l1">') == 2 and '<div class="l2">' not in nav
     for name in ("zh.pdf", "bi.pdf"):
@@ -327,3 +327,29 @@ def test_chinese_epub_takes_its_title_from_the_translated_title_heading():
     assert epub_out.translated_title("Walden", blocks, zh) == "Walden"
     assert epub_out.translated_title("Die Verwandlung", blocks[:1], zh[:1]) == "Die Verwandlung"   # 只有「eBook of …」不算
     assert epub_out.translated_title("Die Verwandlung", ["# Die Verwandlung"], ["# Die Verwandlung"]) == "Die Verwandlung"
+
+
+def test_word_and_epub_images_are_shrunk_to_the_page_and_photos_become_jpeg(tmp_path):
+    """Word、EPUB 的图按版心宽度、200 DPI 缩小；照片类（JPEG 不到 PNG 一半）改存 JPEG，线条图和带透明的照旧 PNG。"""
+    images = tmp_path / "images"
+    images.mkdir()
+    photo = solid_png(2400, 1600, (120, 90, 60))                       # 噪点多：像照片
+    photo.save(images / "page_1_block_1.png")
+    diagram = fitz.Pixmap(fitz.csRGB, fitz.IRect(0, 0, 600, 400), False)
+    diagram.set_rect(diagram.irect, (255, 255, 255))
+    diagram.set_rect(fitz.IRect(50, 50, 300, 200), (0, 0, 200))          # 大块纯色：线条图
+    diagram.save(images / "page_2_block_1.png")
+    alpha = fitz.Pixmap(solid_png(300, 200, (10, 200, 10)), 1)            # 带透明通道
+    alpha.save(images / "page_3_block_1.png")
+    md = "\n\n".join(f"![](images/page_{i}_block_1.png)" for i in (1, 2, 3))
+    before = (images / "page_1_block_1.png").stat().st_size
+    figs = figures.scaled_html(md, tmp_path, 400)
+    photo_tag = figs["![](images/page_1_block_1.png)"]
+    assert 'src="images/page_1_block_1.jpg"' in photo_tag and "width:400pt" in photo_tag
+    small = fitz.Pixmap(str(images / "page_1_block_1.jpg"))
+    assert small.width == round(400 * 200 / 72) and small.height == round(small.width * 1600 / 2400)
+    assert (images / "page_1_block_1.jpg").stat().st_size < before / 4
+    assert (images / "page_1_block_1.png").exists()                          # 原图留着（中文 EPUB 还用它）
+    assert 'src="images/page_2_block_1.png"' in figs["![](images/page_2_block_1.png)"]
+    assert 'src="images/page_3_block_1.png"' in figs["![](images/page_3_block_1.png)"]
+    assert "width:225pt" in figs["![](images/page_3_block_1.png)"]            # 小图不放大：300px × 0.75
