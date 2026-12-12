@@ -86,3 +86,10 @@ def test_model_control_tokens_and_json_fragments_count_as_model_meta():
         assert translate.has_model_meta(src, bad), bad
     assert not translate.has_model_meta(src, "“我倒宁愿坐马车去。”")
     assert not translate.has_model_meta("Use ```json fences and <|endoftext|> tokens.", "使用 ```json 围栏和 <|endoftext|> 标记。")
+
+
+def test_qa_sample_pages_stay_inside_short_pdfs():
+    """只有一页的成品（很短的文档）不能去抽第 2 页。"""
+    assert qa.sample_pages(1) == [0]
+    assert qa.sample_pages(2) == [0, 1]
+    assert qa.sample_pages(70) == [1, 10, 20, 30, 40, 50, 60]

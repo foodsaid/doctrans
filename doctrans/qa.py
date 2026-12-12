@@ -143,6 +143,12 @@ def glossary_misses(blocks, zh, glossary, min_hits=5):
     return sorted(misses, key=lambda m: -m[2])
 
 
+def sample_pages(count):
+    """抽样页（从 0 起）：第 2 页和全书均匀取几页，最多 8 页；只有一页的成品就抽那一页。"""
+    step = max(count // 7, 1)
+    return sorted(p for p in {1, *range(count // 7, count, step)} if p < count)[:8]
+
+
 def report(cfg, blocks, zh, glossary):
     qa_dir = cfg.output / "qa"
     qa_dir.mkdir(exist_ok=True)
@@ -189,8 +195,7 @@ def report(cfg, blocks, zh, glossary):
     if misses:
         lines += ["## 术语偏差（原文次数 / 译文中目标词次数）", ""]
         lines += [f"- {s} → {t}：{n} / {m}" for s, t, n, m in misses[:50]] + [""]
-    # 抽样页：第 2 页和全书均匀取几页
-    samples = sorted({1, *range(pdf.page_count // 7, pdf.page_count, max(pdf.page_count // 7, 1))})[:8]
+    samples = sample_pages(pdf.page_count)
     for p in samples:
         pdf[p].get_pixmap(dpi=80).save(qa_dir / f"page_{p + 1:04d}.png")
     lines += ["## 抽样页", ""] + [f"- qa/page_{p + 1:04d}.png" for p in samples]
