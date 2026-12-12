@@ -98,6 +98,30 @@ def test_garbled_ocr_text_layer_is_reported(tmp_path, capsys):
     assert "乱码" not in capsys.readouterr().out
 
 
+def book_with_catalogue(path, ads=3):
+    """没有书签的老书：正文之后是印刷厂署名、出版社广告目录（开本、价格、版次）和图书馆借书卡。"""
+    doc = fitz.open()
+    for n in range(10):
+        page = doc.new_page()
+        page.insert_textbox(fitz.Rect(50, 50, 550, 800), f"Body text on page {n + 1}. " * 40, fontsize=10)
+    doc.new_page().insert_text((50, 80), "PRINTED BY SOME PRINTER LIMITED", fontsize=10)
+    for n in range(ads):
+        page = doc.new_page()
+        entries = [f"Author ({n}{k}). A BOOK TITLE NUMBER {k}. Tenth Edition. Cr. 8vo. 7s. 6d. net." for k in range(12)]
+        page.insert_textbox(fitz.Rect(50, 50, 550, 800), "\n".join(entries), fontsize=9)
+    doc.new_page()
+    doc.new_page().insert_text((50, 80), "PLEASE DO NOT REMOVE CARDS FROM THIS POCKET", fontsize=10)
+    doc.save(path)
+    return path
+
+
+def test_suggest_leaves_out_the_publishers_catalogue_at_the_end(tmp_path):
+    doc = fitz.open(book_with_catalogue(tmp_path / "old.pdf"))
+    assert suggest(doc)[0] == "1-11"                                   # 正文 10 页加印刷厂署名
+    one_page = fitz.open(book_with_catalogue(tmp_path / "one.pdf", ads=1))
+    assert suggest(one_page)[0] == f"1-{one_page.page_count}"            # 只有一页像广告：不截
+
+
 def scanned_contents_md():
     """扫描书的印刷目录：章号是罗马数字，OCR 丢了大半页码（「1」还认成了「I」），长条目折行，跨三页、中间夹着页眉。"""
     return "\n\n".join([
