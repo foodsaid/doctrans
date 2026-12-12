@@ -181,11 +181,14 @@ def _content_types(text, renamed):
 # ---- MinerU 解析 Word 的 Markdown → 和 PDF 流程同样的 Markdown ----
 
 BOLD_HEADING = re.compile(r"(?m)^(#{1,6}) +\*\*(.+?)\*\*[ \t]*$")       # 「## **1 Einleitung**」
+# MinerU 4.4 给 Word 里的每张图后面附一段折叠的替代文字；图已经排进成品，这段多余，原样留下会露出 HTML 标签
+IMAGE_ALT = re.compile(r"\n*<details>\s*<summary>image content</summary>.*?</details>[ \t]*", re.S)
 BOLD_CAPTION = re.compile(r"(?m)^\*\*([^\W\d_]+\.? (?:\d+|[A-Z])[.-]\d+\b[^\n*]{0,150})\*\*[ \t]*$")  # 整段加粗的图注
 
 
 def clean_markdown(md, document):
-    """去掉标题和图注外面的整段加粗；页眉页脚里的文字（MinerU 追加在正文末尾）丢掉。"""
+    """去掉标题和图注外面的整段加粗、图片后面附的替代文字；页眉页脚里的文字（MinerU 追加在正文末尾）丢掉。"""
+    md = IMAGE_ALT.sub("", md)
     md = BOLD_HEADING.sub(r"\1 \2", md)
     md = BOLD_CAPTION.sub(r"\1", md)
     furniture = {" ".join(t.split()) for t in document.furniture}

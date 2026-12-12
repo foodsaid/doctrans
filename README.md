@@ -45,7 +45,7 @@ Names of people and places are translated once per book and kept consistent (`na
 
 | Platform | Status | Notes |
 |---|---|---|
-| Windows (native) | Verified end to end (installer, PDF) | MinerU parses on the GPU through DirectML. Recommended for scanned books and books heavy in formulas or tables: a 70-page scanned manual parsed in about 14 minutes instead of more than 80 on the CPU |
+| Windows (native) | Verified end to end (installer; PDF, EPUB, Word) | MinerU parses on the GPU through DirectML. Recommended for scanned books and books heavy in formulas or tables: a 70-page scanned manual parsed in about 14 minutes instead of more than 80 on the CPU |
 | Linux, WSL2 | Used daily | Under WSL2, MinerU parses on the CPU (no Vulkan/WebGPU driver for NVIDIA cards). Fine for e-books with a text layer. Ollama under WSL2 uses CUDA normally |
 | macOS (Apple Silicon) | Test suite passes in CI; a fresh-install run on a real machine is pending | Run `brew install pango` if the installer has not done it. Intel Macs skip WMF/EMF images in Word files |
 
@@ -166,7 +166,7 @@ No document or translation is included in this repository. To reproduce a run, u
 
 - Output language is Simplified Chinese only.
 - Text inside screenshots stays untranslated; page numbers do not match the original.
-- PDF heading levels come from section numbers (`3.1`, `3.1.1`), PDF bookmarks, or a printed table of contents. In a PDF with none of these, only numbered headings are recognized. EPUBs and Word documents keep their own heading levels.
+- PDF heading levels come from section numbers (`3.1`, `3.1.1`), PDF bookmarks, a printed table of contents, or, when a PDF has none of these, font sizes (up to three levels; check the generated table of contents). Scanned PDFs without any of these only get numbered headings. EPUBs and Word documents keep their own heading levels.
 - Code blocks are kept verbatim; tables split across pages become two tables.
 - Scanned PDFs go through OCR; quality depends on the scan, so spot-check. Display formulas in PDFs are images cropped from the original page; inline formulas are typeset as text with sub- and superscripts.
 - Input: PDF, EPUB and Word (.docx); convert legacy .doc files first. Output is PDF and Markdown, plus a Chinese EPUB for EPUB input; Word output is not available.

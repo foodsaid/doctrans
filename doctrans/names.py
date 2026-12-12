@@ -28,12 +28,29 @@ Keep product names, brand names and abbreviations unchanged.
 Reply ONLY with a JSON array: [{{"i": <index>, "zh": "..."}}]"""
 
 
+def title_like(block):
+    """书名、封面、没标成标题的标题行：短、不以句子标点结尾、实词大多首字母大写（「Rivers, Bridges and Records」）。
+    这种行里每个词都大写，会把普通词伪装成专名：计入次数，但不算「在句中出现过」。"""
+    line = block.strip()
+    words = [w for w in re.findall(rf"[{UPPER}{LOWER}][{LOWER}’']*", line) if len(w) > 3]
+    return (len(line) <= 80 and "\n" not in line and not re.search(r"[.!?:;\"”’»]$", line) and len(words) >= 2
+            and sum(w[0].isupper() for w in words) >= len(words) * 0.75)
+
+
 def candidates(blocks, source_lang, min_count=5, limit=300):
     """原文里反复出现的专名：大写开头的词或词组（可带称谓），出现至少 min_count 次，
     而且不只出现在句首（句首的「Well」「The」不算），小写形式也几乎不出现。按出现次数从多到少。"""
     if source_lang.lower().startswith(NOUNS_CAPITALISED):
         return []
-    text = NOISE.sub(" ", "\n".join(blocks))
+    cleaned, titles, pos = [], [], 0
+    for block in blocks:
+        part = NOISE.sub(" ", block)
+        if title_like(block):
+            titles.append((pos, pos + len(part)))
+        cleaned.append(part)
+        pos += len(part) + 1
+    text = "\n".join(cleaned)
+    in_title = lambda at: any(a <= at < b for a, b in titles)
     lower = collections.Counter(re.findall(rf"\b[{LOWER}]+\b", text))
     upper = collections.Counter(re.findall(rf"\b[{UPPER}][{LOWER}]+\b", text))
     common = lambda w: w.lower() in FUNCTION_WORDS or lower[w.lower()] > upper[w]  # 小写形式比大写还多：普通词
@@ -49,7 +66,7 @@ def candidates(blocks, source_lang, min_count=5, limit=300):
         if name.endswith("."):
             continue
         total[name] += 1
-        inside[name] += not at_start
+        inside[name] += not at_start and not in_title(m.start())  # 标题式的行里大写不算句中出现的证据
         after = text[m.end():m.end() + 6]
         numbered[name] += bool(NUMBERED_OR_ABBREVIATED.match(after) or (len(name) <= 4 and after.startswith(".")))
     found = []

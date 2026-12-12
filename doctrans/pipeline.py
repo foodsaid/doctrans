@@ -7,7 +7,7 @@ import time
 
 import pymupdf as fitz
 
-from . import epub, epub_out, figures, layout, office, preflight, progress, qa
+from . import epub, epub_out, figures, fonts, layout, office, preflight, progress, qa
 from .parse import export_images, export_pdf_images, parse_docx, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
@@ -78,6 +78,10 @@ def _run(cfg, log, offline, status):
             outline, md = printed_contents(md)
             if not outline:
                 log(f"[{cfg.name}] 没找到印刷目录（编号、标题、页码一行一条），改按编号定标题层级")
+        if cfg.headings == "fonts" and pages:  # 书签、编号、印刷目录都没有：按字号定标题层级
+            outline = fonts.outline(doc, preflight.page_indices(pages, doc.page_count))
+            if not outline:
+                log(f"[{cfg.name}] 认不出比正文大的标题字号，改按编号定标题层级")
         furniture = layout.furniture(doc, preflight.page_indices(pages, doc.page_count)) if pages else None
         blocks = to_blocks(md, cfg.chapter_words, outline or None, furniture=furniture)
     status.stage("体检")

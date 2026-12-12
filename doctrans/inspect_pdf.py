@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from . import epub, office
+from . import epub, fonts, office
 from .structure import TOC_TITLES, title_key
 
 LANGS = {  # 语言: (常见虚词, 章节词, 图注词)
@@ -134,6 +134,11 @@ def suggest(doc):
     found = [w for w, n in words.most_common() if n >= 1]
     if not toc_entries and (printed := contents_page(doc)):  # 没有书签、有印刷目录：按印刷目录定级
         return pages, index, [] if printed[1] else None, "contents"
+    if not toc_entries:  # 连印刷目录也没有：标题不带编号时按字号定级
+        from .preflight import page_indices
+        entries = fonts.outline(doc, page_indices(pages, doc.page_count))
+        if len(entries) >= 3 and not fonts.mostly_numbered(entries):
+            return pages, index, found or None, "fonts"
     return pages, index, [] if bare else (found or None), headings
 
 
@@ -162,6 +167,8 @@ def inspect(pdf, configs_dir, name=None, domain="", ui_labels=None, extra_glossa
               "这样的书按扫描件对待：速度慢、需抽查识别质量；语言、章节词、目录页的自动判断也可能不准，请核对")
     if headings == "contents":
         print("  没有书签：按印刷目录定标题层级（headings = \"contents\"）；目录里没列的标题排成最低一级")
+    if headings == "fonts":
+        print("  没有书签、编号和印刷目录：按字号定标题层级（headings = \"fonts\"）；请抽查成品目录")
     index_note = f"{index[0]}-{index[1]}" if index else "未识别"
     return write_config(pdf, configs_dir, name, domain, ui_labels, extra_glossaries, lang=lang, words=words,
                         headings=headings, pages_block=f"""# 要翻译的页：已跳过原目录和索引（索引在 {index_note}，可用 doctrans glossary 生成术语表）。
@@ -248,7 +255,7 @@ domain = {q(domain)}            # 书的主题，如 "ERP software"，写进提�
 [structure]
 chapter_words = {json.dumps(default_words if words is None else words, ensure_ascii=False)}
 figure_word = "{figure_word}"
-headings = "{headings}"   # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签定级（小节不带编号的书）；contents：按印刷目录定级（没有书签的 PDF）；markdown：EPUB / Word 按原标题层级
+headings = "{headings}"   # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签定级（小节不带编号的书）；contents：按印刷目录定级（没有书签的 PDF）；fonts：按字号定级（书签、编号、印刷目录都没有的 PDF）；markdown：EPUB / Word 按原标题层级
 
 [llm]
 # 模型名和地址默认取工作区里的 doctrans.toml（dt setup 生成），所有书共用；只有这本书要换模型时才在这里写
