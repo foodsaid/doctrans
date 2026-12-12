@@ -24,7 +24,7 @@ LOCK_NAME = ".dt.lock"
 
 
 def home():
-    return Path(os.environ.get("DOCTRANS_HOME", "~/doctrans-data")).expanduser().resolve()
+    return config.home()
 
 
 def _norm(name):
@@ -234,7 +234,7 @@ def start(args, foreground=False):
     if busy:
         raise SystemExit(f"已有任务在后台运行（正在处理：{busy['current']}）。用 dt status 查看，等它结束，或 dt stop 停止。")
     path = find_config(pdfs[0])
-    ok, lines = env_check(config.load(path) if path else config.Config(input=Path("."), output=Path(".")))
+    ok, lines = env_check(config.load(path) if path else config.machine())
     if not ok:
         raise SystemExit("运行环境有问题，未开始：\n" + "\n".join(lines))
     print(f"共 {len(pdfs)} 本，按顺序处理：")

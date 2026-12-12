@@ -83,25 +83,90 @@ def setup(home, mineru="mineru", log=print, run=subprocess.run, which=shutil.whi
     return not todo, todo
 
 
+DEFAULTS_TEMPLATE = """\
+# doctrans 全机默认配置：所有书共用，dt setup 生成，可以随便改。
+# 书的配置里写了同名字段时以书的为准；环境变量 DOCTRANS_LLM_URL 又优先于两者。
+# 这里只能写 [llm]、[render]、[mineru]、[qa]；页码、语言、术语表这些每本书不同的设置写在 configs/ 里。改完执行 dt setup 检查。
+
+[llm]
+url = "{url}"
+model = "{model}"
+# 模型服务上现有的模型：{available}
+# 怎么选（手册 3.3）：能整个放进显存的最快；16 GB 显卡上，12B 级或 35B-A3B 这类 MoE 模型比 27B 快几倍；27B 级适合 24 GB 以上的显卡。
+# parallel = 4   # 同时发几个请求；Ollama 只开 1 个处理槽（OLLAMA_NUM_PARALLEL）时多出的请求排队
+
+# [render]
+# font_regular = "/path/to/regular.ttc"   # 不写时自动找微软雅黑、苹方、Noto Sans CJK；写的话粗体也要写
+# font_bold = "/path/to/bold.ttc"
+"""
+
+
+def pick_model(default, names):
+    """模板里默认填的模型：代码默认的那个在服务上就用它，否则用服务上第一个不是向量模型的。"""
+    from .llm import has_model, is_embedding
+    if has_model(default, names):
+        return default
+    return next((n for n in names if not is_embedding(n)), default)
+
+
+def write_defaults(path, cfg, list_models=None):
+    """没有全机默认配置时按模型服务上已有的模型写一份模板。已有的不动。返回是否新写了。"""
+    if path.exists():
+        return False
+    from .llm import api_key, is_embedding
+    if list_models is None:
+        from .llm import list_models
+    try:
+        _, names = list_models(cfg.llm_url, key=api_key(cfg.api_key_env))
+    except Exception:  # 连不上模型服务时照样写模板，模型名用代码默认值
+        names = []
+    chat = [n for n in names if not is_embedding(n)]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(DEFAULTS_TEMPLATE.format(url=cfg.llm_url, model=pick_model(cfg.model, names),
+                                             available="、".join(chat) or "（没连上模型服务，读不到）"), encoding="utf-8")
+    return True
+
+
+def pinned_books(configs_dir, model):
+    """书的配置里写死了、和默认不同的模型：[(配置名, 模型)]。读不了的配置略过（运行时会报具体错误）。"""
+    import tomllib
+    out = []
+    for path in sorted(configs_dir.glob("*.toml")):
+        try:
+            pinned = tomllib.loads(path.read_text(encoding="utf-8")).get("llm", {}).get("model")
+        except (OSError, ValueError):
+            continue
+        if pinned and pinned != model:
+            out.append((path.name, pinned))
+    return out
+
+
 def cmd_setup(args):
     from . import auto, cli, config
     home = auto.home()
-    cfg = config.Config(input=Path("."), output=Path("."))
+    defaults = config.defaults_path()
+    created = write_defaults(defaults, config.machine())
+    cfg = config.machine()
+    print(f"默认配置 {defaults}（{'新建，' if created else ''}模型 {cfg.model}，所有书共用）")
     ok, todo = setup(home, mineru=cfg.mineru)
     print()
     _, lines = cli.env_check(cfg)
     print("\n".join(line for line in lines if line.startswith(("模型服务", "并发", "字体", "代理"))))
+    pinned = pinned_books(home / "configs", cfg.model)
+    if pinned:
+        print(f"\n这些书的配置里写死了别的模型，不跟默认的 {cfg.model} 走（要跟默认走，删掉它们 [llm] 里的 model 那一行）：")
+        print("\n".join(f"  {name}：{model}" for name, model in pinned))
     print()
     if any(line.startswith("模型服务") and "✗" in line for line in lines):
         ok = False
-        todo.append(f"准备模型服务：本机装 Ollama 后执行 ollama pull {cfg.model}；模型在另一台机器上时，"
-                    "设环境变量 DOCTRANS_LLM_URL 指向它（如 http://192.168.x.x:11434/v1/chat/completions），"
-                    "或写进每本书配置的 [llm] url")
+        todo.append(f"准备模型服务：本机装 Ollama 后执行 ollama pull {cfg.model}，或在 {defaults} 里把 model 改成已有的模型；"
+                    "模型在另一台机器上时，把那里的 url 改成它的地址（如 http://192.168.x.x:11434/v1/chat/completions），"
+                    "或设环境变量 DOCTRANS_LLM_URL")
     if todo:
         print("还差这几步：")
         print("\n".join(f"  {n}. {t}" for n, t in enumerate(todo, 1)))
         print("做完再执行一次 dt setup。")
     else:
         print(f"本机准备好了。把 PDF / EPUB / Word 放进 {home / 'inbox'}，然后执行：dt \"书名.pdf\"")
-        print("模型服务在另一台机器上时，在配置的 [llm] 里写它的地址，或设环境变量 DOCTRANS_LLM_URL。")
+        print(f"换模型或模型服务地址：改 {defaults}，所有书都生效。")
     raise SystemExit(0 if ok else 1)

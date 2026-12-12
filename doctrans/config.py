@@ -47,16 +47,43 @@ class Config:
         return Path(self.input).suffix.lower() == ".docx"
 
 
-def load(path):
-    path = Path(path).resolve()
+# 全机默认配置（DOCTRANS_HOME 下的 doctrans.toml）里只能写这些：和机器有关、每本书都一样的设置
+MACHINE_KEYS = {
+    "llm": ("url", "model", "batch", "parallel", "allow_remote", "api_key_env"),
+    "render": ("bilingual", "font_regular", "font_bold"),
+    "mineru": ("bin",),
+    "qa": ("preflight",),
+}
+
+
+def home():
+    """数据工作区：环境变量 DOCTRANS_HOME，默认 ~/doctrans-data。"""
+    return Path(os.environ.get("DOCTRANS_HOME", "~/doctrans-data")).expanduser().resolve()
+
+
+def defaults_path():
+    return home() / "doctrans.toml"
+
+
+def read_defaults(path=None):
+    """读全机默认配置，没有这个文件时返回 {}。写了不该写在这里的字段时停下，免得以为生效了。"""
+    path = Path(path) if path else defaults_path()
+    if not path.is_file():
+        return {}
     raw = tomllib.loads(path.read_text(encoding="utf-8"))
-    base = path.parent
-    rel = lambda p: (base / p).resolve()
+    for section, values in raw.items():
+        allowed = MACHINE_KEYS.get(section)
+        if allowed is None or not isinstance(values, dict):
+            raise SystemExit(f"{path}: 只能写 [llm]、[render]、[mineru]、[qa] 这几节，{section!r} 是每本书自己的设置，写在书的配置里")
+        extra = sorted(set(values) - set(allowed))
+        if extra:
+            raise SystemExit(f"{path}: [{section}] 里只能写 {'、'.join(allowed)}；{'、'.join(extra)} 写在书的配置里")
+    return raw
+
+
+def _apply(cfg, raw, base):
+    """把一份配置里写了的字段覆盖到 cfg 上。相对路径以 base 为基准。"""
     s, llm, mineru, render, qa = (raw.get(k, {}) for k in ("structure", "llm", "mineru", "render", "qa"))
-    glossaries = []
-    for pattern in raw.get("glossaries", []):
-        glossaries += sorted(Path(p) for p in glob.glob(str(rel(pattern))))  # 列在前面的优先
-    cfg = Config(input=rel(raw["input"]), output=rel(raw["output"]), glossaries=glossaries)
     for key in ("pages", "source_lang", "domain", "ui_labels"):
         if key in raw:
             setattr(cfg, key, raw[key])
@@ -69,12 +96,51 @@ def load(path):
                 setattr(cfg, key, section[key])
     if "url" in llm:
         cfg.llm_url = llm["url"]
+    if "bin" in mineru:
+        cfg.mineru = str((base / mineru["bin"]).resolve()) if "/" in mineru["bin"] else mineru["bin"]
+
+
+def _apply_env(cfg):
+    # 环境变量优先于所有配置文件：容器方式里统一指向容器内的服务，宿主机生成的配置不用改
     if os.environ.get("DOCTRANS_LLM_URL"):
         cfg.llm_url = os.environ["DOCTRANS_LLM_URL"]
-    if "bin" in mineru:
-        cfg.mineru = str(rel(mineru["bin"])) if "/" in mineru["bin"] else mineru["bin"]
     if os.environ.get("DOCTRANS_MINERU_BIN"):
         cfg.mineru = os.environ["DOCTRANS_MINERU_BIN"]
+
+
+def _with_defaults(cfg, defaults=None):
+    path = Path(defaults) if defaults else defaults_path()
+    raw = read_defaults(path)
+    if raw:
+        _apply(cfg, raw, path.parent)
+        _validate(cfg, path)
+    return cfg
+
+
+def machine(defaults=None):
+    """不针对哪本书的配置（环境检查、dt setup 用）：代码默认值 + 全机默认配置 + 环境变量。"""
+    cfg = _with_defaults(Config(input=Path("."), output=Path(".")), defaults)
+    _apply_env(cfg)
+    return cfg
+
+
+def load(path, defaults=None):
+    """优先级从高到低：环境变量、这本书的配置、全机默认配置（doctrans.toml）、代码里的默认值。"""
+    path = Path(path).resolve()
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    base = path.parent
+    rel = lambda p: (base / p).resolve()
+    glossaries = []
+    for pattern in raw.get("glossaries", []):
+        glossaries += sorted(Path(p) for p in glob.glob(str(rel(pattern))))  # 列在前面的优先
+    cfg = _with_defaults(Config(input=rel(raw["input"]), output=rel(raw["output"]), glossaries=glossaries), defaults)
+    _apply(cfg, raw, base)
+    _apply_env(cfg)
+    _validate(cfg, path)
+    return cfg
+
+
+def _validate(cfg, path):
     if cfg.ui_labels not in ("auto", "translate", "both"):
         raise SystemExit(f"{path}: ui_labels 只能是 auto、translate 或 both，现在是 {cfg.ui_labels!r}")
     if not isinstance(cfg.allow_remote, bool):

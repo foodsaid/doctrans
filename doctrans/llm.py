@@ -112,6 +112,15 @@ def list_models(chat_url, timeout=5, key=None):
         raise OSError(f"{models_url} 连接中断：{e!r}") from e
 
 
+def has_model(name, names):
+    """模型服务上有没有这个模型。Ollama 不写标签时就是 :latest（qwen4 即 qwen4:latest）。"""
+    return name in names or (":" not in name and f"{name}:latest" in names)
+
+
+def is_embedding(name):
+    return any(w in name.lower() for w in ("embed", "bge-", "bge:", "rerank"))
+
+
 def _transient(e):
     """这类错误多半等一会儿就好（模型服务重启、加载模型、显存不足、排队超时）。"""
     if isinstance(e, urllib.error.HTTPError):

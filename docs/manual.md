@@ -95,8 +95,10 @@ unshare -rn bash -c "ip link set lo up; $MINERU_BIN/mineru server start; sleep 1
 **`dt setup`**：装好依赖之后的本机配置，不联网，可以随时重复执行。它会：
 
 - 建好工作区（`inbox`、`configs`、`glossary/common`、`work`）；
+- 没有全机默认配置 `doctrans.toml` 时生成一份（见第 5 节「全机默认配置」），模型名先填模型服务上已有的，列出其余可选的模型；
 - 把 MinerU 锁成本地模式、关闭遥测；
 - 检查 MinerU 版本和它的模型、排版库、字体、模型服务；
+- 列出配置里写死了别的模型、不跟默认走的书；
 - 最后列出还差哪几步，每一步都给出要执行的命令。
 
 用代码仓库安装（下面 3.1 的方式）的，装完也可以用 `dt setup` 做 3.2 末尾那几步。
@@ -162,7 +164,7 @@ $MINERU_BIN/mineru-kit models verify
 ollama pull qwen3.8:27b
 ```
 
-速度主要看模型能不能整个放进显存。放不下时，Ollama 把一部分放到 CPU 上算，GPU 大半时间在等 CPU。27B 模型 Q4 量化后约 17.7 GB，16 GB 显卡放不下。换模型时在配置的 `[llm] model` 里改名字。
+速度主要看模型能不能整个放进显存。放不下时，Ollama 把一部分放到 CPU 上算，GPU 大半时间在等 CPU。27B 模型 Q4 量化后约 17.7 GB，16 GB 显卡放不下。换模型时改工作区里 `doctrans.toml` 的 `[llm] model`，所有书都生效（见第 5 节「全机默认配置」）。
 
 **实测：16 GB 显卡上怎么选**（2026-12）。测试环境：
 - 模型服务：RTX 4080 16 GB，i9-13900K，64 GB 内存，Ollama 0.40.22，只开 1 个处理槽。
@@ -574,6 +576,20 @@ bilingual = true   # 是否另出对照版
 preflight = "stop" # 翻译前结构体检有严重问题时：stop 停下不调模型；warn 只记录
 ```
 
+**全机默认配置 `doctrans.toml`**：模型名、模型服务地址、并发、字体这些和机器有关的设置，每本书都一样，不用每本写一遍。写在工作区根目录的 `doctrans.toml`（默认 `~/doctrans-data/doctrans.toml`，Windows 上是 `C:\Users\你\doctrans-data\doctrans.toml`；设了 `DOCTRANS_HOME` 就在那个目录下），`dt setup` 第一次执行时会生成一份：
+
+```toml
+[llm]
+url = "http://localhost:11434/v1/chat/completions"
+model = "qwen4"
+# parallel = 1
+```
+
+- 只能写 `[llm]`（`url`、`model`、`batch`、`parallel`、`allow_remote`、`api_key_env`）、`[render]`（`bilingual`、`font_regular`、`font_bold`）、`[mineru]`（`bin`）、`[qa]`（`preflight`）。写了页码、语言这类每本书的设置，或者字段名拼错，会停下并指出来，不会悄悄不生效。
+- 优先级从高到低：环境变量（`DOCTRANS_LLM_URL`、`DOCTRANS_MINERU_BIN`）、这本书的配置、`doctrans.toml`、程序默认值。书的配置里写了哪个字段，只覆盖那一个。
+- 自动生成的新书配置不再写 `model`，跟着 `doctrans.toml` 走。0.9.0 以前生成的配置里写着 `model = "qwen3.8:27b"`，会继续用它；`dt setup` 会把这些书列出来，要跟默认走就删掉那一行。
+- Ollama 里不带标签的名字就是 `:latest`：写 `qwen4` 和 `qwen4:latest` 一样。
+
 `ui_labels` 怎么选：
 
 | 取值 | 效果 | 适合 |
@@ -695,7 +711,7 @@ $MINERU_BIN/mineru-kit models verify
 - Ollama 程序：用它自己的更新功能或重新安装。模型文件不受影响。
 - 模型：`ollama pull 模型名` 会更新到该名字下的最新版本。
 - **换模型或模型更新后，新旧译文的风格和术语可能不一致。** 同一本书不要中途换模型；要换就把 `translate_cache.jsonl` 改名备份后整本重跑。
-- 换一个不同的模型：先 `ollama pull`，再改配置 `[llm] model`，试跑一章对比质量。
+- 换一个不同的模型：先 `ollama pull`，再改 `doctrans.toml` 的 `[llm] model`（只想给一本书换，就写在这本书的配置里），试跑一章对比质量。
 
 ### 7.6 升级 Python 依赖（PyMuPDF、WeasyPrint、Markdown）
 
