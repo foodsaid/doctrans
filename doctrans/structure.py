@@ -268,15 +268,19 @@ def drop_repeated_page_tops(raw, min_pages=3):
                 tops[_header_key(block)[0]] += 1
             at_top = False
     headers = {k for k, n in tops.items() if n >= min_pages and k}
-    if not headers:
-        return raw
     out, at_top, seen = [], False, set()
+    page, titles = 0, {}  # 真标题 → 所在页：节名页眉（如索引页的「INDEX」）只重复一两次，够不上 min_pages
     for i, block in enumerate(raw):
         if PAGE_MARK.match(block):
-            at_top = True
+            at_top, page = True, page + 1
         elif not _page_number(block):
             top, at_top = at_top, False
             key, numbered = _header_key(block) if len(block) <= 80 and "\n" not in block else ("", False)
+            if block.startswith("#") and key:
+                titles[key] = page
+            elif (top and key and key in titles and page - titles[key] <= 15
+                  and (numbered or (i + 1 < len(raw) and _page_number(raw[i + 1])))):
+                continue  # 页首的普通文字，和前面不远处的真标题同名、又带着页码：这一节的页眉
             if top and key in headers:
                 first = key not in seen
                 seen.add(key)
