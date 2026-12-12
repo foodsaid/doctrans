@@ -247,16 +247,23 @@ def _header_key(block):
     return title_key(key), key != text
 
 
+ROMAN_PAGE = re.compile(r"^[ivxlc]{1,7}$")  # 前言里不带括号的罗马数字页码「vi」
+
+
+def _page_number(block):
+    return bool(PAGE_NUMBER.match(block) or ROMAN_PAGE.match(block))
+
+
 def drop_repeated_page_tops(raw, min_pages=3):
     """页眉：同一段短文字（去掉页码后）在至少 min_pages 页上都是页首第一块。左右页交替印的页眉只占一半页面，
     章首页还不印，按位置（见 layout）认不出；扫描件 OCR 的位置也不准。这类块在页首出现时丢掉，
-    只留第一次（可能是章首页上的真标题，如书名页的书名、章名页的章名）；带页码的一律丢掉。"""
+    只留第一次（可能是章首页上的真标题，如书名页的书名、章名页的章名）；带页码或紧跟着页码的一律丢掉。"""
     tops = collections.Counter()
     at_top = False
     for block in raw:
         if PAGE_MARK.match(block):
             at_top = True
-        elif not PAGE_NUMBER.match(block):
+        elif not _page_number(block):
             if at_top and len(block) <= 80 and "\n" not in block:
                 tops[_header_key(block)[0]] += 1
             at_top = False
@@ -264,16 +271,17 @@ def drop_repeated_page_tops(raw, min_pages=3):
     if not headers:
         return raw
     out, at_top, seen = [], False, set()
-    for block in raw:
+    for i, block in enumerate(raw):
         if PAGE_MARK.match(block):
             at_top = True
-        elif not PAGE_NUMBER.match(block):
+        elif not _page_number(block):
             top, at_top = at_top, False
             key, numbered = _header_key(block) if len(block) <= 80 and "\n" not in block else ("", False)
             if top and key in headers:
-                if numbered or key in seen:
-                    continue
+                first = key not in seen
                 seen.add(key)
+                if not first or numbered or (i + 1 < len(raw) and _page_number(raw[i + 1])):
+                    continue
         out.append(block)
     return out
 

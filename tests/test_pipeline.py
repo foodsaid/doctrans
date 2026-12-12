@@ -204,7 +204,8 @@ def running_header_md():
             f"## {n} SPECIAL THEORY OF RELATIVITY" if n % 4 == 0 else f"SPECIAL THEORY OF RELATIVITY {n}")
         body = (f"Body text on page {n} ends in the middle of a sentence that"
                 if n == 10 else "goes on and ends here." if n == 11 else f"Body text on page {n}.")
-        pages.append(f"<!-- page {n} of 24 -->\n\n{header}\n\n{body}")
+        roman = "vii\n\n" if n == 7 else ""            # 页首先是不带括号的罗马数字页码
+        pages.append(f"<!-- page {n} of 24 -->\n\n{roman}{header}\n\n{body}")
     return "\n\n".join(pages)
 
 
@@ -216,6 +217,10 @@ def test_running_headers_repeated_at_page_tops_are_dropped():
         "RELATIVITY", "PART I THE SPECIAL THEORY OF RELATIVITY"]
     assert "Body text on page 10 ends in the middle of a sentence that goes on and ends here." in blocks  # 跨页接回
     assert "Body text on page 24." in blocks and "A Popular Exposition" in blocks
+    # 第一次出现就紧跟着页码的，也是页眉（书名页上的书名不跟页码）
+    md = running_header_md().replace("# RELATIVITY\n\nA Popular Exposition", "# A POPULAR EXPOSITION")
+    md = md.replace("<!-- page 3 of 24 -->\n\nRELATIVITY\n\n", "<!-- page 3 of 24 -->\n\nRELATIVITY\n\niii\n\n")
+    assert not [b for b in to_blocks(md, []) if b.lstrip("# ") == "RELATIVITY"]
 
 
 def test_short_documents_and_single_repeats_keep_their_page_tops():
