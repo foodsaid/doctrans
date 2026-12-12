@@ -96,3 +96,37 @@ def test_garbled_ocr_text_layer_is_reported(tmp_path, capsys):
     assert "文字层像是乱码" in capsys.readouterr().out
     inspect(tmp_path / "book.pdf", tmp_path / "configs")
     assert "乱码" not in capsys.readouterr().out
+
+
+def scanned_contents_md():
+    """扫描书的印刷目录：章号是罗马数字，OCR 丢了大半页码（「1」还认成了「I」），长条目折行，跨三页、中间夹着页眉。"""
+    return "\n\n".join([
+        "# RELATIVITY", "<!-- page 13 of 40 -->", "# CONTENTS", "## PART I", "## THE SPECIAL THEORY",
+        "I. Physical Meaning of Geometrical Propositions . I", "II. The System of Co-ordinates . . . 5",
+        "III. Space and Time in Classical Mechanics . . 9", "IV. The Galileian System of Co-ordinates . . . 11",
+        "V. The Principle of Relativity . . . . 12",
+        "VI. The Apparent Incompatibility of the Law of Propagation of Light with the Principle of Relativity",
+        "xi", "<!-- page 14 of 40 -->", "xii", "## RELATIVITY",
+        "VII. On the Idea of Time in Physics", "VIII. The Relativity of Simultaneity .", "## PART II",
+        "IX. Special and General Principle of Relativity", "X. The Gravitational Field .",
+        "<!-- page 15 of 40 -->", "## CONTENTS", "XI. Gaussian Co-ordinates . . 98",
+        "XII. The Experimental Confirmation . . . . . 123 (a) Motion of the Perihelion of Mercury", "## APPENDICES",
+        "I. Simple Derivation of the Lorentz Transformation . 115", "3IBLIOGRAPHY . . . . . . 133",
+        "<!-- page 16 of 40 -->", "# RELATIVITY", "## I", "## PHYSICAL MEANING OF GEOMETRICAL PROPOSITIONS",
+        "In your schooldays most of you made acquaintance with geometry.",
+        "<!-- page 17 of 40 -->", "## THE SYSTEM OF CO-ORDINATES", "On the basis of the physical interpretation.",
+    ] + [f"<!-- page {p} of 40 -->\n\nBody text on page {p}." for p in range(18, 41)])
+
+
+def test_scanned_contents_with_roman_numbers_and_lost_page_numbers():
+    outline, rest = printed_contents(scanned_contents_md())
+    titles = [t for _, t, _ in outline]
+    assert titles[:2] == ["I. Physical Meaning of Geometrical Propositions", "II. The System of Co-ordinates"]
+    assert "VIII. The Relativity of Simultaneity" in titles and "XI. Gaussian Co-ordinates" in titles
+    assert "XII. The Experimental Confirmation" in titles                # 一行挤进两条：点线后面不算标题
+    assert len(titles) == 13                                            # 十二章加附录 I
+    assert "Space and Time" not in rest and "3IBLIOGRAPHY" not in rest and "PART II" not in rest
+    assert "In your schooldays" in rest and rest.count("<!-- page") == 28   # 分页标记和正文都在
+    headings = [b for b in to_blocks(rest, [], outline) if b.startswith("#")]
+    assert "# I Physical Meaning of Geometrical Propositions" in headings
+    assert "# II The System of Co-ordinates" in headings
