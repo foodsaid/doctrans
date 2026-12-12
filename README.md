@@ -63,9 +63,13 @@ Measured on an RTX 4080 (16 GB) with an English novel of about 120,000 words (EP
 | 35B-A3B MoE (`qwen4`) | about a third | ~30–50 tokens/s | 69 min ¹ | Most natural; names translated |
 | 27B (`qwen3.8:27b`) | 13.3 of 17.6 GB | ~15 tokens/s | about 3–3.5 h | Steady; fits 24 GB cards |
 
+A technical book on the same card (641 pages, EPUB, 4800 paragraphs to translate): `qwen4` took about 61 minutes with no failures, generating about 55–78 tokens/s with Ollama's MTP speculative decoding on.
+
+8 GB cards: `qwen3.5:9b` (9B, Q4, 5.9 GB of VRAM) fits entirely. On a 48-page manual (EPUB, 327 paragraphs) it took 3 minutes against 5.5 for `qwen4`, with close quality: correct terms, slightly worse punctuation. These speeds were measured on the 16 GB card; a real 8 GB card is slower.
+
 ¹ doctrans constrains every reply with a JSON Schema (`response_format`, [#35](https://github.com/foodsaid/doctrans/issues/35)); this model needs it.
 
-In short: on a 16 GB card, use a MoE model such as `qwen4`, or a 12B model if speed matters most. 27B-class dense models suit 24 GB and up. Section 3.3 of the manual has the details.
+In short: the default is `qwen4`, which suits 16 GB cards; use a 9B-class model on 8 GB, or a 12B model if speed matters most. 27B-class dense models suit 24 GB and up. Section 3.3 of the manual has the details.
 
 **Set it once for every book** in `~/doctrans-data/doctrans.toml` (created by `dt setup`, which lists the models your server already has):
 
