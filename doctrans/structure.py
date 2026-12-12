@@ -239,6 +239,53 @@ def split_blocks(md):
     return [b for b in out if b]
 
 
+def _header_key(block):
+    """页眉比较用的文字：去掉标题符号和首尾的页码（「## 4 SPECIAL THEORY」「THEORY 5」→「SPECIAL THEORY」）。
+    第二项表示原文带着页码。"""
+    text = re.sub(r"^#+\s*", "", block).strip()
+    key = re.sub(r"^\d{1,4}\s+|\s+\d{1,4}$", "", text).strip()
+    return title_key(key), key != text
+
+
+ROMAN_PAGE = re.compile(r"^[ivxlc]{1,7}$")  # 前言里不带括号的罗马数字页码「vi」
+
+
+def _page_number(block):
+    return bool(PAGE_NUMBER.match(block) or ROMAN_PAGE.match(block))
+
+
+def drop_repeated_page_tops(raw, min_pages=3):
+    """页眉：同一段短文字（去掉页码后）在至少 min_pages 页上都是页首第一块。左右页交替印的页眉只占一半页面，
+    章首页还不印，按位置（见 layout）认不出；扫描件 OCR 的位置也不准。这类块在页首出现时丢掉，
+    只留第一次（可能是章首页上的真标题，如书名页的书名、章名页的章名）；带页码或紧跟着页码的一律丢掉。"""
+    tops = collections.Counter()
+    at_top = False
+    for block in raw:
+        if PAGE_MARK.match(block):
+            at_top = True
+        elif not _page_number(block):
+            if at_top and len(block) <= 80 and "\n" not in block:
+                tops[_header_key(block)[0]] += 1
+            at_top = False
+    headers = {k for k, n in tops.items() if n >= min_pages and k}
+    if not headers:
+        return raw
+    out, at_top, seen = [], False, set()
+    for i, block in enumerate(raw):
+        if PAGE_MARK.match(block):
+            at_top = True
+        elif not _page_number(block):
+            top, at_top = at_top, False
+            key, numbered = _header_key(block) if len(block) <= 80 and "\n" not in block else ("", False)
+            if top and key in headers:
+                first = key not in seen
+                seen.add(key)
+                if not first or numbered or (i + 1 < len(raw) and _page_number(raw[i + 1])):
+                    continue
+        out.append(block)
+    return out
+
+
 def drop_early_running_headers(raw):
     """页眉印的是本页所在的小节：小节从页中开始时，页顶的页眉比真标题先出现。同页下文还有同号标题的，页顶那个是页眉。"""
     out, top = [], False
@@ -301,7 +348,8 @@ def to_blocks(md, chapter_words, outline=None, chapter_level=None, furniture=Non
     counts = collections.Counter(b for b in raw if len(b) <= 150 and "\n" not in b and not b.startswith(LIST_START))
     boiler = {b for b, n in counts.items() if paged and pages >= 20 and n >= (pages / 2 if len(b) <= 40 else pages / 4)}
     raw = [b for b in raw if b not in boiler and not (furniture and not PAGE_MARK.match(b) and furniture(b))]
-    raw = drop_early_running_headers(raw) if paged else raw
+    if paged:
+        raw = drop_early_running_headers(drop_repeated_page_tops(raw) if pages >= 20 else raw)
     if not paged:
         normalize = MarkdownNormalizer(chapter_level)
     else:
