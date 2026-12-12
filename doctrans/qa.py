@@ -9,21 +9,31 @@ from .translate import term_pattern
 
 CJK = re.compile(r"[一-鿿]")
 LATIN = re.compile(r"[A-Za-zÀ-ÿ]")
+HTML_TAG = re.compile(r"<[^>\n]+>")  # 标签和属性（class="…" 之类）不是正文
 NOT_PROSE = re.compile(r"\]\([^)]*\)|https?://\S+|`[^`]*`|```.*?```|「[^」]*」|&lt;.*?&gt;|[A-Za-z]:\\\S+|\S+\.(?:exe|xml|ini|dll)\b",
                        re.S)
 
 
+def _foreign_prose(text):
+    """去掉链接、网址、代码、界面标签、行内公式等本来就保留原文的部分后，拉丁字母多、中文极少。"""
+    prose = INLINE.sub(" ", NOT_PROSE.sub(" ", HTML_TAG.sub(" ", text)))
+    return len(LATIN.findall(prose)) >= 40 and len(CJK.findall(prose)) < len(prose) * 0.1
+
+
 def untranslated(blocks, zh):
-    """拉丁字母多、中文极少的正文段视为疑似漏译（标题、图片、表格、代码除外）。"""
+    """拉丁字母多、中文极少的正文段视为疑似漏译（标题、图片、表格、代码除外）。
+    翻译失败、保留原文的段落（和原文一字不差）不管什么格式都算，图片、代码和公式除外。"""
     out = []
     for src, cn in zip(blocks, zh):
+        if cn == src and not cn.startswith(("![", "```", "$$")) and _foreign_prose(cn):
+            out.append(cn)
+            continue
         if cn.startswith(("![", "<", "#", "```", "|", "[", "$$")) or "<table" in cn:
             continue  # 图片、表格、代码、链接里的原文多是界面数据，公式本来就不译，不算漏译
         catalog = re.search(r"\b(\d+)\s+pages?,\s*hardcover and e-book\b", src, re.I)
         if catalog and re.search(rf"(?<!\d){catalog.group(1)}\s*页.{{0,20}}精装版和电子书", cn):
             continue  # 书目标题、作者名保留原文；已翻译的页数和装帧信息不算漏译
-        prose = INLINE.sub(" ", NOT_PROSE.sub(" ", cn))  # 链接、网址、路径、代码、界面标签、行内公式本来就保留原文
-        if len(LATIN.findall(prose)) >= 40 and len(CJK.findall(prose)) < len(prose) * 0.1:
+        if _foreign_prose(cn):
             out.append(cn)
     return out
 
