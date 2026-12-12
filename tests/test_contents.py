@@ -1,5 +1,7 @@
 """没有书签的 PDF：按印刷目录定标题层级，去掉每页同一位置重复的版面元素（侧边导航栏、页眉）。
 用合成文档，不依赖真实书或 MinerU。"""
+import re
+
 import pymupdf as fitz
 
 from doctrans import layout
@@ -154,3 +156,17 @@ def test_scanned_contents_with_roman_numbers_and_lost_page_numbers():
     headings = [b for b in to_blocks(rest, [], outline) if b.startswith("#")]
     assert "# I Physical Meaning of Geometrical Propositions" in headings
     assert "# II The System of Co-ordinates" in headings
+
+
+def test_page_footers_like_6_of_43_are_dropped_but_chapter_labels_stay():
+    """页脚「书名 6 / 43」的书名一半作为重复行去掉后，剩下的「6 / 43」也不进正文；章首页的「Chapter 2」照样是章标题。"""
+    pages = []
+    for n in range(1, 7):
+        body = ["Getting Started", f"{n} / 43"]
+        if n in (1, 4):
+            body += [f"## Chapter {1 if n == 1 else 2}", "## Introduction" if n == 1 else "## Workflow"]
+        body += [f"Paragraph on page {n} that is long enough to be body text and not a heading at all."]
+        pages.append(f"<!-- page {n} of 43 -->\n\n" + "\n\n".join(body))
+    blocks = to_blocks("\n\n".join(pages), ["Chapter"])
+    assert not any(re.fullmatch(r"\d+ / 43", b) for b in blocks)
+    assert [b for b in blocks if b.startswith("#")] == ["# Chapter 1 Introduction", "# Chapter 2 Workflow"]

@@ -15,6 +15,9 @@ TOC_TITLES = {"content", "inhalt", "inhaltsverzeichnis", "contents", "table of c
 TOC_ENTRY = re.compile(r"^(?:[-*•]\s+)?(?:(?P<number>\d{1,2}(?:\.\d{1,2})*)\.?\s+)?(?P<title>[^\n]*?[^\W\d_][^\n]*?)"
                        r"(?:\s*(?:\.\s?){2,}\s*|\s*…+\s*|\s+)(?P<page>\d{1,4})$")
 PAGE_NUMBER = re.compile(r"^(?:\d{1,4}|\[ *(?:\d{1,4}|[ivxlc]{1,6}) *\])$")  # 「12」「[ 12 ]」「[ vi ]」
+# 页脚式的页码「6 / 43」「Page 6 of 43」「Seite 6 von 43」（另一半的书名已作为重复行去掉）。只在输出正文时丢掉；
+# 判断页眉时不当页码跳过，免得章首页的「Chapter 2」顶到页首、和别的章一起被当成重复页眉
+PAGE_FOOTER = re.compile(r"^(?:\d{1,4} ?/ ?\d{1,4}|(?:page|seite) ?\d{1,4}(?: ?(?:of|von|/) ?\d{1,4})?)$", re.I)
 SECTION = re.compile(r"^#*\s*((?:\d+|[A-Z])(?:\.\d+)+)\s+([^\n]{1,100})$")
 LIST_TITLE = re.compile(r"- \*\*[^\n]+\*\*")
 CAPTION = re.compile(r"^[^\W\d]+\.? (?:\d+|[A-Z])[.-]\d+\b[^\n]{0,150}$")  # 「Figure 1.1 标题」式图注，不带句末标点
@@ -101,7 +104,7 @@ class Normalizer:
 
     def __call__(self, block):
         """返回规范化后的块，None 表示丢弃（页码、页眉、重复标题）。"""
-        if PAGE_NUMBER.match(block):
+        if PAGE_NUMBER.match(block) or PAGE_FOOTER.match(block):
             return None
         m = re.match(r"^(\d{1,2}) (\S)[^\n]{0,80}$", block)
         if m and m.group(2).isupper() and any(f"{w} {m.group(1)}" in self.seen for w in self.words):
@@ -180,7 +183,7 @@ class OutlineNormalizer:
         self.rest = None  # 折行标题：MinerU 只把第一行标成标题，第二行成了下一块
 
     def __call__(self, block):
-        if PAGE_NUMBER.match(block):
+        if PAGE_NUMBER.match(block) or PAGE_FOOTER.match(block):
             return None
         key = title_key(block)
         rest, self.rest = self.rest, None

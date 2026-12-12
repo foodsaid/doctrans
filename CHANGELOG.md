@@ -28,6 +28,7 @@
   - 在缓存的书上对比：一本公版散文去掉了 10 个国籍、语言词和半截的「York」，新增 New York、New England 等 3 个真地名；英文小说的专名表不变。
 - 环境检查（`dt setup`、`doctor`）在 macOS、Linux 上不再误报「未找到字体文件」：没按文件声明字体时，问 fontconfig 能不能找到 CSS 里的中文字体族名（苹方、Noto Sans CJK 等），找到就显示「系统字体 PingFang SC ✓」，都找不到才提醒成品可能显示方框。
 - 一键安装脚本最后提示放书的位置时跟着 `DOCTRANS_HOME` 走，以前固定写 `~/doctrans-data`。
+- PDF 页脚印着「书名 6 / 43」「Page 6 of 43」的，书名去掉后剩下的「6 / 43」不再留在正文里（KiCad 手册几乎每页都有一行）。
 
 ### 升级须知
 
