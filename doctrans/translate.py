@@ -39,6 +39,19 @@ MODEL_META = (
 )
 
 
+def bracketed(text):
+    """整段被一对方括号包住（批注、编者注：[Literally, "…"]）时返回里面的文字，否则返回 None。
+    只认第一个「[」正好在最后一个字符处闭合的情况：[链接](…)、[脚注][1]、[a] 和 [b] 都不算。"""
+    if not (text.startswith("[") and text.endswith("]")) or len(text) < 3:
+        return None
+    depth = 0
+    for pos, ch in enumerate(text):
+        depth += (ch == "[") - (ch == "]")
+        if depth == 0:
+            return text[1:-1] if pos == len(text) - 1 else None
+    return None
+
+
 def has_model_meta(source, translation):
     if len(translation) > max(1500, len(source) * 12):
         return True
@@ -178,7 +191,10 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
                                 domain=f" about {cfg.domain}" if cfg.domain else "")
 
     def run(ids):
-        texts = [table_header(blocks[i]) or blocks[i] for i in ids]
+        # 整段方括号批注：小模型会把正文的「]」和 JSON 的括号弄混。拆掉外层方括号再送，译完包回去
+        wrapped = [bracketed(blocks[i]) for i in ids]
+        texts = [w if w is not None else table_header(blocks[i]) or blocks[i] for w, i in zip(wrapped, ids)]
+        rewrap = lambda k, v: f"[{v}]" if wrapped[k] is not None else v
         joined = "\n".join(texts)
         terms = [f"{s} = {t}" for s, t in glossary if s != t and term_pattern(s).search(joined)]
         system = system_base + ("\nGlossary:\n" + "\n".join(terms) if terms else "")
@@ -198,7 +214,7 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
                     break
                 broken = [k for k in out if shape(out[k]) != shape(texts[k])]
                 if not broken or (attempt == 2 and len(ids) == 1):  # 单段重试到头仍不符就接受，由质检报告提示
-                    return {ids[k]: v for k, v in out.items()}
+                    return {ids[k]: rewrap(k, v) for k, v in out.items()}
                 log(f"  格式不符 {len(broken)} 段（标题/表格/列表符号与原文不一致），重试")
             except (ValueError, KeyError, TypeError) as e:
                 log(f"  解析失败 {e}，重试")

@@ -74,6 +74,82 @@ def test_persistent_model_failure_stops_after_the_retry_budget(monkeypatch):
     assert sum(slept) >= llm.RETRY_BUDGET and max(slept) <= 120
 
 
+def ask_with_reply(monkeypatch, reply):
+    monkeypatch.setattr(llm, "chat", lambda *a, **k: reply)
+    return llm.ask_json("http://localhost:11434/v1/chat/completions", "m", "s", "u", log=quiet)
+
+
+def test_reply_closing_a_string_with_a_chinese_quote_is_repaired(monkeypatch):
+    """原文以弯引号结尾（…“army.”）时，小模型常把收尾的 JSON 引号也写成中文右引号：「。”}」。
+    temperature 0 下每次重试输出都一样，以前整段只能保留原文。"""
+    single = '[{"i": 0, "zh": "形成一支“军队”。”}]'
+    assert ask_with_reply(monkeypatch, single) == [{"i": 0, "zh": "形成一支“军队”。”"}]
+    batch = '[{"i": 0, "zh": "他说：“好。”}, {"i": 1, "zh": "正常的一段。"}]'
+    assert ask_with_reply(monkeypatch, batch) == [{"i": 0, "zh": "他说：“好。”"}, {"i": 1, "zh": "正常的一段。"}]
+
+
+def test_valid_reply_with_a_chinese_quote_before_a_brace_is_left_alone(monkeypatch):
+    """修补只在解析失败时才用：本来合法的回复（字符串里恰好有「”}」）原样返回。"""
+    ok = '[{"i": 0, "zh": "公式 {“x”} 与 “y”}"}]'
+    assert ask_with_reply(monkeypatch, ok) == [{"i": 0, "zh": "公式 {“x”} 与 “y”}"}]
+
+
+def test_reply_putting_a_closing_bracket_after_the_quote_is_repaired(monkeypatch):
+    """原文以没配对的「]」结尾（[…ff. 1, 2.] ]、两段批注并在一起）时，拆不掉外层方括号，
+    小模型把正文的「]」写到 JSON 引号外面，还丢了「}」：「。"], {」。"""
+    middle = '[{"i": 0, "zh": "[注：见第二卷。"], {"i": 1, "zh": "第二段。"}]'
+    assert ask_with_reply(monkeypatch, middle) == [{"i": 0, "zh": "[注：见第二卷。]"}, {"i": 1, "zh": "第二段。"}]
+    last = '[{"i": 0, "zh": "第一段。"}, {"i": 1, "zh": "[注：见第二卷。"]]'
+    assert ask_with_reply(monkeypatch, last) == [{"i": 0, "zh": "第一段。"}, {"i": 1, "zh": "[注：见第二卷。]"}]
+    kept_brace = '[{"i": 0, "zh": "[注：见第二卷。"]}]'
+    assert ask_with_reply(monkeypatch, kept_brace) == [{"i": 0, "zh": "[注：见第二卷。]"}]
+
+
+def test_reply_copying_a_markdown_escape_is_repaired(monkeypatch):
+    """原文里的 Markdown 转义（pandoc 写的「\\$1」）被原样抄进 JSON 字符串，成了非法转义「\\$」。
+    补成「\\\\$」，译文和原文一样保留「\\$」；合法的转义不动。"""
+    reply = '[{"i": 0, "zh": "小额捐款（\\$1 到 \\$5,000）\\n第二行，路径 C:\\\\x"}]'
+    assert ask_with_reply(monkeypatch, reply) == [{"i": 0, "zh": "小额捐款（\\$1 到 \\$5,000）\n第二行，路径 C:\\x"}]
+
+
+def test_reply_breaking_a_line_with_a_backslash_is_repaired(monkeypatch):
+    """翻译表格时，有的模型把换行写成反斜杠后面直接跟真实换行（「|\\⏎|」），不是「\\n」。
+    补成「\\n」，表格照样分行；只修反斜杠后面的换行，不动别的。"""
+    reply = '[{"i": 0, "zh": "| 扉页 | iv |\\\n| 献词 | vii |\\n| 前言 | ix |"}]'
+    assert ask_with_reply(monkeypatch, reply) == [{"i": 0, "zh": "| 扉页 | iv |\n| 献词 | vii |\n| 前言 | ix |"}]
+
+
+def test_reply_that_repair_cannot_fix_still_fails(monkeypatch):
+    with pytest.raises(ValueError):
+        ask_with_reply(monkeypatch, '[{"i": 0, "zh": "缺了引号}]')
+
+
+def test_paragraph_wrapped_in_brackets_is_sent_without_them(book, monkeypatch):
+    """整段被方括号包住的批注（[Wörtlich: "…"]）：小模型会把正文的「]」和 JSON 的括号弄混，输出坏 JSON，
+    重试也一样，最后保留原文。送模型前拆掉外层方括号，译完再包回去；缓存仍按原段落记。"""
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    sent = []
+
+    def model(url, model, system, user, timeout=900, **kw):
+        srcs = [x["src"] for x in json.loads(user)]
+        sent.extend(srcs)
+        if any(s.startswith("[") for s in srcs):
+            raise ValueError("Expecting ',' delimiter")       # 模拟小模型被方括号搞乱
+        return fake_ask_json(url, model, system, user)
+
+    monkeypatch.setattr(translate, "ask_json", model)
+    blocks = ['[Wörtlich: "ohne festen Sitz."]', "[Link](http://x) und [Fußnote][1]", "[a] und [b]", "Normal."]
+    zh = translate.translate(cfg, blocks, [], quiet)
+    assert zh[0] == '[译Wörtlich: "ohne festen Sitz."]'
+    assert 'Wörtlich: "ohne festen Sitz."' in sent
+    assert zh[3] == "译Normal."
+    cache = translate.load_cache(cfg.output / "translate_cache.jsonl", quiet)[0]
+    assert cache[translate.block_key(blocks[0])] == zh[0]
+    # 只拆整段外层成对的方括号：链接、引用式脚注、两组并列的方括号不动（照样送原文）
+    assert "[Link](http://x) und [Fußnote][1]" in sent and "[a] und [b]" in sent
+
+
 def test_finished_batches_are_cached_even_when_another_batch_fails(book, monkeypatch):
     cfg = config.load(book)
     cfg.output.mkdir(parents=True, exist_ok=True)
