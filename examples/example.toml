@@ -19,7 +19,7 @@ headings = "numbers"                     # numbers：按「3.1」式编号定标
 
 [llm]   # 这一节通常不用写：模型名、地址、并发写在工作区的 doctrans.toml 里所有书共用（dt setup 生成），这里写的只对这本书生效
 url = "http://localhost:11434/v1/chat/completions"   # 任何 OpenAI 兼容接口
-model = "qwen3.8:27b"
+model = "qwen4"
 batch = 8        # 每次请求的段数
 parallel = 4     # 并发请求数
 # allow_remote = false   # 默认只允许本机或私网地址；确需公网模型服务时才设 true（书稿会发到那里）

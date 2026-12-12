@@ -28,6 +28,6 @@ figure_word = "Figure"
 headings = "bookmarks"               # 小节层级取自 PDF 书签
 
 [llm]
-model = "qwen3.8:27b"
+model = "qwen4"
 
 # 规模参考（RTX 4080 16GB）：解析约 15 分钟，翻译约 2 小时，成品约 210 页。

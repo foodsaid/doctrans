@@ -161,8 +161,10 @@ $MINERU_BIN/mineru-kit models verify
 从 ollama.com 安装 Ollama（Windows、macOS、Linux 均可；WSL 里可以直接访问 Windows 上的 Ollama）。然后下载模型：
 
 ```bash
-ollama pull qwen3.8:27b
+ollama pull qwen4
 ```
+
+`qwen4` 是默认模型（`dt setup` 在模型服务上找到它就写进 `doctrans.toml`）。24 GB 以上的显卡也可以换成 27B 级的稠密模型，见下面的实测。
 
 速度主要看模型能不能整个放进显存。放不下时，Ollama 把一部分放到 CPU 上算，GPU 大半时间在等 CPU。27B 模型 Q4 量化后约 17.7 GB，16 GB 显卡放不下。换模型时改工作区里 `doctrans.toml` 的 `[llm] model`，所有书都生效（见第 5 节「全机默认配置」）。
 
@@ -181,6 +183,8 @@ ollama pull qwen3.8:27b
 ¹ doctrans 每次请求都带 JSON Schema（`response_format`）约束回复的结构和条数，见 [#35](https://github.com/foodsaid/doctrans/issues/35)。不带约束时，这个模型把原文的弯引号写成未转义的 `"`，JSON 从根本上坏掉：第一章 5 批里 2 批解析失败，1 批回空数组。表里 `gemma4:12b` 的 33 次解析失败也是在不带约束时测的。
 
 模型服务不认 `response_format`、回 400 时，doctrans 改为不带约束重发，日志里提示一次。Ollama（0.5 起）、llama.cpp server、vLLM、LM Studio 都支持它。
+
+另一组实测（2026-12，doctrans 和模型服务在同一台 Windows 机器上，Ollama 开着 MTP 推测解码）：一本 641 页的 SAP 技术书（EPUB，5713 段，要翻 4800 段），`qwen4` 翻译约 61 分钟，生成 55–78 token/秒，0 次解析失败；整本加上解析和排版约 71 分钟。服务端开 4 个处理槽（`OLLAMA_NUM_PARALLEL=4`）只快约 14%，而每个槽的上下文减半，不建议。
 
 结论：
 - **只看速度**：选能整个放进显存的模型（16 GB 显卡上是 12B 级）。
@@ -559,7 +563,7 @@ headings = "numbers"                      # numbers、bookmarks、contents、fon
 
 [llm]
 url = "http://localhost:11434/v1/chat/completions"
-model = "qwen3.8:27b"
+model = "qwen4"
 batch = 8          # 每次请求的段数
 parallel = 4       # 并发请求数（Ollama 同时只处理 OLLAMA_NUM_PARALLEL 个，其余排队；排队时间也算进超时）
 # allow_remote = false  # 默认只允许本机或私网地址，公网地址会被拒绝；确需公网服务时才设 true
