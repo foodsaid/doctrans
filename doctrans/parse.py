@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from . import metafile, office, sysinfo
+from . import epub, metafile, office, sysinfo
 
 PARSE_WAIT = 14400  # 秒：单个页范围的解析最多等这么久
 IMAGE = re.compile(r"^!\[[^\]]*\]\((doc:[^)]+)\)$")
@@ -233,9 +233,20 @@ def formula_images(cfg, md, log=None):
     return "".join(parts)
 
 
-def parse_epub(cfg):
-    """EPUB 整本解析一次（MinerU 对 EPUB 不接受 --pages，只有 flash 档：直接读 XHTML，不用模型）。"""
-    return _parse(cfg, cfg.output / "source_all.md", "EPUB", ["--tier", "flash"])
+def parse_epub(cfg, log=None):
+    """EPUB 整本解析一次（MinerU 对 EPUB 不接受 --pages，只有 flash 档：直接读 XHTML，不用模型）。
+    用 <br/>、每行一个元素排的代码清单 MinerU 会挤成一行，先改成带换行的 <pre>：解析的是改过的副本（解析完删掉），原文件不动。"""
+    md_path = cfg.output / "source_all.md"
+    if md_path.exists():
+        return md_path.read_text(encoding="utf-8")
+    copy = cfg.output / "source_code.epub"
+    try:
+        changed = epub.normalized_copy(cfg.input, copy)
+        if log and changed:
+            log(f"[{cfg.name}] 代码清单改成按行排（{changed} 个正文文件），解析改过的副本")
+        return _parse(cfg, md_path, "EPUB", ["--tier", "flash"], copy if changed else None)
+    finally:
+        copy.unlink(missing_ok=True)
 
 
 def parse_docx(cfg, log=None):
