@@ -184,7 +184,7 @@ ollama pull qwen4
 
 模型服务不认 `response_format`、回 400 时，doctrans 改为不带约束重发，日志里提示一次。Ollama（0.5 起）、llama.cpp server、vLLM、LM Studio 都支持它。
 
-另一组实测（2026-12，doctrans 和模型服务在同一台 Windows 机器上，Ollama 开着 MTP 推测解码）：一本 641 页的英文技术书（EPUB，5713 段，要翻 4800 段），`qwen4` 翻译约 61 分钟，生成 55–78 token/秒，0 次解析失败；整本加上解析和排版约 71 分钟。服务端开 4 个处理槽（`OLLAMA_NUM_PARALLEL=4`）只快约 14%，而每个槽的上下文减半，不建议。
+另一组实测（2026-12，doctrans 和模型服务在同一台 Windows 机器上，Ollama 开着 MTP 推测解码）：一本 641 页的英文技术书（EPUB，5713 段，要翻 4800 段），`qwen4` 翻译约 61 分钟，生成 55–78 token/秒，0 次解析失败；整本加上解析和排版约 71 分钟。这台机器上服务端开 4 个处理槽（`OLLAMA_NUM_PARALLEL=4`）只快约 14%，每个槽的上下文从 8192 减到 4096；模型能整个放进显存的机器上结果可能不同。
 
 结论：
 - **只看速度**：选能整个放进显存的模型（16 GB 显卡上是 12B 级）。
@@ -211,7 +211,7 @@ $DOCTRANS/.venv/bin/doctrans doctor configs/某文档.toml
 四项都打勾才算装好：MinerU 本地模式（含遥测已关、本地服务只监听本机）、模型服务、字体、提交检查。
 
 其余几行是提示，不影响结果：
-- **并发**：模型服务在本机时，读取 Ollama 的 `OLLAMA_NUM_PARALLEL` 和配置的 `parallel` 对照。Ollama 同时只处理这么多请求，多出的排队，排队时间也算进超时。提示不一致时，按提示改其中一边（在 Linux 的 systemd 下：`sudo systemctl edit ollama`，加 `Environment="OLLAMA_NUM_PARALLEL=4"`，再 `sudo systemctl restart ollama`）。
+- **并发**：模型服务在本机时，读取 Ollama 的 `OLLAMA_NUM_PARALLEL` 和配置的 `parallel` 对照。Ollama 默认只开 1 个处理槽，多出的请求在服务端排队，这是正常的。要不要多开处理槽（`OLLAMA_NUM_PARALLEL`）看显卡和模型，各台机器不一样，建议用同一章试跑对比；每多开一个都要多占显存，Ollama 的总上下文不变时每个槽分到的上下文会变短（见 3.3 的实测）。
 - **监听地址**：MinerU 解析端监听在 0.0.0.0 或局域网地址时，局域网里别的机器能提交解析、取回文档，doctrans 会拒绝运行。Linux/WSL 读 `/proc`，macOS 用 `lsof`；原生 Windows 上查不了，会注明。
 
 ### 3.6 容器方式（可选，只用于 WSL2 / Linux）

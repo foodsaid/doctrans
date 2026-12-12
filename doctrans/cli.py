@@ -112,16 +112,15 @@ def ollama_parallel_hint(cfg):
     if not local:
         return []
     value = service_env("ollama", "OLLAMA_NUM_PARALLEL")
+    # 不给固定建议：多开处理槽快不快看机器。模型放不下显存时（16 GB 跑 qwen4）开 4 个只快约 14%，每个槽的上下文还减半；
+    # 只开 1 个时请求在服务端排队，模型一直有活干，排队时间远小于 900 秒的超时
     if value is None:
-        return [f"并发     未读到 Ollama 的 OLLAMA_NUM_PARALLEL（用的是默认值，常为 1）；配置 parallel = {cfg.parallel}，"
-                f"多出的请求会排队。建议给 Ollama 设 OLLAMA_NUM_PARALLEL={cfg.parallel}（显存不够时把 parallel 调小）"]
+        return [f"并发     Ollama 用默认的处理槽数（通常 1 个）；配置 parallel = {cfg.parallel} 的请求在服务端排队，正常 ✓"
+                "（多开处理槽是否更快看显卡和模型，见手册 3.3）"]
     try:
         n = int(value)
     except ValueError:
         return [f"并发     Ollama 的 OLLAMA_NUM_PARALLEL={value!r} 不是整数"]
-    if n < cfg.parallel:
-        return [f"并发     Ollama 同时只处理 {n} 个请求，配置 parallel = {cfg.parallel}：多出的排队，排队时间算进超时。"
-                f"把 parallel 改成 {n}，或给 Ollama 设 OLLAMA_NUM_PARALLEL={cfg.parallel}"]
     return [f"并发     Ollama OLLAMA_NUM_PARALLEL={n}，配置 parallel = {cfg.parallel} ✓"]
 
 
