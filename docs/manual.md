@@ -184,7 +184,7 @@ ollama pull qwen4
 
 模型服务不认 `response_format`、回 400 时，doctrans 改为不带约束重发，日志里提示一次。Ollama（0.5 起）、llama.cpp server、vLLM、LM Studio 都支持它。
 
-另一组实测（2026-12，doctrans 和模型服务在同一台 Windows 机器上，Ollama 开着 MTP 推测解码）：一本 641 页的 SAP 技术书（EPUB，5713 段，要翻 4800 段），`qwen4` 翻译约 61 分钟，生成 55–78 token/秒，0 次解析失败；整本加上解析和排版约 71 分钟。服务端开 4 个处理槽（`OLLAMA_NUM_PARALLEL=4`）只快约 14%，而每个槽的上下文减半，不建议。
+另一组实测（2026-12，doctrans 和模型服务在同一台 Windows 机器上，Ollama 开着 MTP 推测解码）：一本 641 页的英文技术书（EPUB，5713 段，要翻 4800 段），`qwen4` 翻译约 61 分钟，生成 55–78 token/秒，0 次解析失败；整本加上解析和排版约 71 分钟。服务端开 4 个处理槽（`OLLAMA_NUM_PARALLEL=4`）只快约 14%，而每个槽的上下文减半，不建议。
 
 结论：
 - **只看速度**：选能整个放进显存的模型（16 GB 显卡上是 12B 级）。
