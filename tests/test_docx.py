@@ -239,3 +239,13 @@ def test_images_mineru_cannot_decode_are_skipped_and_reported(word_doc, monkeypa
     (cfg.output / "images" / "page_1_block_9.png").unlink()
     with pytest.raises(RuntimeError, match="not running"):
         parse.export_images(cfg, "![Image block](doc:7e60a3a/tier:flash/page:1/block:9)")
+
+
+def test_image_alt_text_blocks_from_mineru_are_dropped(tmp_path):
+    """MinerU 4.4 在 Word 的每张图后面附 <details><summary>image content</summary>替代文字</details>：图已排进去，这段去掉。"""
+    d = office.Document(make_docx(tmp_path / "a.docx"))
+    md = ("Text vor dem Bild.\n\n![Image block](doc:1/tier:flash/page:1/block:5)\n\n<details>\n<summary>image content</summary>\n\n"
+          "KiCad Flowchart\n</details>\n\nText nach dem Bild.")
+    out = office.clean_markdown(md, d)
+    assert "details" not in out and "Flowchart" not in out
+    assert out == "Text vor dem Bild.\n\n![Image block](doc:1/tier:flash/page:1/block:5)\n\nText nach dem Bild."

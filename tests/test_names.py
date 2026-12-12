@@ -103,3 +103,11 @@ def test_words_that_only_open_paragraphs_after_headings_or_page_markers_are_not_
     for k in range(6):
         blocks += [f"<!-- page {k + 1} of 6 -->", f"## Chapter {k + 1}", para, "Engineers who design bridges listen to Tom Ashford."]
     assert names.candidates(blocks, "English") == ["Tom Ashford"]
+
+
+def test_title_case_lines_do_not_make_common_words_look_like_names():
+    """封面上的书名「Rivers, Bridges and Records」里的 Records 不算句中出现。"""
+    para = "Records kept by millers are useful. Engineers read them with Anna Weber, who keeps them for Anna Weber's town."
+    blocks = ["Rivers, Bridges and Records", "A Field Guide"] + [para] * 6
+    assert names.candidates(blocks, "English") == ["Anna Weber"]
+    assert names.title_like("Rivers, Bridges and Records") and not names.title_like("Tom Ashford measured the river.")

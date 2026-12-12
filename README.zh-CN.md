@@ -45,7 +45,7 @@
 
 | 平台 | 状态 | 说明 |
 |---|---|---|
-| Windows（本机） | 已实机跑通（一键安装、PDF） | MinerU 通过 DirectML 用显卡解析。**扫描件、公式和表格多的书推荐用它**：一份 70 页的扫描手册解析约 14 分钟，CPU 上 80 分钟还没跑完 |
+| Windows（本机） | 已实机跑通（一键安装；PDF、EPUB、Word） | MinerU 通过 DirectML 用显卡解析。**扫描件、公式和表格多的书推荐用它**：一份 70 页的扫描手册解析约 14 分钟，CPU 上 80 分钟还没跑完 |
 | Linux、WSL2 | 日常在用 | WSL2 里 MinerU 只能用 CPU 解析（WSL2 里没有 NVIDIA 显卡的 Vulkan/WebGPU 驱动），有文字层的电子书影响不大。WSL2 里的 Ollama 照常用 CUDA |
 | macOS（Apple Silicon） | CI 测试通过；真机从零安装待验证 | 安装脚本没装上 Pango 时先 `brew install pango`。Intel Mac 会跳过 Word 里的 WMF/EMF 图 |
 
@@ -166,7 +166,7 @@ BabelDOC / PDFMathTranslate 这类工具保留原版式、原位替换文字。d
 
 - 目前只输出简体中文。
 - 截图里的界面文字保持原文；页码与原书不对应。
-- PDF 的标题层级靠编号（`3.1`、`3.1.1`）、PDF 书签或印刷的目录页确定；三样都没有的 PDF 只能认出带编号的标题。EPUB 和 Word 沿用文档里原有的标题层级。
+- PDF 的标题层级靠编号（`3.1`、`3.1.1`）、PDF 书签或印刷的目录页确定；三样都没有时按字号定级（最多三级，请抽查成品目录）。三样都没有的扫描件只能认出带编号的标题。EPUB 和 Word 沿用文档里原有的标题层级。
 - 代码块原样保留、不翻译；跨页的表格会变成两个表格。
 - 扫描件走 OCR，识别质量因扫描而异，请抽查。PDF 里的行间公式排成原书截图，行内公式排成上下标文字。
 - 输入 PDF、EPUB 和 Word（.docx），旧 .doc 先另存为 .docx。成品是 PDF 和 Markdown，EPUB 输入另有一份中文 EPUB；不回写 Word。

@@ -67,7 +67,7 @@ def untranslated(blocks, zh):
 # 成品里不该出现的排版标记（代码块里的 # 注释、路径里的 * 等会误报，所以只报出现的页，供人工看）
 RESIDUE = {
     "标题符号 #": re.compile(r"(?m)^#{2,4} \S"),
-    "HTML 标签": re.compile(r"</?(?:table|tr|td|th|div)\b[^>]*>"),
+    "HTML 标签": re.compile(r"</?(?:table|tr|td|th|div|details|summary)\b[^>]*>"),
     "链接语法 ](": re.compile(r"\]\(https?:"),
     "代码围栏 ```": re.compile(r"```"),
     "公式 $$": re.compile(r"\$\$"),
