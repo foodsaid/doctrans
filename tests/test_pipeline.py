@@ -585,3 +585,16 @@ def test_roman_chapter_number_on_its_own_line_joins_the_chapter_title():
     assert "II. THE SYSTEM OF CO-ORDINATES" in headings
     assert "I" not in headings and "II." not in headings and "X" in headings
     assert "II" in to_blocks(md, [])
+
+
+def test_section_title_repeated_as_page_header_twice_is_dropped():
+    """索引只有几页：页眉「INDEX」只重复两次，不够三页的门槛；和前面的真标题同名、又紧跟页码的，就是页眉。"""
+    pages = ["## INDEX", "Aberration, 49\nAbsorption of energy, 46", "<!-- page 141 of 150 -->",
+             "INDEX", "129", "Darwinian theory, 116 Davidson, 121", "<!-- page 142 of 150 -->",
+             "INDEX", "131", "Optics, 12, 18, 42", "<!-- page 143 of 150 -->",
+             "Summary", "The summary of the last chapter, which is not a page header at all."]
+    md = "\n\n".join([f"<!-- page {p} of 150 -->\n\nBody text on page {p}." for p in range(1, 140)]
+                     + ["<!-- page 140 of 150 -->"] + pages)
+    blocks = to_blocks(md, [])
+    assert sum(b.lstrip("# ") == "INDEX" for b in blocks) == 1
+    assert any("Summary" in b for b in blocks)                              # 没跟页码的普通文字不动
