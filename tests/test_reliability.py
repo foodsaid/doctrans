@@ -346,6 +346,20 @@ def test_qa_does_not_flag_translated_metadata_in_book_catalog_entries():
     assert qa.untranslated(blocks, zh) == [blocks[1]]
 
 
+def test_qa_flags_tables_and_headings_kept_in_the_source_language():
+    """翻译失败的段落保留原文（不进缓存）。表格、标题、方括号开头的段落以前整个跳过，失败了也看不出来。
+    译文和原文一字不差、又有成段外文的，不管什么格式都报。"""
+    from doctrans import qa
+    table = "| | PAGE |\n| --- | --- |\n| Frontispiece | iv |\n| Heading to Chapter I. | 1 |\n| Mr. and Mrs. Bennet | 5 |"
+    note = "[Tu Mu says that this was the usual practice of the commanders in his time.]"
+    done = "| | 页码 |\n| --- | --- |\n| 卷首插图 | iv |"
+    footnote = ('<small><span class="docvortex-page-footnote" data-block-type="page_footnote">'
+                "5 [https://blog.example.invalid/zero-trust-architecture](https://blog.example.invalid/zt)</span></small>")
+    blocks = [table, note, "# Chapter I.", "| ID | SKU |\n| --- | --- |\n| A1 | B2 |", done.replace("页码", "PAGE"), footnote]
+    zh = [table, note, "# Chapter I.", blocks[3], done, footnote]           # 只有网址的页脚：标签属性不算外文
+    assert qa.untranslated(blocks, zh) == [table, note]                     # 短标题、纯数据表格不报
+
+
 # ---- API key 与模型预热 ----
 
 def test_api_key_comes_only_from_the_named_environment_variable(book, monkeypatch, tmp_path):
