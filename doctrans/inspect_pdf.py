@@ -62,6 +62,25 @@ def contents_page(doc, limit=15):
     return None
 
 
+CATALOGUE_ENTRY = re.compile(r"\b\d{1,2}s\.\s*(?:\d{1,2}d\.\s*)?net\b|\b(?:Cr|Fcap|Demy|Pott)\.?\s+\d+(?:vo|mo|00)\b"
+                             r"|\b[A-Z][a-z]+(?:-[a-z]+)? Edition\b")  # 出版社广告目录：开本、价格、版次
+
+
+def trailing_catalogue(doc, min_pages=2):
+    """老书末尾常附出版社的广告目录（开本、价格、版次），后面还可能有空白页、借书卡。
+    从最后一页往前：短页（不到 200 字）跳过，每页至少 3 处开本/价格/版次的算广告页，遇到正常内容就停。
+    广告页至少 min_pages 页时返回第一页广告的页码（从 1 起），否则 None。"""
+    first, ads = None, 0
+    for i in range(doc.page_count - 1, -1, -1):
+        text = doc[i].get_text()
+        if len(text.strip()) < 200:
+            continue
+        if len(CATALOGUE_ENTRY.findall(text)) < 3:
+            break
+        first, ads = i + 1, ads + 1
+    return first if ads >= min_pages else None
+
+
 def suggest(doc):
     """返回 (页码范围, 索引页范围, 书签里出现的章节词, 标题定级方式)。没有书签时返回全书。"""
     toc_entries = doc.get_toc()
@@ -103,7 +122,7 @@ def suggest(doc):
     sections = [t for level, t, _ in toc_entries if level == depth + 1]
     numbered = sum(bool(re.match(r"^\s*(?:\d+|[A-Z])(?:\.\d+)+\s", t)) for t in sections)
     headings = "numbers" if not bare and (not sections or numbered >= len(sections) / 2) else "bookmarks"
-    end = index[0] - 1 if index else doc.page_count
+    end = index[0] - 1 if index else (trailing_catalogue(doc) or doc.page_count + 1) - 1
     ranges = []
     if toc and toc[0] > 1:
         ranges.append((1, toc[0] - 1))
