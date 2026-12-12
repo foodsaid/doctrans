@@ -2,9 +2,29 @@
 
 **English** | [中文](README.zh-CN.md)
 
-Translate long PDFs, EPUBs and Word documents (books, manuals) into Chinese and re-typeset them as a readable book. Parsing and layout run locally; translation is sent to the configured model endpoint. By default, only loopback and private-network endpoints are allowed; public endpoints require explicitly setting `allow_remote = true`. Requests bypass system proxies.
+Translate long PDFs, EPUBs and Word documents (books, manuals) into Chinese with a model running on your own hardware, and get back a re-typeset book: Chinese table of contents, bookmarks, a bilingual edition, clean Markdown and a QA report.
 
-> Status: alpha. The target language is currently fixed to Simplified Chinese; source documents in German and English have been tested. Most of the documentation is in Chinese for now.
+Parsing (MinerU) and typesetting run on your machine. Translation goes to the model server you configure, usually Ollama on the same machine or on your LAN. Public addresses are refused unless you explicitly allow them, and system proxies are ignored.
+
+> Status: beta, working toward 1.0 ([roadmap](docs/roadmap.md)). The output language is Simplified Chinese; German and English sources are tested most. The detailed manual is in Chinese.
+
+## Quick start
+
+1. **Install** (no admin rights needed; it asks before any large download):
+   - Windows: download [`scripts/install.ps1`](scripts/install.ps1), then in PowerShell: `powershell -ExecutionPolicy Bypass -File install.ps1`
+   - macOS / Linux / WSL2: download [`scripts/install.sh`](scripts/install.sh), then: `sh install.sh`
+
+   The script installs the release wheel (checked against the release's `SHA256SUMS`, dependencies installed with `--require-hashes`), the verified MinerU version and Pango, then runs `dt setup`.
+2. **Get a model**: install [Ollama](https://ollama.com) and pull a model that suits your GPU (see [Choosing a model](#choosing-a-model)), for example `ollama pull qwen4`. Put its name in `doctrans.toml` once; every book uses it.
+3. **Translate**: put the file into `~/doctrans-data/inbox/` and run
+
+   ```bash
+   dt "Some Book.pdf"
+   ```
+
+   It writes the config and glossary, then runs in the background. The result is in `~/doctrans-data/work/Some Book/zh.pdf`.
+
+`dt setup` can be run any time. It creates the workspace and `doctrans.toml`, locks MinerU to local mode with telemetry off, checks fonts and the model server, and prints the exact command for anything still missing.
 
 ## What you get
 
@@ -16,117 +36,118 @@ One folder per document:
 | `bi.pdf` | Bilingual edition, paragraph by paragraph (source in grey above, Chinese below) |
 | `zh.epub` | Only for EPUB input: a Chinese EPUB, one file per chapter, with a table of contents and the original cover, for phones and e-readers |
 | `zh.md` | The translation as clean Markdown, ready for a knowledge base |
-| `qa/report.md` | Quality report: leftover markup in the PDF, paragraphs that look untranslated, glossary deviations, page and bookmark counts, sample page screenshots |
+| `qa/report.md` | Quality report: leftover markup in the PDF, paragraphs that look untranslated, glossary and name deviations, page and bookmark counts, sample page screenshots |
 | `qa/preflight.md` | Structure check run before any model call: unrecognised captions, missing headings, headers cutting paragraphs, prose taken for code, leftover page furniture |
 
-## How it differs from in-place PDF translators
+Names of people and places are translated once per book and kept consistent (`names.csv`, editable). A glossary can be generated from the book's own index.
 
-Tools such as BabelDOC / PDFMathTranslate keep the original page layout and replace text in place. doctrans takes the other route: it rebuilds the document.
+## Platforms
 
-- **A book you can read from start to finish**: reflowed text, a real table of contents, bookmarks, a bilingual edition.
-- **Markdown as a first-class output** for search and knowledge bases.
-- **Glossary from the book's own index**: index entries are extracted and translated once, then enforced in every paragraph.
-- **A structure check before translation and a QA report after every run**: a run stops before hours of model time when the book's layout was not understood, and the report tells you where to look instead of proofreading 1000 pages.
-- **Privacy as a hard constraint**, enforced by tests: parsing refuses to run unless MinerU is in local mode with telemetry off, and only one module in the code base is allowed to open a network connection (to the model endpoint you configure).
+| Platform | Status | Notes |
+|---|---|---|
+| Windows (native) | Verified end to end (installer, PDF) | MinerU parses on the GPU through DirectML. Recommended for scanned books and books heavy in formulas or tables: a 70-page scanned manual parsed in about 14 minutes instead of more than 80 on the CPU |
+| Linux, WSL2 | Used daily | Under WSL2, MinerU parses on the CPU (no Vulkan/WebGPU driver for NVIDIA cards). Fine for e-books with a text layer. Ollama under WSL2 uses CUDA normally |
+| macOS (Apple Silicon) | Test suite passes in CI; a fresh-install run on a real machine is pending | Run `brew install pango` if the installer has not done it. Intel Macs skip WMF/EMF images in Word files |
 
-Use it only for documents you have the right to process: your own material, vendor documentation, books you bought.
+**Container mode (optional, WSL2 / Linux)**: doctrans + MinerU and Ollama run on a Docker network with no egress, so document text can reach Ollama and nothing else. See section 3.6 of the [manual](docs/manual.md).
 
-## Your data never enters the repository
+## Choosing a model
 
-The repository holds code only. Sources, configs, glossaries, caches and outputs live in a **separate data workspace**:
+Speed depends mostly on whether the model fits entirely in VRAM. When it does not, Ollama runs part of it on the CPU and the GPU waits.
+
+Measured on an RTX 4080 (16 GB) with an English novel of about 120,000 words (EPUB, 2424 paragraphs):
+
+| Model | In VRAM | Generation | Whole book | Translation |
+|---|---|---|---|---|
+| 12B (`gemma4:12b`) | all (10.6 GB) | ~120 tokens/s | 37 min | Fastest, but many names left in English and more broken replies |
+| 35B-A3B MoE (`qwen4`) | about a third | ~30–50 tokens/s | 69 min ¹ | Most natural; names translated |
+| 27B (`qwen3.8:27b`) | 13.3 of 17.6 GB | ~15 tokens/s | about 3–3.5 h | Steady; fits 24 GB cards |
+
+¹ doctrans constrains every reply with a JSON Schema (`response_format`, [#35](https://github.com/foodsaid/doctrans/issues/35)); this model needs it.
+
+In short: on a 16 GB card, use a MoE model such as `qwen4`, or a 12B model if speed matters most. 27B-class dense models suit 24 GB and up. Section 3.3 of the manual has the details.
+
+**Set it once for every book** in `~/doctrans-data/doctrans.toml` (created by `dt setup`, which lists the models your server already has):
+
+```toml
+[llm]
+url = "http://localhost:11434/v1/chat/completions"
+model = "qwen4"
+```
+
+A book's own config can still override any of these fields. Precedence: environment variables (`DOCTRANS_LLM_URL`, `DOCTRANS_MINERU_BIN`) > the book's config > `doctrans.toml` > built-in defaults. `doctrans.toml` accepts only machine settings (`[llm]`, `[render]` fonts, `[mineru] bin`, `[qa]`) and stops with an error on anything else, so a typo never silently does nothing. Thinking mode is switched off by doctrans.
+
+## Usage
+
+```bash
+dt "Some Book (2020, Publisher).pdf"   # one book: finds it in inbox/ (part of the name is enough), runs in the background
+dt "Another Book.epub"                 # EPUBs work the same way (translated whole, headings kept as in the book)
+dt "Manual.docx"                       # so do Word files (headings from the Word heading styles)
+dt inbox                               # every book in inbox/ that is not finished yet, in order
+dt status                              # progress, and the state of each book in inbox/
+dt stop                                # stop; translated paragraphs are cached, run the same command again to resume
+dt render ~/doctrans-data/configs/"Some Book.toml"   # re-typeset only, after editing zh.md or styles (no model calls)
+dt purge "Some Book.pdf"               # after delivery, delete intermediate copies (--all: whole book, --mineru: MinerU's copies)
+dt setup                               # check and configure this machine
+```
+
+`dt` is short for `doctrans`. The workspace defaults to `~/doctrans-data` (`DOCTRANS_HOME` changes it):
 
 ```
 ~/doctrans-data/
-  inbox/      source PDFs, EPUBs and Word files (.docx)
-  configs/    one .toml per document (drafted by `doctrans inspect`)
-  glossary/   glossary CSVs
-  work/       outputs and caches
+  doctrans.toml   machine settings: model name, model server address
+  inbox/          source PDFs, EPUBs and Word files (.docx)
+  configs/        one .toml per document (written automatically, editable)
+  glossary/       glossary CSVs (glossary/common/ applies to every book)
+  work/           outputs and caches
 ```
 
-Three guards keep it that way: a whitelist `.gitignore`, a pre-commit hook that rejects documents, images, caches and large files, and an optional local denylist of sensitive strings. CI repeats the check on every push.
-
-## Install
-
-**One-step installer**: `sh scripts/install.sh` on macOS / Linux / WSL2, or `powershell -ExecutionPolicy Bypass -File scripts\install.ps1` on native Windows. It does three things:
-
-- Installs the release wheel. The wheel and `requirements.txt` are checked against the release's `SHA256SUMS`, and dependencies are installed with `--require-hashes`.
-- Installs the verified MinerU version and Pango, and asks before downloading anything large (Pango, the MinerU models).
-- Finishes with `dt setup`, which configures the machine locally and offline: it creates the workspace and a machine-wide `doctrans.toml` (model name, model server address), locks MinerU to local mode, turns telemetry off, and lists any steps still missing.
-
-From a checkout (Linux / WSL2 / macOS):
+Step by step, for finer control:
 
 ```bash
-git clone <this repo> && cd doctrans
-git config core.hooksPath .githooks
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
-uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
+cd ~/doctrans-data
+doctrans inspect inbox/*.pdf                # 1. inspect, write a draft configs/<name>.toml (existing configs are not overwritten)
+doctrans glossary configs/xxx.toml 1035-1052 -o glossary/xxx/index.csv   # 2. optional: glossary from the index pages
+doctrans run configs/xxx.toml               # 3. try one chapter first (set pages), then the whole book
+doctrans run configs/*.toml                 # 4. batch: documents are queued, one failure does not stop the rest
 ```
 
-- **MinerU 4.x** as a standalone tool: install the currently verified version with `uv tool install --python 3.12 mineru==4.4.4` (see [the dependency guide](docs/dependencies.md)), then lock it to local mode:
-  `mineru config set parse_server.local.mode managed`, `mineru telemetry disable`, `mineru-kit models download --tier standard`.
-- **Model server**: Ollama on Windows, macOS or Linux. Speed depends mostly on whether the model fits entirely in VRAM. A 27B model at Q4 (about 17.7 GB) does not fit a 16 GB card: part of it runs on the CPU at about 15 tokens/s. On a 16 GB card, a 12B model or a mixture-of-experts model with about 3B active parameters (35B-A3B) is several times faster. See section 3.3 of the [manual](docs/manual.md) for measurements. Thinking mode is switched off by doctrans.
-- **Fonts**: Microsoft YaHei on WSL/Windows, PingFang or Noto Sans CJK on macOS/Linux, or set font files in the config.
-- macOS: `brew install pango` first (needed by WeasyPrint).
-- Platform status: Linux and WSL2 are used daily. On macOS and native Windows the test suite passes in CI; end-to-end runs on real machines are being verified. On Windows, WSL2 is the recommended setup.
+Config fields: [`examples/example.toml`](examples/example.toml). Glossary format: [`examples/glossary_example.csv`](examples/glossary_example.csv) (columns `source,target,tgt_lng`, UTF-8 with BOM).
 
-Check the environment: `doctrans doctor configs/xxx.toml`
+## Model server on another machine
 
-**Container mode (optional, WSL2 / Linux)**: doctrans + MinerU and Ollama run on a Docker network with no egress, so document text can reach Ollama and nothing else. The bundled Ollama image is pinned to `0.40.21` and reuses the host's existing model files. See section 3.6 of the [manual](docs/manual.md) (Chinese) for setup and operations.
-
-### Model server on another machine
-
-The translation model does not have to run where doctrans runs. A common setup is to parse and typeset on a laptop or mini PC and send translation requests to a GPU machine on the same network. One line in `doctrans.toml` at the root of the workspace (`~/doctrans-data/doctrans.toml`), which every book uses unless its own config says otherwise:
+The model does not have to run where doctrans runs. A common setup is to parse and typeset on a laptop and send translation requests to a GPU machine on the same network. Change one line in `doctrans.toml`:
 
 ```toml
 [llm]
 url = "http://192.168.x.x:11434/v1/chat/completions"   # replace with that machine's LAN address
 ```
 
-If the model endpoint requires an API key (for example an authenticating reverse proxy in front of Ollama), set `api_key_env = "DOCTRANS_API_KEY"` under `[llm]` and put the key in that environment variable. The key is read only from the environment and sent as `Authorization: Bearer`; it never goes into configs, logs or caches.
-
-doctrans only sends document text to loopback or private addresses (`192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`, Tailscale's `100.64–127.x.x`, IPv6 `fd..`), and it ignores system proxies (`HTTP_PROXY` etc.). A public address is refused; if you really mean to use a public service, set `allow_remote = true` under `[llm]`. Parsing (MinerU) always runs locally on the machine running doctrans.
+doctrans only sends document text to loopback or private addresses (`192.168.x.x`, `10.x.x.x`, `172.16–31.x.x`, Tailscale's `100.64–127.x.x`, IPv6 `fd..`). A public address is refused unless you set `allow_remote = true` under `[llm]`. Parsing always runs locally.
 
 The Ollama API has no authentication: anyone who can reach it can use the GPU and pull or delete models. In order of preference:
 
-1. **SSH tunnel** (recommended, Ollama settings unchanged): keep Ollama on the GPU machine listening on localhost only, run `ssh -N -L 11434:localhost:11434 user@gpu-box` on the doctrans machine, and keep `http://localhost:11434/...` in the config. Encrypted and authenticated.
-2. **Tailscale / WireGuard**: let Ollama listen only on the tailnet address (`OLLAMA_HOST=100.x.y.z`) and use that address in the config.
-3. **Plain LAN**: `OLLAMA_HOST=0.0.0.0`, with a firewall rule that allows port 11434 **only from the doctrans machine's IP**, not from the whole network. Document text travels unencrypted, so only point this at a machine you control.
+1. **SSH tunnel** (recommended, Ollama settings unchanged): keep Ollama listening on localhost only, run `ssh -N -L 11434:localhost:11434 user@gpu-box` on the doctrans machine, and keep `http://localhost:11434/...` as the address.
+2. **Tailscale / WireGuard**: let Ollama listen only on the tailnet address (`OLLAMA_HOST=100.x.y.z`) and use that address.
+3. **Plain LAN**: `OLLAMA_HOST=0.0.0.0`, with a firewall rule that allows port 11434 **only from the doctrans machine's IP**. Document text travels unencrypted, so only point this at a machine you control.
 
-Do not expose Ollama to the internet through cloudflared or similar tunnels.
+Do not expose Ollama to the internet through cloudflared or similar tunnels. If the endpoint needs an API key (for example an authenticating reverse proxy), set `api_key_env = "DOCTRANS_API_KEY"` under `[llm]` and put the key in that environment variable; it never goes into configs, logs or caches.
 
-## Usage
+## How it differs from in-place PDF translators
 
-Put PDFs, EPUBs or Word files (.docx) into the workspace's `inbox/`, then from any directory:
+Tools such as BabelDOC / PDFMathTranslate keep the original page layout and replace text in place. doctrans rebuilds the document instead:
 
-```bash
-dt "Some Book (2020, Publisher).pdf"   # one book: finds it in inbox/, writes the config and glossary, runs in the background
-dt "Another Book.epub"                 # EPUBs work the same way (translated whole, headings kept as in the book)
-dt "Manual.docx"                       # so do Word files (headings from the Word heading styles)
-dt inbox                               # every book in inbox/ that is not finished yet, in order
-dt status                              # progress, and the state of each book in inbox/
-dt stop                                # stop; translated paragraphs are cached, run the same command again to resume
-dt purge "Title.pdf"                   # after delivery, delete intermediate copies (--all: whole book, --mineru: MinerU's copies)
-```
+- **A book you can read from start to finish**: reflowed text, a real table of contents, bookmarks, a bilingual edition.
+- **Markdown as a first-class output** for search and knowledge bases.
+- **Glossary from the book's own index** and one consistent rendering per name, enforced in every paragraph.
+- **A structure check before translation and a QA report after every run**: a run stops before hours of model time when the layout was not understood, and the report tells you where to look instead of proofreading 1000 pages.
+- **Privacy as a hard constraint**, enforced by tests: parsing refuses to run unless MinerU is in local mode with telemetry off, and only one module may open a network connection (to the model server you configure).
 
-`dt` is short for `doctrans`. Output goes to `work/<original file name>/zh.pdf`. The workspace defaults to `~/doctrans-data` (`DOCTRANS_HOME` changes it).
+Use it only for documents you have the right to process: your own material, vendor documentation, books you bought.
 
-Step by step, for finer control:
+## Your data never enters the repository
 
-```bash
-cd ~/doctrans-data
-doctrans inspect inbox/*.pdf                # 1. inspect, write a draft configs/<name>.toml
-#    review the suggested page range: numbered bookmarks such as "1: Introduction" are recognized;
-#    confirm all body pages are included (recognized original TOC and index are skipped)
-#    existing configs are not overwritten
-doctrans glossary configs/xxx.toml 1035-1052 -o glossary/xxx/index.csv   # 2. optional: glossary from the index pages
-doctrans run configs/xxx.toml               # 3. try one chapter first, then the whole book
-doctrans run configs/*.toml                 # 4. batch: documents are queued, one failure does not stop the rest
-doctrans render configs/xxx.toml            # re-typeset only after style changes (1-3 minutes, no model calls)
-```
-
-Long runs in the background: `setsid nohup doctrans run configs/*.toml > batch.log 2>&1 &`. If a run is interrupted, start the same command again: parse results, images and every translated paragraph are cached.
-
-Config fields: [`examples/example.toml`](examples/example.toml). Glossary format: [`examples/glossary_example.csv`](examples/glossary_example.csv) (columns `source,target,tgt_lng`, UTF-8 with BOM).
+The repository holds code only. Sources, configs, glossaries, caches and outputs live in the separate workspace above. A whitelist `.gitignore`, a pre-commit hook that rejects documents, images, caches and large files, and an optional local denylist of sensitive strings keep it that way; CI repeats the check on every push.
 
 ## Documents it has been run on
 
@@ -135,22 +156,11 @@ Config fields: [`examples/example.toml`](examples/example.toml). Glossary format
 | Technical book with numbered sections | German | ~1000 | section numbers |
 | Technical book with unnumbered sections and many code listings | English | ~350 | PDF bookmarks |
 | Publicly available vendor administration guide | English | ~280 | single root bookmark, chapters titled by bare numbers |
+| Open-source software manual as PDF, EPUB and Word | English | ~50 | bookmarks / the book's own headings |
+| Scanned technical manual, two columns, many formulas and tables | English | 70 | OCR; display formulas as images |
+| English novel | English | 120,000 words (EPUB) | the book's own headings |
 
-No document or translation is included in this repository. To reproduce a run yourself, use documentation a vendor publishes openly, for example the SAP Business One administrator's guide on the SAP Help Portal: [`examples/public-admin-guide.toml`](examples/public-admin-guide.toml) contains the download address and a ready-to-use config.
-
-## Speed
-
-A book of about 1000 pages on an RTX 4080 (16 GB) with a 27B model (partly on the CPU, see above): parsing about 30 minutes, translation about 6 hours, typesetting about 1.5 minutes.
-
-Translation time for an English novel of about 120,000 words (EPUB, 2424 paragraphs, 283 batches), model server on an RTX 4080 (16 GB):
-
-| Model | In VRAM | Generation | Translation |
-|---|---|---|---|
-| 12B (`gemma4:12b`) | all (10.6 GB) | ~120 tokens/s | 37 min |
-| 35B-A3B MoE (`qwen4`) | about a third | ~30–50 tokens/s | 69 min ¹ |
-| 27B (`qwen3.8:27b`) | 13.3 of 17.6 GB | ~15 tokens/s | about 3–3.5 h (extrapolated from 21 batches) |
-
-¹ doctrans constrains each reply with a JSON Schema (`response_format`, [#35](https://github.com/foodsaid/doctrans/issues/35)). Without that constraint, this model breaks the JSON on dialogue and most batches fail. Servers that reject `response_format` get plain requests. Quality and reliability notes are in section 3.3 of the manual.
+No document or translation is included in this repository. To reproduce a run, use documentation a vendor publishes openly: [`examples/public-admin-guide.toml`](examples/public-admin-guide.toml) contains a download address and a ready-to-use config.
 
 ## Known limitations
 
@@ -158,15 +168,28 @@ Translation time for an English novel of about 120,000 words (EPUB, 2424 paragra
 - Text inside screenshots stays untranslated; page numbers do not match the original.
 - PDF heading levels come from section numbers (`3.1`, `3.1.1`), PDF bookmarks, or a printed table of contents. In a PDF with none of these, only numbered headings are recognized. EPUBs and Word documents keep their own heading levels.
 - Code blocks are kept verbatim; tables split across pages become two tables.
-- Scanned PDFs go through OCR. This has been checked on one public scanned report, but quality depends on the scan, so spot-check the output. Display formulas in PDFs are shown as images cropped from the original page (not translated or re-typeset); inline formulas are typeset as text with sub- and superscripts. Two-column layouts are untested.
-- PDF, EPUB and Word (.docx) input. EPUB and Word documents are translated whole, keep their own heading levels and are typeset as a PDF (see sections 4.1 and 4.2 of the [manual](docs/manual.md), Chinese); EPUB input also gets a Chinese EPUB. Word output is not available. Convert legacy .doc files to .docx first.
+- Scanned PDFs go through OCR; quality depends on the scan, so spot-check. Display formulas in PDFs are images cropped from the original page; inline formulas are typeset as text with sub- and superscripts.
+- Input: PDF, EPUB and Word (.docx); convert legacy .doc files first. Output is PDF and Markdown, plus a Chinese EPUB for EPUB input; Word output is not available.
+
+## Install from a checkout (development)
+
+Linux / WSL2 / macOS:
+
+```bash
+git clone <this repo> && cd doctrans
+git config core.hooksPath .githooks
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
+uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
+uv tool install --python 3.12 mineru==4.4.4   # the verified MinerU version, see docs/dependencies.md
+dt setup
+```
 
 ## Documentation (Chinese)
 
 - [Operations manual](docs/manual.md): install, daily use, troubleshooting, upgrades, offline migration.
 - [Dependencies and upgrade procedures](docs/dependencies.md), [Security policy](SECURITY.md).
 - [Contributing](CONTRIBUTING.md): three non-negotiable rules, and which parts of the code are open for direct changes.
-- [Changelog](CHANGELOG.md) (in Chinese: what changed, what was added, dependency and security changes in each version) and the [release process](docs/releasing.md).
+- [Changelog](CHANGELOG.md) and the [release process](docs/releasing.md).
 - [Roadmap](docs/roadmap.md).
 
 ## License

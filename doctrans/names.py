@@ -14,7 +14,8 @@ NAME = re.compile(rf"(?:\b(?:{TITLES})\s+)?\b{WORD}(?:\s+{WORD})*")
 FUNCTION_WORDS = {"the", "a", "an", "and", "but", "or", "when", "then", "if", "so", "yet", "as", "at", "in", "on",
                   "of", "to", "for", "with", "by", "from", "after", "before", "while", "well", "oh", "yes", "no",
                   "this", "that", "these", "those", "there", "here", "my", "his", "her", "our", "your", "their"}
-SENTENCE_START = re.compile(r"(?:^|[.!?:;]\s*|[\"“‘«„(]\s*|[.!?,][\"”’»]\s+)$")
+# 换行后也算句首：段落之间、被去掉的标题行和页码标记后面
+SENTENCE_START = re.compile(r"(?:^|\n\s*|[.!?:;]\s*|[\"“‘«„(]\s*|[.!?,][\"”’»]\s+)$")
 NOISE = re.compile(r"!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|<[^>]+>|`[^`]*`|https?://\S+|^#+\s.*$", re.M)  # 图片、链接地址、标签、代码、标题行
 NUMBERED_OR_ABBREVIATED = re.compile(r"^(?:\s+(?:\d|[IVXL]+\b)|\.\s*[a-z\d])")  # 「Figure 3」「Section IV」「Cf. infra」「Fig. 2」
 # 名词都大写的语言没法靠大小写认专名

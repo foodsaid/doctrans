@@ -93,3 +93,13 @@ def test_qa_sample_pages_stay_inside_short_pdfs():
     assert qa.sample_pages(1) == [0]
     assert qa.sample_pages(2) == [0, 1]
     assert qa.sample_pages(70) == [1, 10, 20, 30, 40, 50, 60]
+
+
+def test_words_that_only_open_paragraphs_after_headings_or_page_markers_are_not_names():
+    """段首的普通词（「Small rivers …」）前面是标题行或页码标记时也算句首，不当成专名；真正的人名照样认出。"""
+    para = ("Small rivers shape the land. Engineers say so. Records agree with Tom Ashford, "
+            "who measured them with Tom Ashford's own tools.")
+    blocks = []
+    for k in range(6):
+        blocks += [f"<!-- page {k + 1} of 6 -->", f"## Chapter {k + 1}", para, "Engineers who design bridges listen to Tom Ashford."]
+    assert names.candidates(blocks, "English") == ["Tom Ashford"]
