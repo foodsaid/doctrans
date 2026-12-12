@@ -151,8 +151,8 @@ class OutlineNormalizer:
     def __init__(self, toc, chapter_words):
         prefixes = list(dict.fromkeys([*chapter_words, "Chapter"]))
         prefix_pattern = "|".join(map(re.escape, prefixes))
-        chapter = re.compile(rf"^(?:(?P<prefix>{prefix_pattern})\s+)?(?P<number>\d+|[A-Z])"
-                             r"(?:\s*[:—–-]\s*|\s+)(?P<title>.+)$", re.I)
+        chapter = re.compile(rf"^(?:(?P<prefix>{prefix_pattern})\s+)?(?P<number>\d+|[A-Z]|[IVXLC]{{2,7}}(?=\.))"
+                             r"(?:\s*[:—–-]\s*|\.\s+|\s+)(?P<title>.+)$", re.I)
         self.queue, self.labels = [], set()
         toc = list(toc)
         self.roots = set()  # 被去掉的根书签（文档标题）：「文档标题 章名」式页脚要丢掉
@@ -304,6 +304,41 @@ def drop_early_running_headers(raw):
     return out
 
 
+ROMAN_ENTRY = re.compile(r"^(?P<number>[IVXLC]{1,7})\.\s+(?P<title>[^\n]*?[^\W\d_][^\n]*?)"
+                         r"(?:[\s.·]*\s(?:\d{1,4}|I))?[\s.·]*$")
+LEADER_LINE = re.compile(r"(?:[.·]\s?){3,}\s*\d{1,4}\s*$")  # 目录末尾 OCR 认坏的条目（如「3IBLIOGRAPHY . . . 133」）
+
+
+def roman_contents(lines, min_entries=5, max_gap=8):
+    """扫描老书的印刷目录：章号是罗马数字（「XII. 章名」），OCR 常丢页码、条目折行、跨页夹着页眉，
+    按页码找不到一长串。从目录标题往下收集罗马数字条目（页码可有可无），隔了 max_gap 行还没有新条目就算结束。
+    返回 (大纲 [(1, 标题, 页码或 None)], 要从 Markdown 里去掉的行号)：目录标题到最后一条之间除分页标记外都去掉。"""
+    head = lines[:max(len(lines) // 3, 200)]
+    start = next((i for i, line in enumerate(head) if title_key(line) in TOC_TITLES), None)
+    if start is None:
+        return [], set()
+    outline, last, gap = [], start, 0
+    for i in range(start + 1, len(head)):
+        line = head[i].strip()
+        if not line or PAGE_MARK.match(line):
+            continue
+        m = ROMAN_ENTRY.match(line)
+        if m:
+            page = re.search(r"\s(\d{1,4})[\s.·]*$", line)
+            title = re.split(r"\s*(?:[.·]\s?){3,}", m.group("title"))[0]  # 一行挤进两条时，点线后面是下一条
+            outline.append((1, f"{m.group('number')}. {' '.join(title.split())}",
+                            int(page.group(1)) if page else None))
+            last, gap = i, 0
+        elif (gap := gap + 1) > max_gap:
+            break
+    if len(outline) < min_entries:
+        return [], set()
+    end = last
+    while end + 1 < len(head) and (not head[end + 1].strip() or LEADER_LINE.search(head[end + 1])):
+        end += 1
+    return outline, {i for i in range(start, end + 1) if not PAGE_MARK.match(lines[i].strip())}
+
+
 def printed_contents(md, min_entries=5):
     """没有书签的 PDF：从 MinerU 解析出的印刷目录生成大纲 [(层级, 标题, 页码)]，层级按编号的段数
     （「4」一级、「4.1」二级，不带编号的算一级）；同时从 Markdown 里去掉目录行和目录页标题。
@@ -322,6 +357,9 @@ def printed_contents(md, min_entries=5):
             break
         run = [i] if m else []
     best = run if len(run) >= min_entries else []
+    roman, roman_drop = roman_contents(lines, min_entries)
+    if len(roman) > len(best):
+        return roman, "\n".join(line for i, line in enumerate(lines) if i not in roman_drop)
     if not best:
         return [], md
     outline = []
