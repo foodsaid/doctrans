@@ -54,7 +54,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --requir
 uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
 ```
 
-- **MinerU 4.x** as a standalone tool: install the currently verified version with `uv tool install --python 3.12 mineru==4.4.0` (see [the dependency guide](docs/dependencies.md)), then lock it to local mode:
+- **MinerU 4.x** as a standalone tool: install the currently verified version with `uv tool install --python 3.12 mineru==4.4.4` (see [the dependency guide](docs/dependencies.md)), then lock it to local mode:
   `mineru config set parse_server.local.mode managed`, `mineru telemetry disable`, `mineru-kit models download --tier standard`.
 - **Model server**: Ollama on Windows, macOS or Linux. Speed depends mostly on whether the model fits entirely in VRAM. A 27B model at Q4 (about 17.7 GB) does not fit a 16 GB card: part of it runs on the CPU at about 15 tokens/s. On a 16 GB card, a 12B model or a mixture-of-experts model with about 3B active parameters (35B-A3B) is several times faster. See section 3.3 of the [manual](docs/manual.md) for measurements. Thinking mode is switched off by doctrans.
 - **Fonts**: Microsoft YaHei on WSL/Windows, PingFang or Noto Sans CJK on macOS/Linux, or set font files in the config.

@@ -13,7 +13,7 @@
 | 组件 | 需要 GPU | 需要联网 | 现在怎么跑 |
 |---|---|---|---|
 | doctrans | 否 | 只连模型服务 | 本机 Python 虚拟环境 |
-| MinerU 4.4.0 | 是（standard 档） | 只在下载模型时 | `uv tool` 独立环境，本地服务（Unix 套接字 + 127.0.0.1:16580），模型在 `~/.mineru` |
+| MinerU 4.4.4 | 是（standard 档） | 只在下载模型时 | `uv tool` 独立环境，本地服务（Unix 套接字 + 127.0.0.1:16580），模型在 `~/.mineru` |
 | Ollama | 是 | 只在 `ollama pull` 时 | 本机服务，或局域网里另一台机器 |
 
 doctrans 用子进程调用 `mineru` 命令行，命令行再通过 Unix 套接字找本地服务。所以 doctrans 和 MinerU 最好在同一个容器里，拆开就要共享套接字和文件，复杂度高、收益小。
