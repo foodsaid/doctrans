@@ -22,10 +22,11 @@ def _size(span):
 
 
 def _lines(page):
-    """[(文字, 字号)]：一个文字块里相邻、同字号的行合并（折行的标题）。字号取行里字数最多的 span。"""
+    """[(文字, 字号, 上沿, 下沿)]：相邻、同字号的行合并（折行的标题），字号取行里字数最多的 span。
+    同一文字块里的直接合并；分在两个文字块里的（网页另存的 PDF 常这样），两行之间的空隙不到一个字号才合并。"""
     out = []
     for block in page.get_text("dict")["blocks"]:
-        merged = None
+        first = True
         for line in block.get("lines", []):
             sizes = collections.Counter()
             for span in line["spans"]:
@@ -33,22 +34,20 @@ def _lines(page):
             text = " ".join("".join(span["text"] for span in line["spans"]).split())
             if not text or not sizes:
                 continue
-            size = sizes.most_common(1)[0][0]
-            if merged and merged[1] == size:
-                merged = (f"{merged[0]} {text}", size)
+            size, (_, top, _, bottom) = sizes.most_common(1)[0][0], line["bbox"]
+            prev = out[-1] if out else None
+            if prev and prev[1] == size and (not first or top - prev[3] < size):
+                out[-1] = (f"{prev[0]} {text}", size, prev[2], bottom)
             else:
-                if merged:
-                    out.append(merged)
-                merged = (text, size)
-        if merged:
-            out.append(merged)
+                out.append((text, size, top, bottom))
+            first = False
     return out
 
 
 def body_size(doc, page_indices):
     chars = collections.Counter()
     for i in page_indices:
-        for text, size in _lines(doc[i]):
+        for text, size, _, _ in _lines(doc[i]):
             chars[size] += len(text)
     return chars.most_common(1)[0][0] if chars else None
 
@@ -62,9 +61,9 @@ def outline(doc, page_indices):
     found = []
     for n, i in enumerate(page_indices):
         lines = _lines(doc[i])
-        if n == 0 and sum(len(t) for t, size in lines if size == body) < TITLE_PAGE_CHARS:
+        if n == 0 and sum(len(t) for t, size, _, _ in lines if size == body) < TITLE_PAGE_CHARS:
             continue  # 第一页几乎没有正文：封面或扉页，上面的大字是书名、作者、日期
-        for text, size in lines:
+        for text, size, _, _ in lines:
             if size >= body * LARGER and len(text) <= MAX_CHARS and re.search(r"[^\W\d_]{2}", text):
                 found.append((size, text, i + 1))
     pages_with = collections.Counter()
