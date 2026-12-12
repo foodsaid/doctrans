@@ -779,3 +779,30 @@ def test_numbered_references_in_technical_reports_are_reference_matter():
     note = "[3] This guidance applies to every agency that runs its own network, and the operators should read it first."
     assert not qa.reference_matter(note)
     assert not qa.reference_matter("[Tu Mu takes this to mean facing south, in the year of the campaign.]")
+
+
+def test_headings_that_are_only_a_chapter_number_are_kept_and_not_sent(book, monkeypatch):
+    """「# I.」「# III.」「## 12」这类只有章号的标题照原样保留、不送模型：模型时而保留、时而译成「第三章」，前后不一。"""
+    from .conftest import fake_ask_json as fake
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    sent = []
+    monkeypatch.setattr(translate, "ask_json", lambda url, model, system, user, **kw: sent.append(user) or fake(url, model, system, user))
+    monkeypatch.setattr(llm, "warmup", lambda *a, **kw: 0)
+    assert not translate.CHAPTER_NUMBER.fullmatch("# CIVIL") and not translate.CHAPTER_NUMBER.fullmatch("# DID")
+    assert translate.CHAPTER_NUMBER.fullmatch("# XLIV.") and translate.CHAPTER_NUMBER.fullmatch("## MCMXII")
+    blocks = ["# I.", "Als Gregor Samsa erwachte.", "# **III.**", "## 12", "# III. Die Rückkehr", "# I"]
+    zh = translate.translate(cfg, blocks, [], lambda m: None)
+    assert zh[0] == "# I." and zh[2] == "# **III.**" and zh[3] == "## 12" and zh[5] == "# I"
+    assert zh[4] == "# 译III. Die Rückkehr"                                      # 章号后面有标题：照常翻译
+    assert not any('"# I."' in s or "III.**" in s or '"## 12"' in s for s in sent)
+
+
+def test_qa_reports_words_split_between_chinese_and_latin_letters():
+    """「The Project Gutenberg eBook」译成「格utenberg电子书」：前半个字母被换成汉字，后半截留着。原文和代码里的正常混排不报。"""
+    from doctrans import qa
+    blocks = ["## The Project Gutenberg eBook of Die Verwandlung", "Use pip install numpy to set it up.", "He met Kafka in Prague."]
+    zh = ["## 格utenberg电子书：《变形记》", "用 pip install numpy 安装。", "他在布拉格见到了卡夫卡。"]
+    assert qa.split_words(blocks, zh) == [("格utenberg", "Gutenberg")]
+    assert qa.split_words(["Das ist iOS und eBay."], ["这是 iOS 和 eBay。"]) == []
+    assert qa.split_words(["Visit the Gutenberg site."], ["访问古腾堡utenberg网站。"]) == [("堡utenberg", "Gutenberg")]

@@ -191,12 +191,17 @@ def normalize_quotes(source, zh):
     return "".join(p + (kept[i] if i < len(kept) else "") for i, p in enumerate(parts))
 
 
+ROMAN = r"(?=[MDCLXVI])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})"
+CHAPTER_NUMBER = re.compile(rf"#{{1,6}}\s+(\*\*)?(?:{ROMAN}|\d{{1,3}})\.?(\*\*)?\s*")
+
+
 def translate(cfg, blocks, glossary, log, offline=False, progress=None):
     """返回与 blocks 一一对应的译文。offline=True 时不调模型，缺译文的段保留原文（只重排版用）。
     progress(已完成批数, 总批数) 在每批写进缓存后调用（写 status.json 用）。"""
     cache_path = cfg.output / "translate_cache.jsonl"
     cache, modes, terms = load_cache(cache_path, log)
-    is_code = lambda b: b.startswith("```")  # 代码原样保留，不送模型
+    # 代码原样保留，不送模型；只有章号的标题（「# III.」）也是：模型时而保留、时而译成「第三章」，前后不一
+    is_code = lambda b: b.startswith("```") or bool(CHAPTER_NUMBER.fullmatch(b))
 
     def missing(b):
         k = block_key(b)
