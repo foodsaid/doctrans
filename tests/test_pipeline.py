@@ -194,6 +194,37 @@ every night.
 ▪ Item after page break"""
 
 
+def running_header_md():
+    """左页页眉印书名、右页印部名（带页码）。章首页不印页眉，书名页上的书名是真标题。
+    MinerU 有时把页眉切成标题（「## RELATIVITY」），有时是普通段落。"""
+    pages = ["<!-- page 1 of 24 -->\n\n# RELATIVITY\n\nA Popular Exposition",
+             "<!-- page 2 of 24 -->\n\n## PART I THE SPECIAL THEORY OF RELATIVITY\n\nThe first part begins here."]
+    for n in range(3, 25):
+        header = ("## RELATIVITY" if n % 4 == 1 else "RELATIVITY") if n % 2 else (
+            f"## {n} SPECIAL THEORY OF RELATIVITY" if n % 4 == 0 else f"SPECIAL THEORY OF RELATIVITY {n}")
+        body = (f"Body text on page {n} ends in the middle of a sentence that"
+                if n == 10 else "goes on and ends here." if n == 11 else f"Body text on page {n}.")
+        pages.append(f"<!-- page {n} of 24 -->\n\n{header}\n\n{body}")
+    return "\n\n".join(pages)
+
+
+def test_running_headers_repeated_at_page_tops_are_dropped():
+    """页眉每页都是页首第一块，文字相同（去掉页码后）。左右页交替印、只占一半页面，位置判断认不出；
+    和书名同名，「同名的真标题保留」也挡不住。以前每个都变成一个假标题，还把跨页的段落切断。"""
+    blocks = to_blocks(running_header_md(), [])
+    assert [b.lstrip("# ") for b in blocks if "RELATIVITY" in b.upper()] == [
+        "RELATIVITY", "PART I THE SPECIAL THEORY OF RELATIVITY"]
+    assert "Body text on page 10 ends in the middle of a sentence that goes on and ends here." in blocks  # 跨页接回
+    assert "Body text on page 24." in blocks and "A Popular Exposition" in blocks
+
+
+def test_short_documents_and_single_repeats_keep_their_page_tops():
+    """页数少或只在一两页页首重复的文字（如两页的同名小节）不当页眉。"""
+    md = "\n\n".join(f"<!-- page {n} of 30 -->\n\n## Results\n\nBody {n}." if n < 3 else
+                       f"<!-- page {n} of 30 -->\n\nBody {n}." for n in range(1, 31))
+    assert [b.lstrip("# ") for b in to_blocks(md, []) if "Results" in b] == ["Results", "Results"]
+
+
 def test_structure_english_layout():
     from doctrans.structure import listify
     blocks = to_blocks(ENGLISH_MD, ["Chapter", "Appendix"])
