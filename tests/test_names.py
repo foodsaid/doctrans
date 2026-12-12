@@ -176,3 +176,15 @@ def test_kept_quotations_in_another_language_are_listed_apart_from_missed_transl
     assert not qa.other_language(latin, "Latin") and not qa.other_language(latin, "Japanese")   # 只认英文、德文原书
     assert qa.other_language("Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium.", "German")
     assert not qa.other_language("Als Gregor Samsa eines Morgens aus unruhigen Träumen erwachte, fand er sich.", "German")
+
+
+def test_qa_skips_real_code_and_ui_label_lists():
+    """技术书：被解析成一整行的代码块不算「代码块里的正文」；界面名称清单（列表项或整行加粗）不算疑似漏译。"""
+    from doctrans.preflight import prose_in_code
+    code = "```\nclass Vehicle {   private brand: string;   private color: string;   constructor(pBrand: string) { this.brand = pBrand; } }\n```"
+    prose = "```\nThis is the part of the guide that you should read before you install the tools on the machine.\n```"
+    assert prose_in_code([code]) == [] and len(prose_in_code([prose])) == 1
+    labels = "- Application modeler\n- Service modeler\n- Guided development"
+    bold = "**OData V2 – UI**\n**OData V2 – WebAPI**\n**OData V4 – UI**"
+    sentence = "You can open the service binding and publish it, which makes the service available to every client."
+    assert qa.untranslated([labels, bold, sentence], [labels, bold, sentence]) == [sentence]

@@ -88,12 +88,22 @@ def _foreign_prose(text):
     return len(LATIN.findall(prose)) >= 40 and len(CJK.findall(prose)) < len(prose) * 0.1
 
 
+SHORT_ITEM = re.compile(r"\s*(?:(?:[-*+]|\d{1,3}[.)])\s+(.*)|(\*\*[^*]+\*\*)\s*)$")  # 列表项，或整行加粗的名称
+
+
+def _label_list(text):
+    """每行都是短的列表项（「- Application modeler」「- **Package**：“ZRAP_BOOKS”」）：界面名称、字段值清单，本来就保留原文。"""
+    lines = [line for line in text.splitlines() if line.strip()]
+    items = [SHORT_ITEM.match(line) for line in lines]
+    return bool(lines) and all(m and len(re.sub(r"[*_`\\]", "", m.group(1) or m.group(2))) <= 60 for m in items)
+
+
 def untranslated(blocks, zh):
     """拉丁字母多、中文极少的正文段视为疑似漏译（标题、图片、表格、代码除外）。
     翻译失败、保留原文的段落（和原文一字不差）不管什么格式都算，图片、代码和公式除外。"""
     out = []
     for src, cn in zip(blocks, zh):
-        if cn == src and not cn.startswith(("![", "```", "$$")) and _foreign_prose(cn):
+        if cn == src and not cn.startswith(("![", "```", "$$")) and _foreign_prose(cn) and not _label_list(cn):
             out.append(cn)
             continue
         if cn.startswith(("![", "<", "#", "```", "|", "[", "$$")) or "<table" in cn:
@@ -101,7 +111,7 @@ def untranslated(blocks, zh):
         catalog = re.search(r"\b(\d+)\s+pages?,\s*hardcover and e-book\b", src, re.I)
         if catalog and re.search(rf"(?<!\d){catalog.group(1)}\s*页.{{0,20}}精装版和电子书", cn):
             continue  # 书目标题、作者名保留原文；已翻译的页数和装帧信息不算漏译
-        if _foreign_prose(cn):
+        if _foreign_prose(cn) and not _label_list(cn):
             out.append(cn)
     return out
 

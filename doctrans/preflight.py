@@ -63,13 +63,22 @@ def heading_numbers(blocks):
     return [m.group(1) for b in blocks if b.startswith("#") and (m := SECTION.match(b.lstrip("# ").strip()))]
 
 
+CODE_SIGNS = re.compile(r"[;{}()\[\]=<>@#\"'`]")
+
+
+def _prose_line(line):
+    """像英文句子、又没多少代码符号。EPUB 里的代码块有时被解析成一整行，整行里总有 the、is 这类词，
+    光看单词会把真代码（「class Vehicle { private brand: string; …」）当成正文。"""
+    return is_prose(line) and len(CODE_SIGNS.findall(line)) * 40 <= len(line)
+
+
 def prose_in_code(blocks):
     """大半行是英文句子的代码块（不会送去翻译）：返回其开头文字。"""
     out = []
     for b in blocks:
         body = CODE_BODY.match(b)
         lines = body.group(1).splitlines() if body else []
-        if lines and sum(is_prose(line) for line in lines) > len(lines) / 2:
+        if lines and sum(_prose_line(line) for line in lines) > len(lines) / 2:
             out.append(body.group(1)[:80])
     return out
 
