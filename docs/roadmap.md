@@ -23,7 +23,7 @@
   1. ~~没有书签、没有编号、也没有印刷目录的 PDF~~：已按字号定级（`headings = "fonts"`）。2026-12-12 用一本公版散文的网页打印版（328 页，无书签）验证：`inspect` 自动选中按字号定级，18 章全部认对；翻译其中 5 章（56 页）的成品，5 个章名都成了一级书签，页码对得上。折成两行的标题已能合成一条。扉页上的书名、作者也会被认成标题，成品目录仍需抽查。
   2. ~~三个平台实际用过~~：原生 Windows 的 PDF、EPUB、Word 都已跑通（2026-12-12，开源软件手册三种格式和合成样本）；macOS 的三种输入也已跑通（见上）。还没在一台什么都没装的 Mac 上从零装过。
   3. 中文 EPUB 输出：已实现。2026-12-12 用一本德文公版小说检查过文件结构（mimetype 在首位且不压缩、语言 zh-CN、有目录页和封面、正文没有脚本）；2026-12-13 在常见阅读器上看过，效果很好。书名用译文里书名那一行标题的译法（0.11.1 起）。
-  4. ~~阶段 1、2 剩下的~~：README 对照图已做好，放法待定（仓库规定图片不入库）；8 GB 档已有实测（`qwen3.5:9b`，在 16 GB 卡上测，见 README）；敏感词已再扫一次（见「公开前检查清单」）。
+  4. ~~阶段 1、2 剩下的~~：README 顶部已放原文和成品对照图（`docs/images/compare.png`，是防泄露检查唯一放行的图片）；8 GB 档已有实测（`qwen3.5:9b`，在 16 GB 卡上测，见 README）；敏感词已再扫一次（见「公开前检查清单」）。
   5. 还差：在一台什么都没装的 Mac 上从零安装一次。
 - 其它待改进（不阻塞 1.0）：
   - ~~图多的 Word 文档成品体积大~~：Word、EPUB 的图按版心宽度、200 DPI 缩小后再嵌入，照片类改存 JPEG（0.12.0）。一本带 164 幅插图的公版小说，PDF 从 57 MB 降到 28 MB。
@@ -64,7 +64,7 @@
 - [x] README 写明用途边界：只处理你有权使用的文档。
 - [x] 开启分支保护：必须走 PR、必须过 CI、框架文件必须代码负责人批准、禁止强推。（公开仓库免费可用。）注意管理员不受这些规则约束（enforce_admins 未开）。
 - [x] 开启私密漏洞报告、Dependabot 告警。
-- [ ] 准备一段演示：KiCad 手册（GPL / CC-BY）的原文和成品对照图已做好；仓库的钩子和 CI 规定图片不入库，放法待定。
+- [x] 准备一段演示：README 顶部放了 KiCad 手册（GPL / CC-BY）的原文和成品对照图。提交钩子和 CI 的防泄露检查只为 `docs/images/compare.png` 这一个完整路径开了例外，其它图片照样拦下。
 
 扫描全部历史（敏感词表每行一个词，放在仓库之外，例如 `~/denylist.txt`；命令只输出位置，不回显命中的内容）。先取回 GitHub 上 PR 的引用，它们也是公开的：
 
@@ -73,7 +73,7 @@ git fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*'
 ```
 
 ```bash
-L=~/denylist.txt; git grep -n -i -F -f "$L" $(git rev-list --all) -- . ':!LICENSE' | cut -d: -f1-3; git log --all --format='%H %B' | awk '/^[0-9a-f]{40} /{h=$1} {print h"\t"$0}' | grep -i -F -f "$L" | cut -f1 | sort -u; git log --all --name-only --format= | sort -u | grep -i -E '\.(pdf|docx?|epub|png|jpe?g|jsonl|html?)$'
+L=~/denylist.txt; git grep -n -i -F -f "$L" $(git rev-list --all) -- . ':!LICENSE' | cut -d: -f1-3; git log --all --format='%H %B' | awk '/^[0-9a-f]{40} /{h=$1} {print h"\t"$0}' | grep -i -F -f "$L" | cut -f1 | sort -u; git log --all --name-only --format= | sort -u | grep -i -E '\.(pdf|docx?|epub|png|jpe?g|jsonl|html?)$' | grep -v -x 'docs/images/compare.png'
 ```
 
 三段输出分别是：文件内容命中的 `提交:文件:行号`、提交信息命中的提交、历史上出现过的文档或图片文件。都为空才算通过。PR 和 Release 的说明文字不在 git 历史里，要在网页上另看。

@@ -42,3 +42,5 @@
 !skill/*.md
 !docs/
 !docs/*.md
+!docs/images/
+!docs/images/compare.png

@@ -6,6 +6,10 @@ Translate long PDFs, EPUBs and Word documents (books, manuals) into Chinese with
 
 Parsing (MinerU) and typesetting run on your machine. Translation goes to the model server you configure, usually Ollama on the same machine or on your LAN. Public addresses are refused unless you explicitly allow them, and system proxies are ignored.
 
+![Source and output side by side](docs/images/compare.png)
+
+<sub>Sample: KiCad's *Getting Started in KiCad* (GPL v3+ / CC-BY 3.0+), translated by a local model, not edited by hand.</sub>
+
 > Status: beta, working toward 1.0 ([roadmap](docs/roadmap.md)). The output language is Simplified Chinese; German and English sources are tested most. The detailed manual is in Chinese.
 
 ## Quick start

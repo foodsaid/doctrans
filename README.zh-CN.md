@@ -6,6 +6,10 @@
 
 解析（MinerU）和排版都在本机运行；翻译发给你配置的模型服务，通常是本机或局域网里的 Ollama。公网地址默认拒绝，要显式允许才能用；请求不走系统代理。
 
+![原文和成品对照](docs/images/compare.png)
+
+<sub>样例：KiCad《Getting Started in KiCad》（GPL v3+ / CC-BY 3.0+），本机模型翻译，未手工修改。</sub>
+
 > 状态：beta，正在向 1.0 推进（[发布规划](docs/roadmap.md)）。目前只输出简体中文；德语、英语原文测得最多。详细说明见[操作手册](docs/manual.md)。
 
 ## 快速开始
