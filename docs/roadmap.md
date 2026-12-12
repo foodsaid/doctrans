@@ -16,14 +16,14 @@
 
 ## 当前状态（2026-12-12 核对）
 
-- 最新版本 0.9.0；仓库已公开，README 标注 beta。输入支持 PDF、EPUB、Word（.docx）。
+- 最新版本 0.11.0；仓库已公开，README 标注 beta。输入支持 PDF、EPUB、Word（.docx）。
 - 安装：一键安装脚本（`install.sh`、`install.ps1`）+ `dt setup`；模型名、模型服务地址写在全机默认配置 `doctrans.toml`，所有书共用。
-- 平台：Linux / WSL2 日常在用。原生 Windows 2026-12-12 实机跑通一键安装（含重复执行）和 PDF、EPUB、Word 全流程，MinerU 用 DirectML 上显卡。macOS 跑过 EPUB 全流程（doctrans 在 Mac 上、模型在局域网另一台机器），还没从零安装过。
+- 平台：Linux / WSL2 日常在用。原生 Windows 2026-12-12 实机跑通一键安装（含重复执行）和 PDF、EPUB、Word 全流程，MinerU 用 DirectML 上显卡。macOS（Apple Silicon）2026-12-12 用一键脚本从 Release 安装（MinerU、Pango 是之前装好的，被正确跳过），装好的 0.10.0 / 0.11.0 跑通 Word、PDF、EPUB 全流程；翻译用局域网另一台机器的 GPU。
 - 离 1.0 还差（按下面「版本约定」的条件）：
-  1. ~~没有书签、没有编号、也没有印刷目录的 PDF~~：已按字号定级（`headings = "fonts"`），待用一份真实的这类书再验证一次。
-  2. 三个平台实际用过：原生 Windows 的 PDF、EPUB、Word 都已跑通（2026-12-12，开源软件手册三种格式和合成样本）；还差 macOS 用一键脚本从零安装一次，跑通三种输入。
-  3. 中文 EPUB 输出：已实现，待用真实样本在常见阅读器（Apple Books、Kindle 转换、微信读书等）上看一遍。
-  4. 阶段 1、2 剩下的：全部提交历史的敏感词扫描、README 对照截图、8 GB 显存模型实测。
+  1. ~~没有书签、没有编号、也没有印刷目录的 PDF~~：已按字号定级（`headings = "fonts"`）。2026-12-12 用一本公版散文的网页打印版（328 页，无书签）验证：`inspect` 自动选中按字号定级，18 章全部认对；翻译其中 5 章（56 页）的成品，5 个章名都成了一级书签，页码对得上。折成两行的标题已能合成一条。扉页上的书名、作者也会被认成标题，成品目录仍需抽查。
+  2. ~~三个平台实际用过~~：原生 Windows 的 PDF、EPUB、Word 都已跑通（2026-12-12，开源软件手册三种格式和合成样本）；macOS 的三种输入也已跑通（见上）。还没在一台什么都没装的 Mac 上从零装过。
+  3. 中文 EPUB 输出：已实现。2026-12-12 用一本德文公版小说检查过文件结构（mimetype 在首位且不压缩、语言 zh-CN、有目录页和封面、正文没有脚本）；还待在常见阅读器（Apple Books、Kindle 转换、微信读书等）上看一遍。元数据里的书名目前是原书名，没有换成中文。
+  4. 阶段 1、2 剩下的：README 对照截图、8 GB 显存模型实测。全部提交历史已按常见敏感项扫过一次（见「公开前检查清单」），用仓库 Secret 里的敏感词表再扫一次才算完。
 - 其它待改进（不阻塞 1.0）：
   - 图多的 Word 文档成品体积大（图片按 200 DPI 的 PNG 嵌入，一份 235 张幻灯片图的文档约 27 MB）：照片类改用 JPEG，或按版心宽度缩小后再嵌入。
   - 模型回复不是 JSON 数组时，要等单次请求超时（几分钟）才重试：考虑缩短超时，或更早判定失败。
@@ -56,6 +56,7 @@
 公开前检查清单（这些事做错了收不回来）：
 
 - [ ] **历史记录扫描**：对全部提交历史（不只是当前文件）跑敏感词检查，确认从未提交过书名、作者、文档片段。仓库已公开，有问题要尽快重写历史。CI 的 gitleaks 只扫密钥，不扫敏感词；做法见下面的命令。
+  - 2026-12-12 扫过一次（含 PR 引用）：维护者的用户名、邮箱、内网地址、本机路径从未出现；文件里只有公版书的短片段（测试用）。两个提交说明里提到一本在翻译的商业技术书的主题（「SAP 全栈开发」），没有书名和内容；在 main 上，不重写历史。还差用仓库 Secret 里的敏感词表扫一次。
 - [x] 提交者邮箱全部是 GitHub 隐藏邮箱（作者和提交者只有维护者的 noreply 地址、dependabot、GitHub 和 Claude 的 noreply 地址）。
 - [x] 示例只用自有或开放许可的文档（比如自己写的样例手册、CC 许可的论文），并注明来源和许可：`examples/public-admin-guide.toml` 用厂商公开发布的手册，写明了出处和公开等级。
 - [x] README 写明用途边界：只处理你有权使用的文档。
@@ -101,7 +102,7 @@ L=~/denylist.txt; git grep -n -i -F -f "$L" $(git rev-list --all) -- . ':!LICENS
 | 平台 | 做法 |
 |---|---|
 | Linux / WSL2 | 主力平台，完整验证。WSL2 里 MinerU 只能用 CPU 解析（没有 NVIDIA 的 Vulkan/WebGPU 驱动） |
-| macOS | 原生支持为目标。CI 测试通过（Apple Silicon）；解析、翻译用 macOS 版的 MinerU 和 Ollama，实机端到端待验证。Intel Mac 装不上 metafile-render，Word 里的 WMF/EMF 图会略过 |
+| macOS | 原生支持。CI 测试通过（Apple Silicon）；2026-12-12 实机用一键脚本安装，Word、PDF、EPUB 全流程跑通（MinerU 在本机解析，翻译用局域网 GPU 机器上的 Ollama）。Intel Mac 装不上 metafile-render，Word 里的 WMF/EMF 图会略过 |
 | Windows | 原生 Windows 已实机跑通（一键安装、PDF），MinerU 用 DirectML 上显卡：扫描件、公式和表格多的书推荐用它。有文字层的电子书用 WSL2 也可以。Pango 由安装脚本通过 MSYS2 安装 |
 | 没有独立显卡 | 能跑但慢：小模型 + MinerU 轻量档。给出明确的预期时间 |
 
