@@ -25,7 +25,7 @@ def start_time(pid):
             return stat.rsplit(")", 1)[1].split()[19]  # 第 22 个字段 starttime
         if os.name == "nt":
             out = subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Process -Id {pid}).StartTime.Ticks"],
-                                 capture_output=True, text=True, timeout=20).stdout.strip()
+                                 capture_output=True, text=True, errors="replace", timeout=20).stdout.strip()
             return out or None
         out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10)
         return out.stdout.strip() or None
@@ -33,10 +33,16 @@ def start_time(pid):
         return None
 
 
+def listed_by_tasklist(out, pid):
+    """tasklist /FO CSV 的输出（字节）里有没有这个 PID。按字节比：进程不存在时 tasklist 打一行本地化提示（中文系统是 GBK），
+    按 UTF-8 解码会失败，Windows 上这个异常被读取线程吞掉，stdout 成了 None。"""
+    return f'"{pid}"'.encode() in (out or b"")
+
+
 def pid_exists(pid):
     if os.name == "nt":
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
-        return str(pid) in out
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True).stdout
+        return listed_by_tasklist(out, pid)
     try:
         os.kill(pid, 0)
         return True
