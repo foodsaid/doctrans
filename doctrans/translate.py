@@ -8,7 +8,7 @@ import re
 from concurrent.futures import CancelledError, ThreadPoolExecutor, as_completed
 
 from . import llm
-from .llm import ask_json
+from .llm import Truncated, ask_json
 
 SYSTEM = """You translate a {source_lang} technical book{domain} into Simplified Chinese.
 Rules:
@@ -216,6 +216,9 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
                 if not broken or (attempt == 2 and len(ids) == 1):  # 单段重试到头仍不符就接受，由质检报告提示
                     return {ids[k]: rewrap(k, v) for k, v in out.items()}
                 log(f"  格式不符 {len(broken)} 段（标题/表格/列表符号与原文不一致），重试")
+            except Truncated as e:  # 原样重发也一样：直接逐段，单段就保留原文
+                log(f"  {e}，不再重试")
+                break
             except (ValueError, KeyError, TypeError) as e:
                 log(f"  解析失败 {e}，重试")
         if len(ids) > 1:
