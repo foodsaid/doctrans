@@ -25,6 +25,7 @@
   - 句中的「New York」「Great Britain」「New England」不再被剥成「York」「Britain」：只有句首才去掉打头的普通词。
   - Greek、French、Latin、English 这类语言、国籍词不再收进专名表：它们在不同上下文里是「希腊语」「希腊人」「希腊的」，统一成一种译法反而出错。模型把某个词译成「…的」「…语」的，也不收。
   - 带 ™/® 的商标名（如「Project Gutenberg™」）照原文写，不请模型译；包含商标名的长词组不单列。以前同一本书里商标名一会儿是原文、一会儿是中文，质检还报「专名译法偏差」。
+  - 技术书：列表项、表格单元格开头的词（「- Furthermore」「| We’ve」）算句首，不再收成专名；加粗的界面名称（「click **Finish**」）不算专名；打头的全大写缩写算进产品名（「SAP Gateway」「SAP Business Suite」），以前只剩「Gateway」「Suite」，被译成「网关」「套件」。在 13 本缓存的技术书上对比：专名候选从 652 个减到 561 个，去掉的是句首词和界面名称，新增的是完整的产品名、机构名。
   - 在缓存的书上对比：一本公版散文去掉了 10 个国籍、语言词和半截的「York」，新增 New York、New England 等 3 个真地名；英文小说的专名表不变。
 - 环境检查（`dt setup`、`doctor`）在 macOS、Linux 上不再误报「未找到字体文件」：没按文件声明字体时，问 fontconfig 能不能找到 CSS 里的中文字体族名（苹方、Noto Sans CJK 等），找到就显示「系统字体 PingFang SC ✓」，都找不到才提醒成品可能显示方框。
 - 一键安装脚本最后提示放书的位置时跟着 `DOCTRANS_HOME` 走，以前固定写 `~/doctrans-data`。

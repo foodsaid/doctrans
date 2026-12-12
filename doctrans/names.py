@@ -10,12 +10,15 @@ TITLES = r"(?:Mr|Mrs|Ms|Dr|St|Mme|Mlle|M)\.|Miss|Lady|Lord|Sir|Madame|Monsieur|C
 ABBREVIATED = r"(?:Mr|Mrs|Ms|Dr|St|Mme|Mlle|M)\."
 UPPER, LOWER = "A-ZÀ-ÖØ-Þ", "a-zß-öø-ÿĀ-ɏ"  # 拉丁扩展字母（威妥玛拼音的 ŭ、ü 等）算小写一侧
 WORD = rf"(?!{ABBREVIATED})[{UPPER}][{LOWER}]*(?:[’'][{LOWER}]+)?[{LOWER}]+(?:-[{UPPER}]?[{LOWER}]+(?:[’'][{LOWER}]+)?)*\b"
-NAME = re.compile(rf"(?:\b(?:{TITLES})\s+)?\b{WORD}(?:\s+{WORD})*")
+# 打头的全大写缩写是产品名的一部分（「SAP Gateway」「SAP Business Suite」）：不带上它，只剩「Gateway」「Suite」，模型会当普通词译掉
+ACRONYM = rf"[{UPPER}]{{2,}}\d*"
+NAME = re.compile(rf"(?:\b(?:{TITLES})\s+)?(?:\b{ACRONYM}\s+)*\b{WORD}(?:\s+{WORD})*")
 FUNCTION_WORDS = {"the", "a", "an", "and", "but", "or", "when", "then", "if", "so", "yet", "as", "at", "in", "on",
                   "of", "to", "for", "with", "by", "from", "after", "before", "while", "well", "oh", "yes", "no",
                   "this", "that", "these", "those", "there", "here", "my", "his", "her", "our", "your", "their"}
-# 换行后也算句首：段落之间、被去掉的标题行和页码标记后面
-SENTENCE_START = re.compile(r"(?:^|\n\s*|[.!?:;]\s*|[\"“‘«„(]\s*|[.!?,][\"”’»]\s+)$")
+# 换行后也算句首：段落之间、被去掉的标题行和页码标记后面；列表项和表格单元格的开头也是
+SENTENCE_START = re.compile(r"(?:(?:^|\n)\s*(?:(?:[-*+]|\d{1,3}[.)])\s+)?|\|\s*|[.!?:;]\s*|[\"“‘«„(]\s*|[.!?,][\"”’»]\s+)$")
+BOLD = re.compile(r"\*\*[^*\n]{1,80}\*\*")  # 技术书里加粗的多是界面名称（「click **Finish**」），不算句中出现的证据
 NOISE = re.compile(r"!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|<[^>]+>|`[^`]*`|https?://\S+|^#+\s.*$", re.M)  # 图片、链接地址、标签、代码、标题行
 NUMBERED_OR_ABBREVIATED = re.compile(r"^(?:\s+(?:\d|[IVXL]+\b)|\.\s*[a-z\d])")  # 「Figure 3」「Section IV」「Cf. infra」「Fig. 2」
 # 语言、国籍词：「Greek」在不同上下文里是希腊语、希腊人、希腊的，不统一成一个译法
@@ -53,6 +56,8 @@ def candidates(blocks, source_lang, min_count=5, limit=300):
         part = NOISE.sub(" ", block)
         if title_like(block):
             titles.append((pos, pos + len(part)))
+        else:
+            titles += [(pos + m.start(), pos + m.end()) for m in BOLD.finditer(part)]
         cleaned.append(part)
         pos += len(part) + 1
     text = "\n".join(cleaned)
@@ -70,8 +75,8 @@ def candidates(blocks, source_lang, min_count=5, limit=300):
         if at_start and len(words) > 1 and common(words[0]):
             words, at_start = words[1:], False
         name = " ".join(words)
-        if name.endswith("."):
-            continue
+        if name.endswith(".") or not re.search(f"[{LOWER}]", name):
+            continue  # 「In ABAP」去掉句首的普通词后只剩缩写：缩写本来就不译
         total[name] += 1
         inside[name] += not at_start and not in_title(m.start())  # 标题式的行里大写不算句中出现的证据
         after = text[m.end():m.end() + 6]

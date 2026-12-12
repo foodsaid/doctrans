@@ -144,3 +144,17 @@ def test_trademarks_keep_their_original_form_and_adjectives_from_the_model_are_d
     assert "Project Gutenberg" not in asked and "Project Gutenberg License" not in entries
     assert entries["Thoreau"] == "梭罗" and entries["Concord"] == "康科德"
     assert not any(t.endswith(("的", "语")) for t in entries.values())
+
+
+def test_technical_books_list_items_bold_ui_labels_and_product_names():
+    """技术书：列表项、表格单元格开头的「Furthermore」「We’ve」是句首；加粗的界面名称（click **Finish**）不算专名；
+    「SAP Gateway」整个是产品名，不剩下「Gateway」让模型译成「网关」。"""
+    blocks = []
+    for i in range(6):
+        blocks += [f"- Furthermore, the service number {i} is registered.",
+                   f"| We’ve also | added row {i} |",
+                   f"In the wizard, click **Finish** to create table {i}.",
+                   f"The request goes through SAP Gateway and then reaches SAP Web IDE in step {i}."]
+    found = names.candidates(blocks, "English")
+    assert "Furthermore" not in found and "We’ve" not in found and "Finish" not in found
+    assert "SAP Gateway" in found and "Gateway" not in found
