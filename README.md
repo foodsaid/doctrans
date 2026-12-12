@@ -56,7 +56,7 @@ uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
 
 - **MinerU 4.x** as a standalone tool: install the currently verified version with `uv tool install --python 3.12 mineru==4.4.0` (see [the dependency guide](docs/dependencies.md)), then lock it to local mode:
   `mineru config set parse_server.local.mode managed`, `mineru telemetry disable`, `mineru-kit models download --tier standard`.
-- **Model server**: Ollama on Windows, macOS or Linux. A 27B-class model is recommended (about 16 GB of VRAM); smaller models work with lower quality. Thinking mode is switched off by doctrans.
+- **Model server**: Ollama on Windows, macOS or Linux. Speed depends mostly on whether the model fits entirely in VRAM. A 27B model at Q4 (about 17.7 GB) does not fit a 16 GB card: part of it runs on the CPU at about 15 tokens/s. On a 16 GB card, a 12B model or a mixture-of-experts model with about 3B active parameters (35B-A3B) is several times faster. See section 3.3 of the [manual](docs/manual.md) for measurements. Thinking mode is switched off by doctrans.
 - **Fonts**: Microsoft YaHei on WSL/Windows, PingFang or Noto Sans CJK on macOS/Linux, or set font files in the config.
 - macOS: `brew install pango` first (needed by WeasyPrint).
 - Platform status: Linux and WSL2 are used daily. On macOS and native Windows the test suite passes in CI; end-to-end runs on real machines are being verified. On Windows, WSL2 is the recommended setup.
@@ -132,7 +132,17 @@ No document or translation is included in this repository. To reproduce a run yo
 
 ## Speed
 
-A book of about 1000 pages on an RTX 4080 (16 GB) with a 27B model: parsing about 30 minutes, translation about 6 hours, typesetting about 1.5 minutes.
+A book of about 1000 pages on an RTX 4080 (16 GB) with a 27B model (partly on the CPU, see above): parsing about 30 minutes, translation about 6 hours, typesetting about 1.5 minutes.
+
+Translation time for an English novel of about 120,000 words (EPUB, 2424 paragraphs, 283 batches), model server on an RTX 4080 (16 GB):
+
+| Model | In VRAM | Generation | Translation |
+|---|---|---|---|
+| 12B (`gemma4:12b`) | all (10.6 GB) | ~120 tokens/s | 37 min |
+| 35B-A3B MoE (`qwen4`) | about a third | ~30–50 tokens/s | 69 min ¹ |
+| 27B (`qwen3.8:27b`) | 13.3 of 17.6 GB | ~15 tokens/s | about 3–3.5 h (extrapolated from 21 batches) |
+
+¹ With the reply constrained by a JSON Schema ([#35](https://github.com/foodsaid/doctrans/issues/35)). Without it this model breaks the JSON on dialogue, and most batches fail. Quality and reliability notes are in section 3.3 of the manual.
 
 ## Known limitations
 
