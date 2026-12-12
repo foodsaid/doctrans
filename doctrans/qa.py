@@ -52,7 +52,8 @@ def residue(pdf):
     return found
 
 
-URL = re.compile(r"\b(https?|ftp|file|data|javascript):(?://([A-Za-z0-9.-]*))?", re.I)
+# http/ftp 带「://」，前面粘着词（OCR 常见「Available athttp://…」）也认；file:/data:/javascript: 要求词边界
+URL = re.compile(r"(?:(?<=[A-Za-z])(?=(?:https?|ftp)://)|\b)(https?|ftp|file|data|javascript):(?://([A-Za-z0-9.-]*))?", re.I)
 
 
 def hosts(text):

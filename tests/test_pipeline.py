@@ -546,3 +546,13 @@ def test_rejected_request_fails_only_its_batch_and_huge_tables_send_only_the_hea
 def test_numbered_chapters_without_chapter_words_or_bookmarks():
     md = "## 2 Implementing Successful Dashboards\n\nBody.\n\n## 2.1 Scenario\n\nText."
     assert to_blocks(md, []) == ["# 2 Implementing Successful Dashboards", "Body.", "## 2.1 Scenario", "Text."]
+
+
+def test_markdown_links_inside_html_tables_become_links():
+    """MinerU 的 HTML 表格单元格里会有 Markdown 链接；Markdown 不解析 HTML 块里的内容，成品会露出「](」。"""
+    cell = ('<table><tr><td>Memo M-19-03. Available at [https://www.example.gov/memo.pdf](https://www.example.gov/memo.pdf)'
+            '</td><td>[run](javascript:alert(1))</td></tr></table>')
+    out = to_html("Intro text with [a link](https://example.org/x).\n\n" + cell)       # 整篇正文一起转
+    assert '<a href="https://www.example.gov/memo.pdf">https://www.example.gov/memo.pdf</a>' in out
+    assert '<a href="https://example.org/x">a link</a>' in out
+    assert "](" not in out and "javascript" not in out
