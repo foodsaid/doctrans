@@ -202,7 +202,8 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
         for attempt in range(3):
             try:
                 out = {int(x["i"]): x["zh"] for x in ask_json(cfg.llm_url, cfg.model, system, user,
-                                                                 allow_remote=cfg.allow_remote, key=key, log=log)}
+                                                                 allow_remote=cfg.allow_remote, key=key, log=log,
+                                                                 count=len(texts))}
                 if set(out) != set(range(len(texts))):
                     log(f"  条数不符 {len(out)}/{len(texts)}，重试")
                     continue

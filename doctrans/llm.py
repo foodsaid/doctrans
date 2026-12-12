@@ -179,10 +179,32 @@ def chat(url, model, system, user, timeout=900, allow_remote=False, key=None, lo
             delay = min(delay * 2, 120)
 
 
-def ask_json(url, model, system, user, timeout=900, allow_remote=False, key=None, log=print):
-    """发一次对话请求，返回模型回复中的 JSON 数组。格式不对时抛 ValueError，由调用方重试。"""
-    content = chat(url, model, system, user, timeout=timeout, allow_remote=allow_remote, key=key, log=log,
-                   limit=output_limit(user))
+def response_schema(count):
+    """要求回复正好 count 个 {i, zh}（OpenAI 兼容的 response_format）。服务端按它约束解码，模型写不出坏 JSON。
+    条数必须定死：只给结构时，有的模型每批都马上回一个合法的空数组。"""
+    return {"type": "json_schema", "json_schema": {"name": "translations", "strict": True, "schema": {
+        "type": "array", "minItems": count, "maxItems": count,
+        "items": {"type": "object", "properties": {"i": {"type": "integer"}, "zh": {"type": "string"}},
+                  "required": ["i", "zh"], "additionalProperties": False}}}}
+
+
+_NO_SCHEMA = set()  # 不认 response_format 的 (服务地址, 模型)：这次运行不再带
+
+
+def ask_json(url, model, system, user, timeout=900, allow_remote=False, key=None, log=print, count=None):
+    """发一次对话请求，返回模型回复中的 JSON 数组。格式不对时抛 ValueError，由调用方重试。
+    给了 count（回复应有的条数）时带上 JSON Schema 约束；服务不认（回 400）就改为不带重发，以后也不再带。"""
+    ask = lambda **extra: chat(url, model, system, user, timeout=timeout, allow_remote=allow_remote, key=key,
+                               log=log, limit=output_limit(user), **extra)
+    if count and (url, model) not in _NO_SCHEMA:
+        try:
+            content = ask(response_format=response_schema(count))
+        except RequestRejected as e:
+            content = ask()  # 不带也被拒，就不是 Schema 的问题：照常抛出
+            _NO_SCHEMA.add((url, model))
+            log(f"  模型服务不支持 response_format（结构化输出），这次运行改为不带：{e}")
+    else:
+        content = ask()
     m = re.search(r"\[.*\]", content, re.S)
     if not m:
         raise ValueError("回复里没有 JSON 数组")

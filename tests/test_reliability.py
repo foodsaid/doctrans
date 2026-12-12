@@ -119,6 +119,57 @@ def test_reply_breaking_a_line_with_a_backslash_is_repaired(monkeypatch):
     assert ask_with_reply(monkeypatch, reply) == [{"i": 0, "zh": "| 扉页 | iv |\n| 献词 | vii |\n| 前言 | ix |"}]
 
 
+def test_translation_requests_constrain_the_reply_with_a_json_schema(monkeypatch):
+    """#35：请求带 JSON Schema，服务端按结构约束解码，模型写不出坏 JSON。条数必须定死：
+    只给结构时，有的模型（35B-A3B MoE）每批都马上回一个合法的空数组。"""
+    sent = []
+
+    def urlopen(req, timeout):
+        sent.append(json.loads(req.data))
+        return reply('[{"i": 0, "zh": "甲"}, {"i": 1, "zh": "乙"}]')
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    url = "http://localhost:11434/v1/chat/completions"
+    assert len(llm.ask_json(url, "m", "s", "u", log=quiet, count=2)) == 2
+    schema = sent[0]["response_format"]["json_schema"]["schema"]
+    assert schema["minItems"] == schema["maxItems"] == 2
+    assert schema["items"]["required"] == ["i", "zh"]
+    llm.ask_json(url, "m", "s", "u", log=quiet)                            # 不给条数（术语表等）就不带
+    assert "response_format" not in sent[1]
+
+
+def test_server_without_structured_output_falls_back_once(monkeypatch):
+    """不认 response_format 的 OpenAI 兼容服务回 400：这次改为不带重发，同一服务和模型以后都不再带，只提示一次。"""
+    sent, logged = [], []
+
+    def urlopen(req, timeout):
+        body = json.loads(req.data)
+        sent.append("response_format" in body)
+        if "response_format" in body:
+            raise urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(b'{"error": {"message": "unknown field"}}'))
+        return reply('[{"i": 0, "zh": "好"}]')
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    monkeypatch.setattr(llm, "_NO_SCHEMA", set())
+    url = "http://localhost:11434/v1/chat/completions"
+    for _ in range(2):
+        assert llm.ask_json(url, "old", "s", "u", log=logged.append, count=1) == [{"i": 0, "zh": "好"}]
+    assert sent == [True, False, False]
+    assert len([m for m in logged if "response_format" in m]) == 1
+
+
+def test_rejection_unrelated_to_the_schema_is_still_reported(monkeypatch):
+    """不带 Schema 重发也被拒（如超出上下文长度），就不是 Schema 的问题：照常抛出，也不关掉 Schema。"""
+    def urlopen(req, timeout):
+        raise urllib.error.HTTPError("u", 400, "bad", {}, io.BytesIO(b'{"error": {"message": "context too long"}}'))
+
+    monkeypatch.setattr(llm, "urlopen", urlopen)
+    monkeypatch.setattr(llm, "_NO_SCHEMA", set())
+    with pytest.raises(llm.RequestRejected):
+        llm.ask_json("http://localhost:11434/v1/chat/completions", "m", "s", "u", log=quiet, count=1)
+    assert llm._NO_SCHEMA == set()
+
+
 def test_reply_that_repair_cannot_fix_still_fails(monkeypatch):
     with pytest.raises(ValueError):
         ask_with_reply(monkeypatch, '[{"i": 0, "zh": "缺了引号}]')

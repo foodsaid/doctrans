@@ -142,7 +142,7 @@ Translation time for an English novel of about 120,000 words (EPUB, 2424 paragra
 | 35B-A3B MoE (`qwen4`) | about a third | ~30–50 tokens/s | 69 min ¹ |
 | 27B (`qwen3.8:27b`) | 13.3 of 17.6 GB | ~15 tokens/s | about 3–3.5 h (extrapolated from 21 batches) |
 
-¹ With the reply constrained by a JSON Schema ([#35](https://github.com/foodsaid/doctrans/issues/35)). Without it this model breaks the JSON on dialogue, and most batches fail. Quality and reliability notes are in section 3.3 of the manual.
+¹ doctrans constrains each reply with a JSON Schema (`response_format`, [#35](https://github.com/foodsaid/doctrans/issues/35)). Without that constraint, this model breaks the JSON on dialogue and most batches fail. Servers that reject `response_format` get plain requests. Quality and reliability notes are in section 3.3 of the manual.
 
 ## Known limitations
 
