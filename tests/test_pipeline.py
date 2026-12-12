@@ -548,6 +548,16 @@ def test_numbered_chapters_without_chapter_words_or_bookmarks():
     assert to_blocks(md, []) == ["# 2 Implementing Successful Dashboards", "Body.", "## 2.1 Scenario", "Text."]
 
 
+def test_markdown_links_inside_html_tables_become_links():
+    """MinerU 的 HTML 表格单元格里会有 Markdown 链接；Markdown 不解析 HTML 块里的内容，成品会露出「](」。"""
+    cell = ('<table><tr><td>Memo M-19-03. Available at [https://www.example.gov/memo.pdf](https://www.example.gov/memo.pdf)'
+            '</td><td>[run](javascript:alert(1))</td></tr></table>')
+    out = to_html("Intro text with [a link](https://example.org/x).\n\n" + cell)       # 整篇正文一起转
+    assert '<a href="https://www.example.gov/memo.pdf">https://www.example.gov/memo.pdf</a>' in out
+    assert '<a href="https://example.org/x">a link</a>' in out
+    assert "](" not in out and "javascript" not in out
+
+
 def test_paragraph_continued_on_next_page_joins_the_text_before_the_footnote():
     """页底脚注夹在被分页截断的段落中间：续文接回脚注前的正文，脚注留在段后；「1<sub>A</sub>」是脚注号 1 加首字母 A。"""
     note = ('<small><span class="docvortex-page-footnote" data-block-type="page_footnote" style="color:#6b7280">'

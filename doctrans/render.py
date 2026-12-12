@@ -168,9 +168,15 @@ def build_toc(body, toc_headings=None):
     return f'<nav class="toc"><h1>目录</h1>{"".join(items)}</nav>' if items else ""
 
 
+TABLE_LINK = re.compile(r"\[([^\[\]\n]+)\]\(([^()\s]+(?:\([^()\s]*\))?)\)")
+
+
 def to_html(text):
     text = re.sub(r"\\\\(?=[_*])", "", text)  # MinerU 偶尔在表格里输出双重转义（\\\\_）
     text = inline_math(text)  # 行内公式 $F_x$ → F<sub>x</sub>（行间公式在 PDF 里已换成原书截图）
+    # HTML 表格里的 Markdown 链接不会被解析：转成 <a>，地址照样过白名单
+    link = lambda m: f'<a href="{html.escape(m.group(2), quote=True)}">{m.group(1)}</a>'
+    text = re.sub(r"<table\b.*?</table>", lambda t: TABLE_LINK.sub(link, t.group()), text, flags=re.S)
     html_text = sanitize(markdown.markdown(text, extensions=["tables", "md_in_html", "toc", "fenced_code"]))
     return re.sub(r"<p>((?:图|表) \d+\.\d+\s*[：:])", r'<p class="cap">\1', html_text)
 

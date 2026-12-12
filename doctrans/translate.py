@@ -150,6 +150,26 @@ def open_cache_for_append(path):
     return open(path, "a", encoding="utf-8")
 
 
+BARE_LINK = re.compile(r"\[(https?://[^\]\s]+)\]\(\1\)")
+LINK_TARGET = re.compile(r"\]\(([^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\)")
+
+
+def restore_links(source, zh):
+    """模型有时在链接地址里插空格（「csrc.example. gov」），链接就坏了。去掉空白后和原文某个链接地址一样的，
+    换回原文的地址；原文的裸网址被写成链接的，还原成裸网址。原文没有的地址不动（交给质检报告）。
+    只在输出时修，缓存不变。"""
+    targets = {re.sub(r"\s+", "", t): t for t in LINK_TARGET.findall(source)}
+    # 原文的裸网址被模型写成了「[网址](网址)」：表格里的 Markdown 不解析，会露出「](」
+    zh = BARE_LINK.sub(lambda m: m.group(1) if m.group(1) in source and m.group(0) not in source else m.group(0), zh)
+    if not targets:
+        return zh
+
+    def fix(m):
+        key = re.sub(r"\s+", "", m.group(1))
+        return f"]({targets[key]})" if key in targets and m.group(1) != targets[key] else m.group(0)
+    return LINK_TARGET.sub(fix, zh)
+
+
 def translate(cfg, blocks, glossary, log, offline=False, progress=None):
     """返回与 blocks 一一对应的译文。offline=True 时不调模型，缺译文的段保留原文（只重排版用）。
     progress(已完成批数, 总批数) 在每批写进缓存后调用（写 status.json 用）。"""
@@ -179,7 +199,7 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
     if offline:
         if todo:
             log(f"警告: {len(todo)} 段没有译文，保留原文")
-        return [b if is_code(b) else cache.get(block_key(b), b) for b in blocks]
+        return [b if is_code(b) else restore_links(b, cache.get(block_key(b), b)) for b in blocks]
 
     key = llm.api_key(cfg.api_key_env)
     if todo:
@@ -261,4 +281,4 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
                 progress(n, len(chunks))
     if error is not None:
         raise error
-    return [b if is_code(b) else cache.get(block_key(b), b) for b in blocks]
+    return [b if is_code(b) else restore_links(b, cache.get(block_key(b), b)) for b in blocks]
