@@ -31,7 +31,7 @@ CI 的「变更记录检查」会拦下改了 `doctrans/`、`scripts/`、`pyproj
    - 把 `## [未发布]` 下的内容移到新标题 `## [0.3.0] - 年-月-日` 下，上方留一个空的 `## [未发布]`。
    - 补上自上一版本以来 Dependabot 升级中值得说明的内容。
    - 写「升级须知」：切段规则变了会让部分段落重译，要写明影响范围。
-3. **改版本号**：`pyproject.toml` 的 `version`。
+3. **改版本号**：`pyproject.toml` 的 `version`，以及 `scripts/install.sh` 的 `VERSION`、`scripts/install.ps1` 的 `$Version` 默认值（测试会核对三处一致）。
 4. **本地检查**：
 
    ```bash
