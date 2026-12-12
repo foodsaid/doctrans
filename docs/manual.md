@@ -159,7 +159,9 @@ ollama pull qwen3.8:27b
 | `qwen3.8:27b` | 17.6 GB 中 13.3 GB 在显存，GPU 10%–60% | 约 15 token/秒 | 约 3–3.5 小时（按前 21 批推算） | 前 21 批 0 次失败 | 稳，常用名句能用上通行译法 |
 | `qwen3:8b`（Mac M4 16 GB 本机） | 全部放下 | 约 17 token/秒（4 路并行） | 约 80 分钟（最后一批模型陷入重复、一直生成，没跑完） | 失败较多（修复见 #34） | 直译，读起来生硬 |
 
-¹ 不带约束时，这个模型把原文的弯引号写成未转义的 `"`，JSON 从根本上坏掉；第一章 5 批里 2 批解析失败，1 批回空数组。约束的做法见 [#35](https://github.com/foodsaid/doctrans/issues/35)。
+¹ doctrans 每次请求都带 JSON Schema（`response_format`）约束回复的结构和条数，见 [#35](https://github.com/foodsaid/doctrans/issues/35)。不带约束时，这个模型把原文的弯引号写成未转义的 `"`，JSON 从根本上坏掉：第一章 5 批里 2 批解析失败，1 批回空数组。表里 `gemma4:12b` 的 33 次解析失败也是在不带约束时测的。
+
+模型服务不认 `response_format`、回 400 时，doctrans 改为不带约束重发，日志里提示一次。Ollama（0.5 起）、llama.cpp server、vLLM、LM Studio 都支持它。
 
 结论：
 - **只看速度**：选能整个放进显存的模型（16 GB 显卡上是 12B 级）。
