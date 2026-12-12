@@ -546,3 +546,19 @@ def test_rejected_request_fails_only_its_batch_and_huge_tables_send_only_the_hea
 def test_numbered_chapters_without_chapter_words_or_bookmarks():
     md = "## 2 Implementing Successful Dashboards\n\nBody.\n\n## 2.1 Scenario\n\nText."
     assert to_blocks(md, []) == ["# 2 Implementing Successful Dashboards", "Body.", "## 2.1 Scenario", "Text."]
+
+
+def test_roman_chapter_number_on_its_own_line_joins_the_chapter_title():
+    """老书常把章号单独排一行（「## I」），章名另起一个标题；两者应合成一个标题，否则目录里多出一串只有罗马数字的条目。"""
+    md = "\n\n".join([
+        "## PART I", "## THE SPECIAL THEORY", "## I", "## PHYSICAL MEANING OF GEOMETRICAL PROPOSITIONS",
+        "In your schooldays most of you who read this book made acquaintance with geometry.",
+        "<!-- page -->", "## II.", "## THE SYSTEM OF CO-ORDINATES", "On the basis of the physical interpretation.",
+        "II", "the terms of this agreement, you must cease using the work.",       # 正文里单独一行的数字不动
+        "## X", "Short body that follows a lone numeral heading.",               # 后面不是标题：保留原样
+    ])
+    headings = [b.lstrip("# ") for b in to_blocks(md, []) if b.startswith("#")]
+    assert "I. PHYSICAL MEANING OF GEOMETRICAL PROPOSITIONS" in headings
+    assert "II. THE SYSTEM OF CO-ORDINATES" in headings
+    assert "I" not in headings and "II." not in headings and "X" in headings
+    assert "II" in to_blocks(md, [])
