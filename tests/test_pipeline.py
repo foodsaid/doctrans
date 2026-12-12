@@ -546,3 +546,16 @@ def test_rejected_request_fails_only_its_batch_and_huge_tables_send_only_the_hea
 def test_numbered_chapters_without_chapter_words_or_bookmarks():
     md = "## 2 Implementing Successful Dashboards\n\nBody.\n\n## 2.1 Scenario\n\nText."
     assert to_blocks(md, []) == ["# 2 Implementing Successful Dashboards", "Body.", "## 2.1 Scenario", "Text."]
+
+
+def test_paragraph_continued_on_next_page_joins_the_text_before_the_footnote():
+    """页底脚注夹在被分页截断的段落中间：续文接回脚注前的正文，脚注留在段后；「1<sub>A</sub>」是脚注号 1 加首字母 A。"""
+    note = ('<small><span class="docvortex-page-footnote" data-block-type="page_footnote" style="color:#6b7280">'
+            "1<sub>A</sub> simple derivation of the transformation is given in Appendix I.</span></small>")
+    md = "\n\n".join(["Aided by the following illustration, we can see that the law holds for a ray of light", note,
+                      "<!-- page 2 of 2 -->", "along the positive x-axis, and this stimulus advances according to the equation."])
+    blocks = to_blocks(md, [])
+    assert blocks[0] == ("Aided by the following illustration, we can see that the law holds for a ray of light "
+                         "along the positive x-axis, and this stimulus advances according to the equation.")
+    assert blocks[1].endswith("<sup>1</sup>A simple derivation of the transformation is given in Appendix I.</span></small>")
+    assert len(blocks) == 2

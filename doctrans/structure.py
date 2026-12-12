@@ -336,6 +336,25 @@ def printed_contents(md, min_entries=5):
     return outline, "\n".join(line for i, line in enumerate(lines) if i not in drop)
 
 
+PAGE_FOOTNOTE = re.compile(r'^<small><span\b[^>]*data-block-type="page_footnote"')
+FOOTNOTE_MARK = re.compile(r'^(<small><span\b[^>]*>)(\d{1,2})<sub>([A-Z])</sub>')  # 脚注号 1 + 首字母 A 被认成下标
+
+
+def _before_footnotes(blocks):
+    """最后几块都是页底脚注时，返回脚注前那一块的位置，否则 None。"""
+    i = len(blocks)
+    while i and PAGE_FOOTNOTE.match(blocks[i - 1]):
+        i -= 1
+    return i - 1 if 0 < i < len(blocks) else None
+
+
+def _continues(prev, block):
+    """prev 没以句末标点结束、也不是标题、图表、代码等，block 也不是列表、代码：block 是 prev 被分页截断的后半段。"""
+    return (not prev.startswith(("#", "![", "|", "```", "<")) and not LIST_TITLE.fullmatch(prev)
+            and not CAPTION.match(prev) and not block.startswith(LIST_START + ("```",))
+            and not SENTENCE_END.search(prev))
+
+
 def to_blocks(md, chapter_words, outline=None, chapter_level=None, furniture=None):
     """outline 给出 PDF 书签（[(层级, 标题, 页)]）时按书签定标题层级，否则按编号。
     chapter_level 给出时是 EPUB：按 Markdown 标题层级（见 MarkdownNormalizer）；<!-- page --> 是正文文件的分界，
@@ -362,6 +381,7 @@ def to_blocks(md, chapter_words, outline=None, chapter_level=None, furniture=Non
         block = normalize(block)
         if block is None:
             continue
+        block = FOOTNOTE_MARK.sub(r"\1<sup>\2</sup>\3", block)
         fenced = FENCED_LINE.match(block)
         if fenced and is_prose(fenced.group(1)) and SENTENCE_END.search(fenced.group(1)):
             block = fenced.group(1)  # MinerU 把整句正文（如提示框「Note …」）误包成了代码块
@@ -382,6 +402,10 @@ def to_blocks(md, chapter_words, outline=None, chapter_level=None, furniture=Non
             blocks.append(f"```\n{plain_code(block)}\n```")
         elif LIST_TITLE.fullmatch(prev) and not block.startswith(NOT_LIST_BODY):
             blocks[-1] = f"{prev}\n\n    {block}"  # 列表小标题和它的说明合成一个列表项
+        elif after_page_break and (target := _before_footnotes(blocks)) is not None and _continues(blocks[target], block):
+            # 页底脚注夹在被分页截断的段落中间：续文接回脚注前的正文，脚注留在段后
+            text = blocks[target]
+            blocks[target] = text[:-1] + block if text.endswith("-") else text + " " + block
         elif (
             after_page_break and prev
             and not prev.startswith(("#", "![", "|", "```"))
