@@ -9,21 +9,57 @@ from .translate import term_pattern
 
 CJK = re.compile(r"[一-鿿]")
 LATIN = re.compile(r"[A-Za-zÀ-ÿ]")
+HTML_TAG = re.compile(r"<[^>\n]+>")  # 标签和属性（class="…" 之类）不是正文
 NOT_PROSE = re.compile(r"\]\([^)]*\)|https?://\S+|`[^`]*`|```.*?```|「[^」]*」|&lt;.*?&gt;|[A-Za-z]:\\\S+|\S+\.(?:exe|xml|ini|dll)\b",
                        re.S)
 
 
+INDEX_LINE = re.compile(r"(?:[,，]\s*\d{1,4}(?:[-–]\d{1,4})?)+[.,，。]?$|^\d{1,4}(?:[-–]\d{1,4})?[.,]?$|\(see [^)]+\)$")
+PAGE_REF = re.compile(r"[,，]\s*\d{1,4}\b")
+CATALOGUE = re.compile(r"\b\d{1,2}s\.\s*(?:\d{1,2}d\.\s*)?net\b|£\d|\b(?:Cr|Fcap|Demy|Pott)\.?\s+\d+(?:vo|mo|00)\b"
+                       r"|\bUniv\. Press\b|\bPress, \d{4}\b|\bLtd\.|\b[A-Z][a-z]+(?:-[a-z]+)? Edition\.")
+CITATION = re.compile(r"^[^:\n]{5,100}\s?[:：]\s?(?:[A-Z]\.\s?)+(?:de |van |von )?[A-Z][a-z]+")  # 「书名: E. B. Wilson …」
+
+
+def reference_matter(block):
+    """书后索引（词条加页码）、参考书目和出版社广告目录（出版社、开本、价格、版次）、大写书名的罗列：
+    保留原文是常规做法，质检单独列出，不算疑似漏译。"""
+    text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", block)  # EPUB 索引的页码是链接
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    if len(lines) >= 3 and sum(bool(INDEX_LINE.search(line)) for line in lines) >= len(lines) * 0.6:
+        return True
+    if (len(lines) == 1 and len(text) < 150 and re.search(r"[,，]\s*\d{1,3}[.。]?$", text)
+            and not re.search(r"[.!?;][\"”’]?\s", text)):  # 页码最多三位（不是年份），行内没有整句
+        return True  # 单独一条索引：「Lowness of structure connected with variability, 149.」
+    refs = len(PAGE_REF.findall(text))
+    if refs >= 4 and refs * 6 >= len(text.split()):
+        return True  # 几十条索引排成了一段
+    if CATALOGUE.search(text) and len(text) < 600 or (len(text) < 300 and CITATION.match(text)):
+        return True
+    letters = LATIN.findall(text)
+    return len(letters) >= 40 and sum(c.isupper() for c in letters) >= len(letters) * 0.8
+
+
+def _foreign_prose(text):
+    """去掉链接、网址、代码、界面标签、行内公式等本来就保留原文的部分后，拉丁字母多、中文极少。"""
+    prose = INLINE.sub(" ", NOT_PROSE.sub(" ", HTML_TAG.sub(" ", text)))
+    return len(LATIN.findall(prose)) >= 40 and len(CJK.findall(prose)) < len(prose) * 0.1
+
+
 def untranslated(blocks, zh):
-    """拉丁字母多、中文极少的正文段视为疑似漏译（标题、图片、表格、代码除外）。"""
+    """拉丁字母多、中文极少的正文段视为疑似漏译（标题、图片、表格、代码除外）。
+    翻译失败、保留原文的段落（和原文一字不差）不管什么格式都算，图片、代码和公式除外。"""
     out = []
     for src, cn in zip(blocks, zh):
+        if cn == src and not cn.startswith(("![", "```", "$$")) and _foreign_prose(cn):
+            out.append(cn)
+            continue
         if cn.startswith(("![", "<", "#", "```", "|", "[", "$$")) or "<table" in cn:
             continue  # 图片、表格、代码、链接里的原文多是界面数据，公式本来就不译，不算漏译
         catalog = re.search(r"\b(\d+)\s+pages?,\s*hardcover and e-book\b", src, re.I)
         if catalog and re.search(rf"(?<!\d){catalog.group(1)}\s*页.{{0,20}}精装版和电子书", cn):
             continue  # 书目标题、作者名保留原文；已翻译的页数和装帧信息不算漏译
-        prose = INLINE.sub(" ", NOT_PROSE.sub(" ", cn))  # 链接、网址、路径、代码、界面标签、行内公式本来就保留原文
-        if len(LATIN.findall(prose)) >= 40 and len(CJK.findall(prose)) < len(prose) * 0.1:
+        if _foreign_prose(cn):
             out.append(cn)
     return out
 
@@ -52,7 +88,8 @@ def residue(pdf):
     return found
 
 
-URL = re.compile(r"\b(https?|ftp|file|data|javascript):(?://([A-Za-z0-9.-]*))?", re.I)
+# http/ftp 带「://」，前面粘着词（OCR 常见「Available athttp://…」）也认；file:/data:/javascript: 要求词边界
+URL = re.compile(r"(?:(?<=[A-Za-z])(?=(?:https?|ftp)://)|\b)(https?|ftp|file|data|javascript):(?://([A-Za-z0-9.-]*))?", re.I)
 
 
 def hosts(text):
@@ -111,6 +148,8 @@ def report(cfg, blocks, zh, glossary):
     qa_dir.mkdir(exist_ok=True)
     from .preflight import prose_in_code
     left = untranslated(blocks, zh)
+    reference = [b for b in left if reference_matter(b)]
+    left = [b for b in left if not reference_matter(b)]
     misses = glossary_misses(blocks, zh, glossary)
     code_prose = prose_in_code(blocks)
     labels = latin_labels(zh, glossary) if cfg.ui_labels != "auto" else []
@@ -121,7 +160,7 @@ def report(cfg, blocks, zh, glossary):
     levels = collections.Counter(level for level, *_ in pdf.get_toc())
     size_mb = (cfg.output / "zh.pdf").stat().st_size / 1e6
     lines += [f"- 页数 {pdf.page_count}，体积 {size_mb:.1f} MB，书签 {dict(sorted(levels.items()))}",
-              f"- 段落 {len(blocks)}，疑似漏译 {len(left)}，术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，"
+              f"- 段落 {len(blocks)}，疑似漏译 {len(left)}（另有保留原文的书目、索引、广告 {len(reference)}），术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，"
               f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}，"
               f"译文里新出现的网址/标签 {len(added)}",
               "- 翻译前的结构体检见 qa/preflight.md", ""]
@@ -134,6 +173,8 @@ def report(cfg, blocks, zh, glossary):
         lines += [f"- {head} … → {', '.join(new[:5])}" for head, new in added[:50]] + [""]
     if left:
         lines += ["## 疑似漏译", ""] + [f"- {b[:120]}" for b in left[:50]] + [""]
+    if reference:
+        lines += ["## 保留原文的书目、索引、出版广告（不算漏译，需要时核对）", ""] + [f"- {b[:120]}" for b in reference[:50]] + [""]
     if code_prose:
         lines += ["## 代码块里的正文（原样保留、没有翻译）", ""] + [f"- {b}" for b in code_prose[:50]] + [""]
     if labels:

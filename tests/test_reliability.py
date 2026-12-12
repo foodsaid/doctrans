@@ -346,6 +346,77 @@ def test_qa_does_not_flag_translated_metadata_in_book_catalog_entries():
     assert qa.untranslated(blocks, zh) == [blocks[1]]
 
 
+def test_link_targets_broken_by_the_model_are_restored_from_the_source(book):
+    """模型在链接地址里插了空格（「csrc.example. gov」），链接就坏了、质检报「新出现的网址」。
+    去掉空白后和原文的链接地址一样的，换回原文的地址；已有缓存不用重译。"""
+    cfg = config.load(book)
+    cfg.output.mkdir(parents=True, exist_ok=True)
+    src = "Publications are available at [https://csrc.example.gov/publications.](https://csrc.example.gov/publications)"
+    other = "See [the guide](https://example.org/guide) for details."
+    broken = "出版物可在[https://csrc.example.gov/publications.](https://csrc.example. gov/publications)获取"
+    invented = "详见[指南](https://evil.example/guide)。"                       # 原文没有的地址：不动，交给质检
+    cell = ("<table><tr><td>Available at https://www.example.gov/memo.pdf</td>"
+            "<td>[doi](https://doi.example/1)</td></tr></table>")                # 同一块里别处有真链接
+    linked = ("<table><tr><td>网址：[https://www.example.gov/memo.pdf](https://www.example.gov/memo.pdf)</td>"
+              "<td>[doi](https://doi.example/1)</td></tr></table>")
+    pairs = [(src, broken), (other, invented), (cell, linked)]
+    lines = [{"k": translate.block_key(b), "zh": z, "ui": "auto", "g": None} for b, z in pairs]
+    (cfg.output / "translate_cache.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in lines),
+                                                      encoding="utf-8")
+    zh = translate.translate(cfg, [src, other, cell], [], quiet, offline=True)
+    assert zh[2] == ("<table><tr><td>网址：https://www.example.gov/memo.pdf</td>"
+                     "<td>[doi](https://doi.example/1)</td></tr></table>")                  # 裸网址不改成链接
+    assert zh[0] == "出版物可在[https://csrc.example.gov/publications.](https://csrc.example.gov/publications)获取"
+    assert zh[1] == invented
+
+
+def test_qa_reads_urls_glued_to_the_preceding_word_in_the_source():
+    """原文里网址和前一个词粘在一起（OCR 丢了空格），译文把它们分开了：不是新网址。"""
+    from doctrans import qa
+    blocks = ["Vision Version 1.0 June 2007. Available athttp://www.acqnotes.example/Attachments/vision.pdf"]
+    zh = ["愿景 1.0 版，2007 年 6 月。网址：http://www.acqnotes.example/Attachments/vision.pdf"]
+    assert qa.added_markup(blocks, zh) == []
+    assert qa.hosts("nodata:here and xjavascript:alert(1)") == set()          # 粘着词的 data:/javascript: 不算
+
+
+def test_qa_lists_index_bibliography_and_catalogue_entries_apart_from_missed_prose():
+    """书后索引、参考书目、出版社广告目录保留原文是常规做法：单独列出，不算疑似漏译；正文漏译照报。"""
+    from doctrans import qa
+    index = "Electricity, 76\nElectrodynamics, 13, 19, 41, 44,\n76\nElectromagnetic theory, 49\n— waves, 63\nManifold (see Continuum)"
+    biblio = "The Principle of Relativity: E. Cunningham, Monographs on Physics. Longmans, Green & Co. Camb. Univ. Press, 1920."
+    catalogue = "Grahame (Kenneth). THE WIND IN THE WILLOWS. Tenth Edition. Cr. 8vo. 7s. 6d. net."
+    titles = "THE BALLAD OF THE WHITE HORSE. ALL THINGS CONSIDERED. TREMENDOUS TRIFLES. ALARMS AND DISCURSIONS."
+    prose = "In your schooldays most of you who read this book made acquaintance with the noble building of geometry."
+    citation = "The Space-Time Manifold of Relativity: E. B. Wilson and G. N. Lewis, Proc. Amer. Soc. Arts & Science."
+    one_entry = "Lowness of structure connected with variability, 149."
+    run_in = "Cyanogen bands, 124 Darwinian theory, 116 Davidson, 121 Deductive thought, 116 Derivation of laws, 115"
+    linked = "Geology:\n future progress of, 487.\n imperfection of the record, [279](#epub-cf32).\n time, [282](#epub-a1)."
+    sentence = "He was born at Shrewsbury on the twelfth of February, 1809, and was the fifth child of a large family."
+    year = "I finally left Walden September 6th, and the whole account of my stay there ended in the year of 1847."
+    note = '[Tu Mu takes this to mean "facing south," and Ch’en Hao "facing east." Cf. infra, §§ 11, 13.'
+    ledger = ("My expenses for the year were as follows, and I bought most of the boards from a merchant whom I shall "
+              "call Smith & Co. at a fair price; " * 6)                          # 长段正文里的「& Co.」
+    blocks = [index, biblio, catalogue, titles, citation, one_entry, run_in, linked, prose, sentence, year, ledger]
+    left = qa.untranslated(blocks, blocks)
+    assert [b for b in left if not qa.reference_matter(b)] == [prose, sentence, year, ledger]
+    assert not qa.reference_matter(note)                                    # 注释里的「§§ 11, 13.」不是索引
+    assert [b for b in left if qa.reference_matter(b)] == blocks[:8]
+
+
+def test_qa_flags_tables_and_headings_kept_in_the_source_language():
+    """翻译失败的段落保留原文（不进缓存）。表格、标题、方括号开头的段落以前整个跳过，失败了也看不出来。
+    译文和原文一字不差、又有成段外文的，不管什么格式都报。"""
+    from doctrans import qa
+    table = "| | PAGE |\n| --- | --- |\n| Frontispiece | iv |\n| Heading to Chapter I. | 1 |\n| Mr. and Mrs. Bennet | 5 |"
+    note = "[Tu Mu says that this was the usual practice of the commanders in his time.]"
+    done = "| | 页码 |\n| --- | --- |\n| 卷首插图 | iv |"
+    footnote = ('<small><span class="docvortex-page-footnote" data-block-type="page_footnote">'
+                "5 [https://blog.example.invalid/zero-trust-architecture](https://blog.example.invalid/zt)</span></small>")
+    blocks = [table, note, "# Chapter I.", "| ID | SKU |\n| --- | --- |\n| A1 | B2 |", done.replace("页码", "PAGE"), footnote]
+    zh = [table, note, "# Chapter I.", blocks[3], done, footnote]           # 只有网址的页脚：标签属性不算外文
+    assert qa.untranslated(blocks, zh) == [table, note]                     # 短标题、纯数据表格不报
+
+
 # ---- API key 与模型预热 ----
 
 def test_api_key_comes_only_from_the_named_environment_variable(book, monkeypatch, tmp_path):
