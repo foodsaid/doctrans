@@ -559,3 +559,19 @@ def test_paragraph_continued_on_next_page_joins_the_text_before_the_footnote():
                          "along the positive x-axis, and this stimulus advances according to the equation.")
     assert blocks[1].endswith("<sup>1</sup>A simple derivation of the transformation is given in Appendix I.</span></small>")
     assert len(blocks) == 2
+
+
+def test_roman_chapter_number_on_its_own_line_joins_the_chapter_title():
+    """老书常把章号单独排一行（「## I」），章名另起一个标题；两者应合成一个标题，否则目录里多出一串只有罗马数字的条目。"""
+    md = "\n\n".join([
+        "## PART I", "## THE SPECIAL THEORY", "## I", "## PHYSICAL MEANING OF GEOMETRICAL PROPOSITIONS",
+        "In your schooldays most of you who read this book made acquaintance with geometry.",
+        "<!-- page -->", "## II.", "## THE SYSTEM OF CO-ORDINATES", "On the basis of the physical interpretation.",
+        "II", "the terms of this agreement, you must cease using the work.",       # 正文里单独一行的数字不动
+        "## X", "Short body that follows a lone numeral heading.",               # 后面不是标题：保留原样
+    ])
+    headings = [b.lstrip("# ") for b in to_blocks(md, []) if b.startswith("#")]
+    assert "I. PHYSICAL MEANING OF GEOMETRICAL PROPOSITIONS" in headings
+    assert "II. THE SYSTEM OF CO-ORDINATES" in headings
+    assert "I" not in headings and "II." not in headings and "X" in headings
+    assert "II" in to_blocks(md, [])
