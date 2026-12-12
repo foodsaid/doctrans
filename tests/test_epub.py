@@ -316,3 +316,14 @@ def test_guess_domain_surfaces_invalid_epub(tmp_path):
     path.write_bytes(b"not an EPUB")
     with pytest.raises(zipfile.BadZipFile):
         auto.guess_domain(path)
+
+
+def test_chinese_epub_takes_its_title_from_the_translated_title_heading():
+    """中文 EPUB 的书名用译文里书名那一行标题（大小写、加粗不同也认）；找不到就用原书名。"""
+    from doctrans import epub_out
+    blocks = ["## The Project Gutenberg eBook of Die Verwandlung", "# **DIE VERWANDLUNG**", "Als Gregor Samsa erwachte.", "# I."]
+    zh = ["## 古腾堡电子书：《变形记》", "# **变形记**", "格里高尔·萨姆沙醒来。", "# 一"]
+    assert epub_out.translated_title("Die Verwandlung", blocks, zh) == "变形记"
+    assert epub_out.translated_title("Walden", blocks, zh) == "Walden"
+    assert epub_out.translated_title("Die Verwandlung", blocks[:1], zh[:1]) == "Die Verwandlung"   # 只有「eBook of …」不算
+    assert epub_out.translated_title("Die Verwandlung", ["# Die Verwandlung"], ["# Die Verwandlung"]) == "Die Verwandlung"

@@ -72,6 +72,16 @@ def _headings(body_element, file_name):
     return found
 
 
+def translated_title(title, blocks, zh):
+    """书名那一行标题（「# DIE VERWANDLUNG」）的译文当中文 EPUB 的书名；没有这一行、或者没译出来，用原书名。"""
+    plain = lambda text: re.sub(r"[#*_\s]+", " ", text).strip()
+    for src, cn in zip(blocks, zh):
+        if src.startswith("#") and title and plain(src).casefold() == plain(title).casefold():
+            name = plain(cn)
+            return name if name and name.casefold() != plain(title).casefold() else title
+    return title
+
+
 def write(out_path, chapters, title, images_dir, authors=(), cover=None, language="zh-CN", source_id=""):
     """chapters：[(章名, Markdown)]，章名为空时用正文里的第一个标题。cover：封面图片路径（images 目录里），可无。
     source_id 用于生成稳定的书号（同一本书重跑时不变）。"""
