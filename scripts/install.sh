@@ -12,7 +12,7 @@
 # 环境变量：DOCTRANS_VERSION（默认下面的版本）、DOCTRANS_PREFIX（安装位置）、DOCTRANS_BIN（命令放哪）。
 set -eu
 
-VERSION="${DOCTRANS_VERSION:-0.10.0}"
+VERSION="${DOCTRANS_VERSION:-0.11.0}"
 MINERU_VERSION="4.4.4"
 RELEASE="https://github.com/foodsaid/doctrans/releases/download/v$VERSION"
 PREFIX="${DOCTRANS_PREFIX:-$HOME/.local/share/doctrans}"
