@@ -168,6 +168,8 @@ def main():
     s = sub.add_parser("render", help="只用缓存重新排版，不调模型")
     s.add_argument("config", nargs="+")
     s.set_defaults(func=lambda a: cmd_run(a, offline=True))
+    s = sub.add_parser("setup", help="装好依赖后的本机配置：建工作区、把 MinerU 锁成本地模式，并说明还差什么（不联网）")
+    s.set_defaults(func=lambda a: __import__("doctrans.setup_env", fromlist=["cmd_setup"]).cmd_setup(a))
     s = sub.add_parser("doctor", help="检查运行环境")
     s.add_argument("config", nargs="?")
     s.set_defaults(func=cmd_doctor)

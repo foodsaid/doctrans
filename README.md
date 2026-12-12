@@ -45,7 +45,15 @@ The repository holds code only. Sources, configs, glossaries, caches and outputs
 
 Three guards keep it that way: a whitelist `.gitignore`, a pre-commit hook that rejects documents, images, caches and large files, and an optional local denylist of sensitive strings. CI repeats the check on every push.
 
-## Install (Linux / WSL2 / macOS)
+## Install
+
+**One-step installer**: `sh scripts/install.sh` on macOS / Linux / WSL2, or `powershell -ExecutionPolicy Bypass -File scripts\install.ps1` on native Windows. It does three things:
+
+- Installs the release wheel. The wheel and `requirements.txt` are checked against the release's `SHA256SUMS`, and dependencies are installed with `--require-hashes`.
+- Installs the verified MinerU version and Pango, and asks before downloading anything large (Pango, the MinerU models).
+- Finishes with `dt setup`, which configures the machine locally and offline: it creates the workspace, locks MinerU to local mode, turns telemetry off, and lists any steps still missing.
+
+From a checkout (Linux / WSL2 / macOS):
 
 ```bash
 git clone <this repo> && cd doctrans
