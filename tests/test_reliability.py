@@ -346,6 +346,30 @@ def test_qa_does_not_flag_translated_metadata_in_book_catalog_entries():
     assert qa.untranslated(blocks, zh) == [blocks[1]]
 
 
+def test_qa_lists_index_bibliography_and_catalogue_entries_apart_from_missed_prose():
+    """书后索引、参考书目、出版社广告目录保留原文是常规做法：单独列出，不算疑似漏译；正文漏译照报。"""
+    from doctrans import qa
+    index = "Electricity, 76\nElectrodynamics, 13, 19, 41, 44,\n76\nElectromagnetic theory, 49\n— waves, 63\nManifold (see Continuum)"
+    biblio = "The Principle of Relativity: E. Cunningham, Monographs on Physics. Longmans, Green & Co. Camb. Univ. Press, 1920."
+    catalogue = "Grahame (Kenneth). THE WIND IN THE WILLOWS. Tenth Edition. Cr. 8vo. 7s. 6d. net."
+    titles = "THE BALLAD OF THE WHITE HORSE. ALL THINGS CONSIDERED. TREMENDOUS TRIFLES. ALARMS AND DISCURSIONS."
+    prose = "In your schooldays most of you who read this book made acquaintance with the noble building of geometry."
+    citation = "The Space-Time Manifold of Relativity: E. B. Wilson and G. N. Lewis, Proc. Amer. Soc. Arts & Science."
+    one_entry = "Lowness of structure connected with variability, 149."
+    run_in = "Cyanogen bands, 124 Darwinian theory, 116 Davidson, 121 Deductive thought, 116 Derivation of laws, 115"
+    linked = "Geology:\n future progress of, 487.\n imperfection of the record, [279](#epub-cf32).\n time, [282](#epub-a1)."
+    sentence = "He was born at Shrewsbury on the twelfth of February, 1809, and was the fifth child of a large family."
+    year = "I finally left Walden September 6th, and the whole account of my stay there ended in the year of 1847."
+    note = '[Tu Mu takes this to mean "facing south," and Ch’en Hao "facing east." Cf. infra, §§ 11, 13.'
+    ledger = ("My expenses for the year were as follows, and I bought most of the boards from a merchant whom I shall "
+              "call Smith & Co. at a fair price; " * 6)                          # 长段正文里的「& Co.」
+    blocks = [index, biblio, catalogue, titles, citation, one_entry, run_in, linked, prose, sentence, year, ledger]
+    left = qa.untranslated(blocks, blocks)
+    assert [b for b in left if not qa.reference_matter(b)] == [prose, sentence, year, ledger]
+    assert not qa.reference_matter(note)                                    # 注释里的「§§ 11, 13.」不是索引
+    assert [b for b in left if qa.reference_matter(b)] == blocks[:8]
+
+
 def test_qa_flags_tables_and_headings_kept_in_the_source_language():
     """翻译失败的段落保留原文（不进缓存）。表格、标题、方括号开头的段落以前整个跳过，失败了也看不出来。
     译文和原文一字不差、又有成段外文的，不管什么格式都报。"""
