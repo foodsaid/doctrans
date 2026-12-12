@@ -55,3 +55,19 @@ def test_install_scripts_pin_the_verified_mineru_and_the_released_version():
         assert f'MINERU_VERSION="{setup_env.MINERU_VERSION}"' in text or f'$MineruVersion = "{setup_env.MINERU_VERSION}"' in text, name
         assert re.search(rf'[-"]{re.escape(version)}[}}"]', text), name           # 默认安装的版本 = pyproject
         assert "SHA256SUMS" in text and "--require-hashes" in text, name      # 校验发布包、按哈希装依赖
+
+
+def test_font_check_asks_fontconfig_for_the_css_families():
+    """macOS、Linux 不按文件声明字体，靠 CSS 里的族名由 fontconfig 找：环境检查要问 fontconfig，不能一律报没找到。"""
+    from doctrans import render
+
+    def fc(found):
+        def run(cmd, **kw):
+            name = cmd[-1]
+            family = name if name in found else "Verdana"
+            return subprocess.CompletedProcess(cmd, 0, f"{family},Other", "")
+        return run
+
+    assert render.system_cjk_family(run=fc({"PingFang SC"}), which=lambda _: "/usr/bin/fc-match") == "PingFang SC"
+    assert render.system_cjk_family(run=fc(set()), which=lambda _: "/usr/bin/fc-match") is None
+    assert render.system_cjk_family(run=fc({"PingFang SC"}), which=lambda _: None) is None   # 没有 fontconfig

@@ -58,7 +58,7 @@ def env_check(cfg):
 
     from .llm import ModelUnavailable, api_key, check_endpoint, has_model, list_models
     from .parse import check_local_only
-    from .render import font_faces
+    from .render import font_faces, system_cjk_family
     ok, lines = True, []
     try:
         listen = "只监听本机" if check_local_only(cfg.mineru) else "监听地址本平台查不了"
@@ -84,7 +84,9 @@ def env_check(cfg):
     if proxies:
         lines.append(f"代理     检测到 {', '.join(proxies)}：doctrans 不走代理，书稿直接发往模型地址 ✓")
     faces = font_faces(cfg.font_regular, cfg.font_bold)
-    lines.append("字体     " + ("按文件声明 ✓" if faces else "未找到字体文件，回退到系统字体族名（确认已装 Noto Sans CJK 或苹方）"))
+    family = None if faces else system_cjk_family()
+    lines.append("字体     " + ("按文件声明 ✓" if faces else f"系统字体 {family} ✓" if family
+                                else "没找到中文字体（Windows 的微软雅黑、macOS 的苹方、Linux 的 Noto Sans CJK），成品里的中文可能显示成方框"))
     try:
         hooks = subprocess.run(["git", "-C", str(Path(__file__).parent), "config", "core.hooksPath"], check=True,
                                capture_output=True, text=True, timeout=10).stdout.strip()

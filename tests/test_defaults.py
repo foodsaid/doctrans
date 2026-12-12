@@ -47,7 +47,8 @@ def test_ollama_model_without_tag_means_latest():
     names = ["qwen4:latest", "qwen3.8:27b", "bge-m3:latest", "qwen3-embedding:0.6b"]
     assert llm.has_model("qwen4", names) and llm.has_model("qwen3.8:27b", names)
     assert not llm.has_model("qwen3.8", names) and not llm.has_model("gemma4:12b", names)
-    assert setup_env.pick_model("qwen3.8:27b", names) == "qwen3.8:27b"
+    assert setup_env.pick_model("qwen4", names) == "qwen4"                         # 默认模型在服务上就用它
+    assert config.Config(input=".", output=".").model == "qwen4"
     assert setup_env.pick_model("gemma4:12b", ["bge-m3:latest", "qwen4:latest"]) == "qwen4:latest"   # 跳过向量模型
 
 
@@ -56,8 +57,8 @@ def test_setup_writes_a_template_once_listing_the_chat_models(tmp_path):
     names = ["coai-embed:latest", "qwen4:latest", "qwen3.8:27b"]
     assert setup_env.write_defaults(path, config.Config(input=tmp_path, output=tmp_path), lambda url, key=None: (url, names))
     text = path.read_text(encoding="utf-8")
-    assert 'model = "qwen3.8:27b"' in text and "qwen4:latest、qwen3.8:27b" in text and "coai-embed" not in text
-    assert config.machine(path).model == "qwen3.8:27b"                                # 模板本身能被读进来
+    assert 'model = "qwen4"' in text and "qwen4:latest、qwen3.8:27b" in text and "coai-embed" not in text
+    assert config.machine(path).model == "qwen4"                                # 模板本身能被读进来
     path.write_text('[llm]\nmodel = "qwen4"\n', encoding="utf-8")
     assert not setup_env.write_defaults(path, config.machine(path), lambda url, key=None: (url, names))
     assert path.read_text(encoding="utf-8") == '[llm]\nmodel = "qwen4"\n'            # 已有的不动

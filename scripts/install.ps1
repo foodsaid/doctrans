@@ -119,4 +119,5 @@ if (-not (($userPath -split ';') -contains $Bin)) {
     Write-Host "`n提示：$Bin 不在 PATH 里。执行下面这行后开一个新的 PowerShell："
     Write-Host "  [Environment]::SetEnvironmentVariable('PATH', `"$Bin;`" + [Environment]::GetEnvironmentVariable('PATH','User'), 'User')"
 }
-Write-Host "`n完成。把书放进 $env:USERPROFILE\doctrans-data\inbox，然后执行：dt `"书名.pdf`""
+$DataHome = if ($env:DOCTRANS_HOME) { $env:DOCTRANS_HOME } else { Join-Path $env:USERPROFILE "doctrans-data" }
+Write-Host "`n完成。把书放进 $DataHome\inbox，然后执行：dt `"书名.pdf`""

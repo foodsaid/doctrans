@@ -100,4 +100,4 @@ case ":$ORIGINAL_PATH:" in
     *":$BIN:"*) ;;
     *) printf '\n提示：%s 不在 PATH 里。把这一行加进 ~/.zshrc 或 ~/.bashrc，再开一个新终端：\n  export PATH="%s:$PATH"\n' "$BIN" "$BIN" ;;
 esac
-printf '\n完成。把书放进 ~/doctrans-data/inbox，然后执行：dt "书名.pdf"\n'
+printf '\n完成。把书放进 %s/inbox，然后执行：dt "书名.pdf"\n' "${DOCTRANS_HOME:-$HOME/doctrans-data}"

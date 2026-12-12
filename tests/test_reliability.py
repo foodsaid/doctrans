@@ -752,3 +752,15 @@ def test_status_and_stop_leave_a_task_in_another_container_alone(tmp_path, monke
     auto.stop()
     assert "另一个容器" in capsys.readouterr().out
     assert auto.state_path().exists() and (tmp_path / auto.LOCK_NAME).exists()
+
+
+def test_windows_tasklist_output_is_read_as_bytes():
+    """Windows 上上次运行被强制结束、留下锁文件时，再跑要能认出锁已过期：tasklist 对不存在的进程打一行 GBK 的中文提示，
+    以前按 UTF-8 解码失败、stdout 成了 None，直接报 TypeError。"""
+    from doctrans.lock import listed_by_tasklist
+    missing = "信息: 没有运行的任务匹配指定标准。\r\n".encode("gbk")
+    alive = b'"python.exe","29880","Console","1","51,200 K"\r\n'
+    assert not listed_by_tasklist(missing, 29880)
+    assert not listed_by_tasklist(None, 29880)
+    assert listed_by_tasklist(alive, 29880)
+    assert not listed_by_tasklist(alive, 2988)  # 不能把 29880 当成 2988
