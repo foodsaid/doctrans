@@ -160,7 +160,8 @@ def _run(cfg, log, offline, status):
         status.advance()
     if book is not None:  # EPUB 输入：另出一份中文 EPUB，在手机和阅读器上读
         cover_file = next(cfg.output.glob("images/epub_cover.*"), None) if cover else None
-        epub_out.write(cfg.output / "zh.epub", epub_chapters(blocks, zh, n_front, chapter), book.title or cfg.name,
+        epub_out.write(cfg.output / "zh.epub", epub_chapters(blocks, zh, n_front, chapter),
+                       epub_out.translated_title(book.title or cfg.name, blocks, zh),
                        cfg.output / "images", authors=book.authors, cover=cover_file,
                        source_id=epub_out.source_id(cfg.input))
         status.advance()
