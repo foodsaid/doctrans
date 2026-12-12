@@ -1,0 +1,89 @@
+"""人名、地名的统一译法：翻译前从原文里找出反复出现的专名，一次性请模型译好，存成这本书的 names.csv
+（列 source,target，和术语表同格式，可以手改），之后每批翻译都带上这一批里出现的专名。
+分批翻译时模型各批各译，同一个人会出现几种译名；一次性译好再强制使用，全书就一致了。"""
+import collections
+import csv
+import json
+import re
+
+TITLES = r"(?:Mr|Mrs|Ms|Dr|St|Mme|Mlle|M)\.|Miss|Lady|Lord|Sir|Madame|Monsieur|Colonel|Captain|Professor"
+ABBREVIATED = r"(?:Mr|Mrs|Ms|Dr|St|Mme|Mlle|M)\."
+UPPER, LOWER = "A-ZÀ-ÖØ-Þ", "a-zß-öø-ÿĀ-ɏ"  # 拉丁扩展字母（威妥玛拼音的 ŭ、ü 等）算小写一侧
+WORD = rf"(?!{ABBREVIATED})[{UPPER}][{LOWER}]*(?:[’'][{LOWER}]+)?[{LOWER}]+(?:-[{UPPER}]?[{LOWER}]+(?:[’'][{LOWER}]+)?)*\b"
+NAME = re.compile(rf"(?:\b(?:{TITLES})\s+)?\b{WORD}(?:\s+{WORD})*")
+FUNCTION_WORDS = {"the", "a", "an", "and", "but", "or", "when", "then", "if", "so", "yet", "as", "at", "in", "on",
+                  "of", "to", "for", "with", "by", "from", "after", "before", "while", "well", "oh", "yes", "no",
+                  "this", "that", "these", "those", "there", "here", "my", "his", "her", "our", "your", "their"}
+SENTENCE_START = re.compile(r"(?:^|[.!?:;]\s*|[\"“‘«„(]\s*|[.!?,][\"”’»]\s+)$")
+NOISE = re.compile(r"!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|<[^>]+>|`[^`]*`|https?://\S+|^#+\s.*$", re.M)  # 图片、链接地址、标签、代码、标题行
+NUMBERED_OR_ABBREVIATED = re.compile(r"^(?:\s+(?:\d|[IVXL]+\b)|\.\s*[a-z\d])")  # 「Figure 3」「Section IV」「Cf. infra」「Fig. 2」
+# 名词都大写的语言没法靠大小写认专名
+NOUNS_CAPITALISED = ("german", "deutsch", "luxembourg")
+
+SYSTEM = """You translate proper names (people, places, titles, institutions) from a {source_lang} book into Simplified Chinese.
+Use the standard, established Chinese rendering (well-known translations; otherwise Xinhua transliteration).
+Translate titles of address too (e.g. "Mr. Smith" → "史密斯先生"), and keep the surname rendering identical across entries.
+Keep product names, brand names and abbreviations unchanged.
+Reply ONLY with a JSON array: [{{"i": <index>, "zh": "..."}}]"""
+
+
+def candidates(blocks, source_lang, min_count=5, limit=300):
+    """原文里反复出现的专名：大写开头的词或词组（可带称谓），出现至少 min_count 次，
+    而且不只出现在句首（句首的「Well」「The」不算），小写形式也几乎不出现。按出现次数从多到少。"""
+    if source_lang.lower().startswith(NOUNS_CAPITALISED):
+        return []
+    text = NOISE.sub(" ", "\n".join(blocks))
+    lower = collections.Counter(re.findall(rf"\b[{LOWER}]+\b", text))
+    upper = collections.Counter(re.findall(rf"\b[{UPPER}][{LOWER}]+\b", text))
+    common = lambda w: w.lower() in FUNCTION_WORDS or lower[w.lower()] > upper[w]  # 小写形式比大写还多：普通词
+    total, inside, numbered = collections.Counter(), collections.Counter(), collections.Counter()
+    for m in NAME.finditer(text):
+        name = m.group()
+        words = name.split()
+        at_start = bool(SENTENCE_START.search(text[max(0, m.start() - 4):m.start()]))
+        # 句首把普通词也连进来了（「When Mr. Darcy」「The Bennets」）：去掉打头的普通词
+        while len(words) > 1 and common(words[0]):
+            words, at_start = words[1:], False
+        name = " ".join(words)
+        if name.endswith("."):
+            continue
+        total[name] += 1
+        inside[name] += not at_start
+        after = text[m.end():m.end() + 6]
+        numbered[name] += bool(NUMBERED_OR_ABBREVIATED.match(after) or (len(name) <= 4 and after.startswith(".")))
+    found = []
+    for name, n in total.most_common():
+        if n < min_count or inside[name] == 0 or numbered[name] * 2 >= n:
+            continue  # 次数不够、只在句首出现、多半跟着编号或是缩写
+        if " " not in name and (lower[name.lower()] * 10 > n or name.lower() in FUNCTION_WORDS):
+            continue  # 小写形式常见：普通词（「Well」「Spring」）
+        found.append(name)
+    titled = {w for name in found if re.match(rf"(?:{TITLES})\s", name) for w in name.split()[1:]}
+    # 只跟着称谓出现的部分（「Mr. Darcy」里的「Darcy」）单独出现不够多时不单列
+    return [n for n in found if n not in titled or total[n] >= min_count * 2][:limit]
+
+
+def load_or_build(cfg, blocks, glossary, ask, log, batch=50):
+    """返回这本书的专名表 [(原文, 译文)]。输出目录里已有 names.csv 就照用（可能手改过），不再问模型；
+    没有就找专名、请模型译好写进去。术语表里已有的词不重复。ask(system, user, count) 返回模型的 JSON。"""
+    path = cfg.output / "names.csv"
+    if path.exists():
+        with open(path, encoding="utf-8-sig") as f:
+            return [(r["source"], r["target"]) for r in csv.DictReader(f) if r.get("source") and r.get("target")]
+    known = {s for s, _ in glossary}
+    names = [n for n in candidates(blocks, cfg.source_lang) if n not in known]
+    if not names:
+        return []
+    log(f"统一专名译法：{len(names)} 个人名、地名先译一遍，存到 {path.name}（可以手改，下次照用）")
+    system = SYSTEM.format(source_lang=cfg.source_lang)
+    entries = []
+    for k in range(0, len(names), batch):
+        part = names[k:k + batch]
+        user = json.dumps([{"i": i, "src": n} for i, n in enumerate(part)], ensure_ascii=False)
+        out = {int(x["i"]): str(x["zh"]).strip() for x in ask(system, user, len(part))}
+        entries += [(n, out[i]) for i, n in enumerate(part) if out.get(i)]
+    with open(path, "w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["source", "target"])
+        w.writerows(entries)
+    return entries

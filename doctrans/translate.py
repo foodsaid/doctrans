@@ -7,23 +7,25 @@ import os
 import re
 from concurrent.futures import CancelledError, ThreadPoolExecutor, as_completed
 
-from . import llm
+from . import llm, names
 from .llm import Truncated, ask_json
 
-SYSTEM = """You translate a {source_lang} technical book{domain} into Simplified Chinese.
+SYSTEM = """You translate a {source_lang} book{domain} into Simplified Chinese.
 Rules:
 - Translate every entry completely, fluently and accurately; add nothing, omit nothing.
+- Dialogue and quotations become “…” (nested ‘…’); keep each name's Chinese rendering identical throughout the book.
 - Do not include reasoning, notes, self-corrections, translation plans, or discussion of these rules in any "zh" value.
 - Keep Markdown syntax (#, **, -, numbering, tables, HTML tags) unchanged.
 - Do not translate product names, release numbers, abbreviations or code.
 - {ui_rule}
 - Figure and table captions "{figure_word} N.N: …" become "图 N.N：…"; table captions become "表 N.N：…".
-- Glossary terms are mandatory.
+- Glossary terms and names are mandatory.
 Reply ONLY with a JSON array: [{{"i": <index>, "zh": "..."}}]"""
 
 
 UI_RULES = {
-    "auto": 'UI labels, menu paths and field names in quotes (»…«, „…“, "…") are rendered as 「…」.',
+    "auto": 'UI labels, menu paths and field names in quotes (»…«, „…“, "…") are rendered as 「…」 '
+            '(dialogue and quotations are not UI labels).',
     "translate": 'UI labels, menu paths, tab, button and field names (in quotes or bold) are translated into the wording '
                  'of the Chinese product UI and rendered as 「…」.',
     "both": 'UI labels, menu paths, tab, button and field names (in quotes or bold) are translated into the wording of '
@@ -36,6 +38,8 @@ MODEL_META = (
     re.compile(r"\bui labels,\s*menu paths\b", re.I),
     re.compile(r"\b(?:i|we) (?:should|need to|will now) (?:translate|check|keep)\b", re.I),
     re.compile(r"让我(?:重新)?检查(?:一下)?(?:规则|指令)|根据规则[，,:：]|修正后的\s*i\s*=\s*\d+", re.I),
+    # JSON 收尾、思考通道之类的控制标记、对提示词的议论被写进了译文（「…”}]`]`} <|thought|>```json」）
+    re.compile(r"<\|[a-z_]+\|>|<\|?channel\|?>|```json|\}\]\s*`|\(Note: The prompt\b", re.I),
 )
 
 
@@ -170,6 +174,23 @@ def restore_links(source, zh):
     return LINK_TARGET.sub(fix, zh)
 
 
+SOURCE_QUOTES = re.compile(r"[\"“”‘’«»„]")
+SENTENCE_IN_CORNER = re.compile(r"「([^「」]*[，。！？；：…,.!?;][^「」]*)」")  # 整句话被写成「…」：对话，不是界面名称
+PROTECTED = re.compile(r"`[^`]*`|<[^>]*>|\]\([^)]*\)")                      # 代码、标签属性、链接地址里的引号不动
+STRAIGHT = re.compile(r"\"([^\"\n]*[一-鿿][^\"\n]*)\"")
+
+
+def normalize_quotes(source, zh):
+    """对话、引文统一用 “…”（嵌套 ‘…’）：原文是引号、译文却写成整句的「…」的，改回来；中文里的直引号 "…" 改成弯引号。
+    不带句读的「…」是界面名称，原文本来就有「」的也不动。只在输出时修，缓存不变。"""
+    if SOURCE_QUOTES.search(source) and "「" not in source:
+        zh = SENTENCE_IN_CORNER.sub(lambda m: "“" + re.sub(r"『([^『』]*)』", r"‘\1’", m.group(1)) + "”", zh)
+    parts = PROTECTED.split(zh)
+    kept = PROTECTED.findall(zh)
+    parts = [STRAIGHT.sub(r"“\1”", part) for part in parts]
+    return "".join(p + (kept[i] if i < len(kept) else "") for i, p in enumerate(parts))
+
+
 def translate(cfg, blocks, glossary, log, offline=False, progress=None):
     """返回与 blocks 一一对应的译文。offline=True 时不调模型，缺译文的段保留原文（只重排版用）。
     progress(已完成批数, 总批数) 在每批写进缓存后调用（写 status.json 用）。"""
@@ -199,13 +220,21 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
     if offline:
         if todo:
             log(f"警告: {len(todo)} 段没有译文，保留原文")
-        return [b if is_code(b) else restore_links(b, cache.get(block_key(b), b)) for b in blocks]
+        return [b if is_code(b) else normalize_quotes(b, restore_links(b, cache.get(block_key(b), b))) for b in blocks]
 
     key = llm.api_key(cfg.api_key_env)
     if todo:
         log(f"预热模型 {cfg.model}（首次载入可能要几分钟）")
         seconds = llm.warmup(cfg.llm_url, cfg.model, allow_remote=cfg.allow_remote, key=key, log=log)
         log(f"模型已就绪（{seconds:.0f} 秒）")
+    proper = []  # 这本书的人名、地名译法（输出目录的 names.csv），每批带上命中的；不计入术语摘要，已有缓存不重译
+    if todo:
+        ask = lambda system, user, count: ask_json(cfg.llm_url, cfg.model, system, user, allow_remote=cfg.allow_remote,
+                                                   key=key, log=log, count=count)
+        try:
+            proper = sorted(names.load_or_build(cfg, blocks, glossary, ask, log), key=lambda kv: -len(kv[0]))
+        except (ValueError, KeyError, TypeError) as e:
+            log(f"  专名表没生成（{e}），这次不带专名表翻译")
 
     system_base = SYSTEM.format(source_lang=cfg.source_lang, figure_word=cfg.figure_word, ui_rule=UI_RULES[cfg.ui_labels],
                                 domain=f" about {cfg.domain}" if cfg.domain else "")
@@ -217,6 +246,7 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
         rewrap = lambda k, v: f"[{v}]" if wrapped[k] is not None else v
         joined = "\n".join(texts)
         terms = [f"{s} = {t}" for s, t in glossary if s != t and term_pattern(s).search(joined)]
+        terms += [f"{s} = {t}" for s, t in proper if s != t and re.search(rf"\b{re.escape(s)}\b", joined)]
         system = system_base + ("\nGlossary:\n" + "\n".join(terms) if terms else "")
         user = json.dumps([{"i": k, "src": t} for k, t in enumerate(texts)], ensure_ascii=False)
         for attempt in range(3):
@@ -281,4 +311,4 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
                 progress(n, len(chunks))
     if error is not None:
         raise error
-    return [b if is_code(b) else restore_links(b, cache.get(block_key(b), b)) for b in blocks]
+    return [b if is_code(b) else normalize_quotes(b, restore_links(b, cache.get(block_key(b), b))) for b in blocks]

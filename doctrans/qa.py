@@ -5,7 +5,7 @@ import re
 import pymupdf as fitz
 
 from .mathtext import INLINE
-from .translate import term_pattern
+from .translate import load_glossary, term_pattern
 
 CJK = re.compile(r"[一-鿿]")
 LATIN = re.compile(r"[A-Za-zÀ-ÿ]")
@@ -151,6 +151,9 @@ def report(cfg, blocks, zh, glossary):
     reference = [b for b in left if reference_matter(b)]
     left = [b for b in left if not reference_matter(b)]
     misses = glossary_misses(blocks, zh, glossary)
+    names_csv = cfg.output / "names.csv"  # 这本书的专名表（见 names.py）：同一个名字有几种译法的报出来
+    proper = load_glossary([names_csv]) if names_csv.exists() else []
+    name_misses = glossary_misses(blocks, zh, [(s, t) for s, t in proper if s not in dict(glossary)])
     code_prose = prose_in_code(blocks)
     labels = latin_labels(zh, glossary) if cfg.ui_labels != "auto" else []
     added = added_markup(blocks, zh)
@@ -162,7 +165,7 @@ def report(cfg, blocks, zh, glossary):
     lines += [f"- 页数 {pdf.page_count}，体积 {size_mb:.1f} MB，书签 {dict(sorted(levels.items()))}",
               f"- 段落 {len(blocks)}，疑似漏译 {len(left)}（另有保留原文的书目、索引、广告 {len(reference)}），术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，"
               f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}，"
-              f"译文里新出现的网址/标签 {len(added)}",
+              f"译文里新出现的网址/标签 {len(added)}，专名译法偏差 {len(name_misses)}",
               "- 翻译前的结构体检见 qa/preflight.md", ""]
     if leftovers:
         lines += ["## 残留标记（成品里露出的排版符号，按页核对）", ""]
@@ -180,6 +183,9 @@ def report(cfg, blocks, zh, glossary):
     if labels:
         lines += [f"## 未译界面名称（ui_labels = {cfg.ui_labels}，加粗但仍是纯外文；次数）", ""]
         lines += [f"- {label}：{n}" for label, n in labels[:50]] + [""]
+    if name_misses:
+        lines += ["## 专名译法偏差（names.csv 里的译法 / 原文次数 / 译文中这个译法的次数；改 names.csv 后删缓存重译）", ""]
+        lines += [f"- {s} → {t}：{n} / {m}" for s, t, n, m in name_misses[:50]] + [""]
     if misses:
         lines += ["## 术语偏差（原文次数 / 译文中目标词次数）", ""]
         lines += [f"- {s} → {t}：{n} / {m}" for s, t, n, m in misses[:50]] + [""]
