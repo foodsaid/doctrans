@@ -764,3 +764,18 @@ def test_windows_tasklist_output_is_read_as_bytes():
     assert not listed_by_tasklist(None, 29880)
     assert listed_by_tasklist(alive, 29880)
     assert not listed_by_tasklist(alive, 2988)  # 不能把 29880 当成 2988
+
+
+def test_numbered_references_in_technical_reports_are_reference_matter():
+    """技术报告的参考文献「[1] 作者 (2019) 题名」「[2] … April 2014.」保留原文，不算漏译；
+    以「[1]」开头的正文脚注、没有年份的方括号文字照旧。"""
+    from doctrans import qa
+    refs = ["[1] Cam-Winget N (ed.), Appala S, Pope S, Saint-Andre P (2019) Using Extensible Messaging and Presence "
+            "Protocol (XMPP) for Security Information Exchange. RFC 8600.",
+            "[2] Software Defined Perimeter Working Group “SDP Specification 1.0” Cloud Security Alliance. April 2014.",
+            "[12] Stanton B, Theofanos MF (2016) Security Fatigue. IT Professional 18(5):26-32."]
+    for ref in refs:
+        assert qa.reference_matter(ref), ref
+    note = "[3] This guidance applies to every agency that runs its own network, and the operators should read it first."
+    assert not qa.reference_matter(note)
+    assert not qa.reference_matter("[Tu Mu takes this to mean facing south, in the year of the campaign.]")

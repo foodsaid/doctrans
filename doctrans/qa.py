@@ -18,6 +18,9 @@ INDEX_LINE = re.compile(r"(?:[,，]\s*\d{1,4}(?:[-–]\d{1,4})?)+[.,，。]?$|^\
 PAGE_REF = re.compile(r"[,，]\s*\d{1,4}\b")
 CATALOGUE = re.compile(r"\b\d{1,2}s\.\s*(?:\d{1,2}d\.\s*)?net\b|£\d|\b(?:Cr|Fcap|Demy|Pott)\.?\s+\d+(?:vo|mo|00)\b"
                        r"|\bUniv\. Press\b|\bPress, \d{4}\b|\bLtd\.|\b[A-Z][a-z]+(?:-[a-z]+)? Edition\.")
+MONTH = r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?"
+# 技术报告的参考文献：「[1] 作者 (2019) 题名」「[2] 题名 … April 2014.」；年份写成引用的样子，正文里的「In 2019」不算
+NUMBERED_REFERENCE = re.compile(rf"^\[\d{{1,3}}\]\s.*(?:\((?:1[89]|20)\d{{2}}[a-z]?\)|\b{MONTH} (?:1[89]|20)\d{{2}}\b)", re.S)
 CITATION = re.compile(r"^[^:\n]{5,100}\s?[:：]\s?(?:[A-Z]\.\s?)+(?:de |van |von )?[A-Z][a-z]+")  # 「书名: E. B. Wilson …」
 
 
@@ -34,6 +37,8 @@ def reference_matter(block):
     refs = len(PAGE_REF.findall(text))
     if refs >= 4 and refs * 6 >= len(text.split()):
         return True  # 几十条索引排成了一段
+    if NUMBERED_REFERENCE.match(block) and len(block) < 600:
+        return True
     if CATALOGUE.search(text) and len(text) < 600 or (len(text) < 300 and CITATION.match(text)):
         return True
     letters = LATIN.findall(text)
