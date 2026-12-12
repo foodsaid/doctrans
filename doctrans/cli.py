@@ -56,7 +56,7 @@ def env_check(cfg):
     """检查 MinerU 本地模式和遥测、模型服务、字体、提交钩子。返回 (必要项是否都通过, 每项一行说明)。"""
     import os
 
-    from .llm import ModelUnavailable, api_key, check_endpoint, list_models
+    from .llm import ModelUnavailable, api_key, check_endpoint, has_model, list_models
     from .parse import check_local_only
     from .render import font_faces
     ok, lines = True, []
@@ -69,9 +69,10 @@ def env_check(cfg):
     try:
         check_endpoint(cfg.llm_url, cfg.allow_remote)
         models_url, names = list_models(cfg.llm_url, key=api_key(cfg.api_key_env))
-        mark = "✓" if cfg.model in names else f"✗ 未找到 {cfg.model}，现有 {names}"
+        found = has_model(cfg.model, names)
+        mark = f"{cfg.model} ✓" if found else f"✗ 未找到 {cfg.model}，现有 {names}"
         lines.append(f"模型服务 {models_url} {mark}")
-        ok &= cfg.model in names
+        ok &= found
     except (ModelUnavailable, ValueError) as e:
         lines.append(f"模型服务 ✗ {e}")
         ok = False
@@ -123,7 +124,7 @@ def ollama_parallel_hint(cfg):
 
 
 def cmd_doctor(args):
-    cfg = config.load(args.config) if args.config else config.Config(input=Path("."), output=Path("."))
+    cfg = config.load(args.config) if args.config else config.machine()
     ok, lines = env_check(cfg)
     print("\n".join(lines))
     sys.exit(0 if ok else 1)

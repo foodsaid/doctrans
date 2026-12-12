@@ -32,6 +32,12 @@ def quiet_notifications(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_machine_defaults(monkeypatch, tmp_path_factory):
+    """本机真实的 ~/doctrans-data/doctrans.toml 不能影响测试：默认把工作区指到一个空目录（要用工作区的测试自己再设）。"""
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path_factory.mktemp("no-home")))
+
+
+@pytest.fixture(autouse=True)
 def no_warmup(monkeypatch):
     """翻译前的模型预热会真的发请求：测试里用伪模型时跳过（预热本身在 test_reliability 里单独测）。"""
     from doctrans import llm

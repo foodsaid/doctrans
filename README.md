@@ -51,7 +51,7 @@ Three guards keep it that way: a whitelist `.gitignore`, a pre-commit hook that 
 
 - Installs the release wheel. The wheel and `requirements.txt` are checked against the release's `SHA256SUMS`, and dependencies are installed with `--require-hashes`.
 - Installs the verified MinerU version and Pango, and asks before downloading anything large (Pango, the MinerU models).
-- Finishes with `dt setup`, which configures the machine locally and offline: it creates the workspace, locks MinerU to local mode, turns telemetry off, and lists any steps still missing.
+- Finishes with `dt setup`, which configures the machine locally and offline: it creates the workspace and a machine-wide `doctrans.toml` (model name, model server address), locks MinerU to local mode, turns telemetry off, and lists any steps still missing.
 
 From a checkout (Linux / WSL2 / macOS):
 
@@ -75,7 +75,7 @@ Check the environment: `doctrans doctor configs/xxx.toml`
 
 ### Model server on another machine
 
-The translation model does not have to run where doctrans runs. A common setup is to parse and typeset on a laptop or mini PC and send translation requests to a GPU machine on the same network. One line in the config:
+The translation model does not have to run where doctrans runs. A common setup is to parse and typeset on a laptop or mini PC and send translation requests to a GPU machine on the same network. One line in `doctrans.toml` at the root of the workspace (`~/doctrans-data/doctrans.toml`), which every book uses unless its own config says otherwise:
 
 ```toml
 [llm]

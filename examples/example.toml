@@ -17,7 +17,7 @@ chapter_words = ["Kapitel", "Anhang"]   # 章标题的词，如「Kapitel 7 …�
 figure_word = "Abbildung"                # 原文图注词，如「Abbildung 6.44: …」
 headings = "numbers"                     # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签（小节不带编号的书）；markdown：EPUB 按原标题层级
 
-[llm]
+[llm]   # 这一节通常不用写：模型名、地址、并发写在工作区的 doctrans.toml 里所有书共用（dt setup 生成），这里写的只对这本书生效
 url = "http://localhost:11434/v1/chat/completions"   # 任何 OpenAI 兼容接口
 model = "qwen3.8:27b"
 batch = 8        # 每次请求的段数

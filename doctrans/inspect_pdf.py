@@ -251,7 +251,8 @@ figure_word = "{figure_word}"
 headings = "{headings}"   # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签定级（小节不带编号的书）；contents：按印刷目录定级（没有书签的 PDF）；markdown：EPUB / Word 按原标题层级
 
 [llm]
-model = "qwen3.8:27b"
+# 模型名和地址默认取工作区里的 doctrans.toml（dt setup 生成），所有书共用；只有这本书要换模型时才在这里写
+# model = "qwen4"
 """, encoding="utf-8")
     print(f"  配置草稿 -> {out}")
     return out
