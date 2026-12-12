@@ -336,6 +336,23 @@ def printed_contents(md, min_entries=5):
     return outline, "\n".join(line for i, line in enumerate(lines) if i not in drop)
 
 
+LONE_ROMAN = re.compile(r"^(#+)\s*([IVXLC]{1,7})\.?$")
+
+
+def join_roman_chapter_numbers(raw):
+    """「## I」单独一个标题、章名在下一个标题里时，合成「## I. 章名」（用章名的层级）。后面不是标题的保留原样。"""
+    out = []
+    for block in raw:
+        prev = out[-1] if out else ""
+        m = LONE_ROMAN.match(prev)
+        if m and block.startswith("#") and not LONE_ROMAN.match(block):
+            hashes, title = re.match(r"^(#+)\s*(.*)$", block, re.S).groups()
+            out[-1] = f"{hashes} {m.group(2)}. {title}"
+            continue
+        out.append(block)
+    return out
+
+
 def to_blocks(md, chapter_words, outline=None, chapter_level=None, furniture=None):
     """outline 给出 PDF 书签（[(层级, 标题, 页)]）时按书签定标题层级，否则按编号。
     chapter_level 给出时是 EPUB：按 Markdown 标题层级（见 MarkdownNormalizer）；<!-- page --> 是正文文件的分界，
@@ -348,6 +365,7 @@ def to_blocks(md, chapter_words, outline=None, chapter_level=None, furniture=Non
     counts = collections.Counter(b for b in raw if len(b) <= 150 and "\n" not in b and not b.startswith(LIST_START))
     boiler = {b for b, n in counts.items() if paged and pages >= 20 and n >= (pages / 2 if len(b) <= 40 else pages / 4)}
     raw = [b for b in raw if b not in boiler and not (furniture and not PAGE_MARK.match(b) and furniture(b))]
+    raw = join_roman_chapter_numbers(raw)
     if paged:
         raw = drop_early_running_headers(drop_repeated_page_tops(raw) if pages >= 20 else raw)
     if not paged:
