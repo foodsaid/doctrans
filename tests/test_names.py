@@ -111,3 +111,36 @@ def test_title_case_lines_do_not_make_common_words_look_like_names():
     blocks = ["Rivers, Bridges and Records", "A Field Guide"] + [para] * 6
     assert names.candidates(blocks, "English") == ["Anna Weber"]
     assert names.title_like("Rivers, Bridges and Records") and not names.title_like("Tom Ashford measured the river.")
+
+
+def test_place_names_keep_capitalised_words_inside_and_languages_are_not_names():
+    """「New York」「Great Britain」句中出现时整个是专名，不能剥成「York」；Greek、French 这类语言、
+    国籍词在不同上下文里是「希腊语」「希腊人」「希腊的」，不统一成一个译法。"""
+    text = ["He sailed from New York to Great Britain, reading Greek and French poets.",
+            "a new house, a new coat, new snow and great trees; the new moon was great.",   # new、great 平时小写
+            "In New York the Greek scholars met; Great Britain sent French wine to Concord."] * 4
+    found = names.candidates(text, "English", min_count=3)
+    assert {"New York", "Great Britain", "Concord"} <= set(found)
+    assert not {"York", "Britain", "Greek", "French"} & set(found)
+
+
+def test_trademarks_keep_their_original_form_and_adjectives_from_the_model_are_dropped(tmp_path):
+    """带 ™/® 的名称（「Project Gutenberg™」）照原文写、不请模型译，包含它的长词组不单列；
+    模型把某个词译成「…的」「…语」的，说明它不是专名，不进专名表。"""
+    cfg = config.Config(input=tmp_path / "a.pdf", output=tmp_path)
+    cfg.source_lang = "English"
+    text = ["Read the Project Gutenberg™ License at Concord; Project Gutenberg™ is free. Thoreau lived in Concord.",
+            "Under the Project Gutenberg License, Thoreau and Emerson walked to Concord with Emerson."] * 5
+    asked = []
+
+    def ask(system, user, count):
+        items = json.loads(user)
+        asked.extend(x["src"] for x in items)
+        table = {"Thoreau": "梭罗", "Emerson": "爱默生", "Concord": "康科德", "Under": "在…之下的"}
+        return [{"i": x["i"], "zh": table.get(x["src"], "某某的")} for x in items]
+
+    entries = dict(names.load_or_build(cfg, text, [], ask, lambda m: None))
+    assert entries["Project Gutenberg"] == "Project Gutenberg"
+    assert "Project Gutenberg" not in asked and "Project Gutenberg License" not in entries
+    assert entries["Thoreau"] == "梭罗" and entries["Concord"] == "康科德"
+    assert not any(t.endswith(("的", "语")) for t in entries.values())

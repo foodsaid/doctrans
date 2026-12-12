@@ -6,6 +6,8 @@
 """
 import html
 import re
+import shutil
+import subprocess
 from html.parser import HTMLParser
 from pathlib import Path
 from string import Template
@@ -15,7 +17,7 @@ import markdown
 from weasyprint import HTML
 from weasyprint.urls import URLFetcher
 
-from .mathtext import inline_math
+from .mathtext import CODE, inline_math
 
 CSS = Template((Path(__file__).parent / "book.css").read_text(encoding="utf-8"))
 
@@ -30,6 +32,22 @@ def font_files(regular, bold):
     if not regular:
         regular, bold = next(((r, b) for r, b in FONT_CANDIDATES if Path(r).exists()), ("", ""))
     return [Path(f) for f in (regular, bold) if f]
+
+
+def system_cjk_family(run=subprocess.run, which=shutil.which):
+    """没按文件声明字体时，book.css 里的中文字体族名哪个能被 fontconfig 找到（macOS 的苹方、Linux 的 Noto）。"""
+    body = re.search(r"body \{ font-family: ([^;]+);", CSS.template).group(1)
+    families = [f.strip().strip('"') for f in body.split(",")][1:-1]  # 去掉 DocFont 和 sans-serif
+    if not which("fc-match"):
+        return None
+    for family in families:
+        try:
+            out = run(["fc-match", "-f", "%{family}", family], capture_output=True, text=True, timeout=10).stdout
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if family in [f.strip() for f in out.split(",")]:
+            return family
+    return None
 
 
 def font_faces(regular, bold):
@@ -168,12 +186,35 @@ def build_toc(body, toc_headings=None):
     return f'<nav class="toc"><h1>目录</h1>{"".join(items)}</nav>' if items else ""
 
 
+LEADER = re.compile(r"\.{4,}|…{2,}|·{4,}")                          # 价目表、目录里的点线
+NOT_PLAIN = re.compile(r"\s*(?:[|<#>*+-]|\d+[.)]\s)")                 # 表格、HTML、标题、引用、列表
+
+
+def keep_leader_lines(block):
+    """一行一项、带点线的清单（原书排成等宽表格）：保留换行，缩进换成一个全角空格。普通段落不动。"""
+    lines = block.split("\n")
+    if len(lines) < 3 or sum(bool(LEADER.search(line)) for line in lines) * 2 < len(lines) \
+            or any(NOT_PLAIN.match(line) for line in lines):
+        return block
+    return "<br>\n".join(("\u3000" if line[:1].isspace() else "") + line.strip() for line in lines)
+
+
+def unescape_outside_code(text):
+    """代码以外：点线清单保留换行；MinerU 给价格加的转义 \\$ 还原成 $（行内公式已先换掉）。"""
+    parts = CODE.split(text)
+    for k in range(0, len(parts), 2):
+        blocks = parts[k].split("\n\n")
+        parts[k] = "\n\n".join(keep_leader_lines(b) for b in blocks).replace("\\$", "$")
+    return "".join(parts)
+
+
 TABLE_LINK = re.compile(r"\[([^\[\]\n]+)\]\(([^()\s]+(?:\([^()\s]*\))?)\)")
 
 
 def to_html(text):
     text = re.sub(r"\\\\(?=[_*])", "", text)  # MinerU 偶尔在表格里输出双重转义（\\\\_）
     text = inline_math(text)  # 行内公式 $F_x$ → F<sub>x</sub>（行间公式在 PDF 里已换成原书截图）
+    text = unescape_outside_code(text)
     # HTML 表格里的 Markdown 链接不会被解析：转成 <a>，地址照样过白名单
     link = lambda m: f'<a href="{html.escape(m.group(2), quote=True)}">{m.group(1)}</a>'
     text = re.sub(r"<table\b.*?</table>", lambda t: TABLE_LINK.sub(link, t.group()), text, flags=re.S)

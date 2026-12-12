@@ -19,6 +19,27 @@ def test_inline_formulas_become_html_but_code_and_prices_do_not():
     assert "<var>v<sub>r</sub></var>" in html_text and "<var>v<sub>θ</sub></var>" in html_text  # 排版白名单保留
 
 
+
+def test_escaped_dollar_signs_render_as_dollars():
+    """MinerU 在价格前加的转义 \\$ 不能原样露在成品里；代码里的照旧，行内公式照常。"""
+    html_text = render.to_html("板材 \\$ 8.03½，共计 \\$28.12½；捐款（\\$1 至 \\$5,000）。公式 $F_x$。`echo \\$HOME`")
+    assert "\\$" not in html_text.split("<code>")[0]
+    assert "板材 $ 8.03½" in html_text and "（$1 至 $5,000）" in html_text and "<var>F<sub>x</sub></var>" in html_text
+    assert "<code>echo \\$HOME</code>" in html_text
+
+
+def test_dot_leader_lists_keep_their_line_breaks():
+    """一行一项、带点线的价目表（原书排成等宽表格）不能挤成一段；普通段落的软换行照旧合并。"""
+    table = ("板材..........................  \\$ 8.03½，大多是简陋的板材。\n"
+             "    屋顶侧面的废弃木瓦........  4.00\n"
+             "    椽子...........................  1.25\n"
+             "    两个带玻璃的二手窗户\n"
+             "        ...................  2.43\n"
+             "        总计..................... \\$28.12½")
+    html_text = render.to_html(table + "\n\n普通段落第一行\n第二行。")
+    assert html_text.count("<br") == 5
+    assert "<p>普通段落第一行\n第二行。</p>" in html_text
+
 PAGE = """<!-- page 5 of 9 -->
 
 1 - 1

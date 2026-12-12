@@ -18,6 +18,12 @@ FUNCTION_WORDS = {"the", "a", "an", "and", "but", "or", "when", "then", "if", "s
 SENTENCE_START = re.compile(r"(?:^|\n\s*|[.!?:;]\s*|[\"“‘«„(]\s*|[.!?,][\"”’»]\s+)$")
 NOISE = re.compile(r"!\[[^\]]*\]\([^)]*\)|\]\([^)]*\)|<[^>]+>|`[^`]*`|https?://\S+|^#+\s.*$", re.M)  # 图片、链接地址、标签、代码、标题行
 NUMBERED_OR_ABBREVIATED = re.compile(r"^(?:\s+(?:\d|[IVXL]+\b)|\.\s*[a-z\d])")  # 「Figure 3」「Section IV」「Cf. infra」「Fig. 2」
+# 语言、国籍词：「Greek」在不同上下文里是希腊语、希腊人、希腊的，不统一成一个译法
+LANGUAGES = {"English", "French", "Greek", "Latin", "German", "Spanish", "Italian", "Portuguese", "Dutch", "Irish",
+             "Scotch", "Scottish", "Welsh", "Hebrew", "Arabic", "Persian", "Chinese", "Japanese", "Russian", "Swedish",
+             "Danish", "Norwegian", "Polish", "Turkish", "Sanskrit", "Egyptian", "Roman", "American", "British", "European",
+             "Christian", "Jewish", "Catholic", "Protestant"}
+TRADEMARK = re.compile(r"\s*[™®]")
 # 名词都大写的语言没法靠大小写认专名
 NOUNS_CAPITALISED = ("german", "deutsch", "luxembourg")
 
@@ -59,8 +65,9 @@ def candidates(blocks, source_lang, min_count=5, limit=300):
         name = m.group()
         words = name.split()
         at_start = bool(SENTENCE_START.search(text[max(0, m.start() - 4):m.start()]))
-        # 句首把普通词也连进来了（「When Mr. Darcy」「The Bennets」）：去掉打头的普通词
-        while len(words) > 1 and common(words[0]):
+        # 句首把普通词也连进来了（「When Mr. Darcy」「The Bennets」）：去掉打头的普通词。
+        # 句中的大写词是专名的一部分（「New York」「Great Britain」），不去
+        if at_start and len(words) > 1 and common(words[0]):
             words, at_start = words[1:], False
         name = " ".join(words)
         if name.endswith("."):
@@ -71,7 +78,7 @@ def candidates(blocks, source_lang, min_count=5, limit=300):
         numbered[name] += bool(NUMBERED_OR_ABBREVIATED.match(after) or (len(name) <= 4 and after.startswith(".")))
     found = []
     for name, n in total.most_common():
-        if n < min_count or inside[name] == 0 or numbered[name] * 2 >= n:
+        if n < min_count or inside[name] == 0 or numbered[name] * 2 >= n or name in LANGUAGES:
             continue  # 次数不够、只在句首出现、多半跟着编号或是缩写
         if " " not in name and (lower[name.lower()] * 10 > n or name.lower() in FUNCTION_WORDS):
             continue  # 小写形式常见：普通词（「Well」「Spring」）
@@ -79,6 +86,12 @@ def candidates(blocks, source_lang, min_count=5, limit=300):
     titled = {w for name in found if re.match(rf"(?:{TITLES})\s", name) for w in name.split()[1:]}
     # 只跟着称谓出现的部分（「Mr. Darcy」里的「Darcy」）单独出现不够多时不单列
     return [n for n in found if n not in titled or total[n] >= min_count * 2][:limit]
+
+
+def trademarks(blocks, names):
+    """后面跟着 ™/® 的名称（「Project Gutenberg™」）：商标照原文写。"""
+    text = "\n".join(blocks)
+    return [n for n in names if re.search(re.escape(n) + TRADEMARK.pattern, text)]
 
 
 def load_or_build(cfg, blocks, glossary, ask, log, batch=50):
@@ -90,16 +103,20 @@ def load_or_build(cfg, blocks, glossary, ask, log, batch=50):
             return [(r["source"], r["target"]) for r in csv.DictReader(f) if r.get("source") and r.get("target")]
     known = {s for s, _ in glossary}
     names = [n for n in candidates(blocks, cfg.source_lang) if n not in known]
-    if not names:
+    marks = trademarks(blocks, names)
+    # 商标照原文写，不请模型译；包含商标的长词组（「Project Gutenberg License」）交给正文翻译，不单列
+    names = [n for n in names if not any(m in n for m in marks)]
+    if not names and not marks:
         return []
-    log(f"统一专名译法：{len(names)} 个人名、地名先译一遍，存到 {path.name}（可以手改，下次照用）")
+    log(f"统一专名译法：{len(names) + len(marks)} 个人名、地名先译一遍，存到 {path.name}（可以手改，下次照用）")
     system = SYSTEM.format(source_lang=cfg.source_lang)
-    entries = []
+    entries = [(m, m) for m in marks]
     for k in range(0, len(names), batch):
         part = names[k:k + batch]
         user = json.dumps([{"i": i, "src": n} for i, n in enumerate(part)], ensure_ascii=False)
         out = {int(x["i"]): str(x["zh"]).strip() for x in ask(system, user, len(part))}
-        entries += [(n, out[i]) for i, n in enumerate(part) if out.get(i)]
+        # 译成「…的」「…语」的是形容词或语言名，不是专名
+        entries += [(n, out[i]) for i, n in enumerate(part) if out.get(i) and not out[i].endswith(("的", "语"))]
     with open(path, "w", encoding="utf-8-sig", newline="") as f:
         w = csv.writer(f)
         w.writerow(["source", "target"])
