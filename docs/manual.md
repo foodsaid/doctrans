@@ -125,10 +125,10 @@ uv tool install --python 3.12 --editable ~/doctrans
 ### 3.2 MinerU（装成独立工具，多个项目可以共用）
 
 ```bash
-uv tool install --python 3.12 mineru==4.4.0
+uv tool install --python 3.12 mineru==4.4.4
 ```
 
-当前已验证版本是 4.4.0（见[依赖清单与升级流程](dependencies.md)）。它有自己的隔离环境，命令出现在 `~/.local/bin`（`mineru`、`mineru-kit` 等），模型和配置在 `~/.mineru`。
+当前已验证版本是 4.4.4（见[依赖清单与升级流程](dependencies.md)）。它有自己的隔离环境，命令出现在 `~/.local/bin`（`mineru`、`mineru-kit` 等），模型和配置在 `~/.mineru`。
 
 锁定本地模式、关闭遥测、下载模型（约 2 GB）：
 
@@ -284,7 +284,7 @@ WSL 里的 MinerU 只能用 CPU 解析：它在 Linux 上靠 WebGPU / Vulkan 用
 - **不在 WSL 里折腾显卡**：MinerU 4.4 在 Linux 上只支持 WebGPU / Vulkan，不支持 CUDA；WSL 里的 WebGPU 只能看到微软的虚拟显卡，也没有把 Vulkan 转到 DirectX 的驱动，硬配也是 CPU。Windows 版 MinerU 自带 DirectML，装好即用。
 - **只把解析搬到 Windows，Ollama 不动**：Ollama 在 WSL 里已经用 CUDA，Windows 本机连 `http://localhost:11434` 就能用，配置不用改，两边共用一套模型。
 - **MSYS2 装 Pango**：WeasyPrint 排版要 Pango，Windows 上没有，用 MSYS2 装并用 `WEASYPRINT_DLL_DIRECTORIES` 指过去（和 CI 的 Windows 测试同一做法）。
-- **固定 MinerU 版本、拷模型**：和 WSL 同为 4.4.0，解析结果一致；模型直接拷，不用重下 2 GB。
+- **固定 MinerU 版本、拷模型**：和 WSL 同为 4.4.4，解析结果一致；模型直接拷，不用重下 2 GB。
 - **强制 MinerU 英文输出**：中文系统上 MinerU 默认输出中文，doctrans 以前会读不出隐私设置而拒绝运行；现在 doctrans 调用时自动设 `MINERU_LANG=en`，不用手动处理（macOS 中文系统同理）。
 
 翻译用的 Ollama 走 CUDA，WSL 里本来就用显卡，不用动；Windows 本机的 doctrans 用 `http://localhost:11434` 就能连到 WSL 里的 Ollama。
@@ -298,7 +298,7 @@ winget install --id MSYS2.MSYS2 -e
 C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-pango"
 
 :: 2. MinerU（和 3.2 同一版本），设成本地模式、关遥测
-uv tool install mineru==4.4.0 --python 3.12
+uv tool install mineru==4.4.4 --python 3.12
 uv tool update-shell
 cd /d %USERPROFILE%\.mineru && mineru server start
 mineru config set parse_server.local.mode managed
@@ -664,12 +664,12 @@ $MINERU_BIN/mineru server stop
 ```
 
 ```bash
-uv tool install --force --python 3.12 mineru==4.4.0
+uv tool install --force --python 3.12 mineru==4.4.4
 ```
 
-按[依赖清单与升级流程](dependencies.md)验证新版本后，将命令中的 `4.4.0` 换成已验证版本。不要用 `uv tool upgrade mineru`：安装时指定了版本号，工具就固定在该版本；升级请明确安装经过验证的版本。
+按[依赖清单与升级流程](dependencies.md)验证新版本后，将命令中的 `4.4.4` 换成已验证版本。不要用 `uv tool upgrade mineru`：安装时指定了版本号，工具就固定在该版本；升级请明确安装经过验证的版本。
 
-装在普通虚拟环境里的，把第二条换成 `uv pip install --python 虚拟环境/bin/python -U mineru==4.4.0`，并按上面的说明替换成已验证版本。
+装在普通虚拟环境里的，把第二条换成 `uv pip install --python 虚拟环境/bin/python -U mineru==4.4.4`，并按上面的说明替换成已验证版本。
 
 升级后必须重新确认三件事（新版本可能改默认值或需要新模型）：
 

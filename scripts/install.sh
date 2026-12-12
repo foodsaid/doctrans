@@ -13,7 +13,7 @@
 set -eu
 
 VERSION="${DOCTRANS_VERSION:-0.8.0}"
-MINERU_VERSION="4.4.0"
+MINERU_VERSION="4.4.4"
 RELEASE="https://github.com/foodsaid/doctrans/releases/download/v$VERSION"
 PREFIX="${DOCTRANS_PREFIX:-$HOME/.local/share/doctrans}"
 BIN="${DOCTRANS_BIN:-$HOME/.local/bin}"
