@@ -197,14 +197,33 @@ def test_parse_epub_runs_privacy_check_and_parses_the_whole_book(tmp_path, monke
 
     monkeypatch.setattr(parse, "check_local_only", lambda mineru: calls.append(["privacy"]))
     monkeypatch.setattr(parse.subprocess, "run", run)
-    cfg = type("Cfg", (), {"output": tmp_path, "input": tmp_path / "b.epub", "mineru": "mineru"})()
+    def make_epub(path, body):
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+            z.writestr("OEBPS/ch1.xhtml", f"<html><body>{body}</body></html>")
+    make_epub(tmp_path / "b.epub", "<p>Plain prose.</p><pre>a = 1\nb = 2</pre>")
+    cfg = type("Cfg", (), {"output": tmp_path, "input": tmp_path / "b.epub", "mineru": "mineru", "name": "b"})()
     assert parse.parse_epub(cfg) == "# x\n"
+    assert calls[1][2] == str(tmp_path / "b.epub")                               # 没有要改的代码清单：解析原文件
     assert calls[0] == ["privacy"]
     cmd = calls[1]
     assert "--pages" not in cmd and cmd[cmd.index("--tier") + 1] == "flash" and "--remote" not in cmd
     assert (tmp_path / "source_all.md").exists()
     parse.parse_epub(cfg)                                                         # 有缓存：不再调 MinerU
     assert len(calls) == 2
+    # 有用 <br/> 排的代码：解析改过的副本，解析完删掉，原文件不动
+    out2 = tmp_path / "c"
+    out2.mkdir()
+    make_epub(tmp_path / "c.epub", "<pre>a = 1<br/>b = 2</pre>")
+    seen = []
+    monkeypatch.setattr(parse.subprocess, "run", lambda cmd, **kw: seen.append(
+        zipfile.ZipFile(cmd[2]).read("OEBPS/ch1.xhtml").decode()) or run(cmd, **kw))
+    cfg2 = type("Cfg", (), {"output": out2, "input": tmp_path / "c.epub", "mineru": "mineru", "name": "c"})()
+    logs = []
+    parse.parse_epub(cfg2, logs.append)
+    assert seen == ["<html><body><pre>a = 1\nb = 2</pre></body></html>"] and "代码清单" in logs[0]
+    assert not (out2 / "source_code.epub").exists()
+    assert "<br/>" in zipfile.ZipFile(tmp_path / "c.epub").read("OEBPS/ch1.xhtml").decode()
 
 
 def test_export_images_reports_progress_for_each_reference(tmp_path, monkeypatch):
@@ -353,3 +372,20 @@ def test_word_and_epub_images_are_shrunk_to_the_page_and_photos_become_jpeg(tmp_
     assert 'src="images/page_2_block_1.png"' in figs["![](images/page_2_block_1.png)"]
     assert 'src="images/page_3_block_1.png"' in figs["![](images/page_3_block_1.png)"]
     assert "width:225pt" in figs["![](images/page_3_block_1.png)"]            # 小图不放大：300px × 0.75
+
+
+def test_code_listings_with_br_or_one_element_per_line_become_pre_with_newlines():
+    """MinerU 只认 <pre> 里真正的换行：用 <br/>、每行一个 <div>/<p> 排的代码会挤成一行，或拆成正文段落。
+    解析前在副本里改成带换行的 <pre>，缩进照留；正文段落和本来就好的 <pre> 不动。"""
+    fix = epub.normalize_code_listings
+    assert fix("<pre>a = 1<br/>b = 2<br />    c = 3</pre>") == "<pre>a = 1\nb = 2\n    c = 3</pre>"
+    assert fix("<pre><div>a = 1</div><div>    b = 2</div></pre>") == "<pre>a = 1\n    b = 2</pre>"
+    assert fix('<p class="programlisting">a = 1<br/>&#160;&#160;b = 2</p>') == "<pre>a = 1\n&#160;&#160;b = 2</pre>"
+    assert fix('<p>x</p><p class="code">a = 1</p>\n<p class="code">  b = 2</p><p>y</p>') == \
+        "<p>x</p><pre>a = 1\n  b = 2</pre><p>y</p>"
+    assert fix("<p>See <code>a = 1<br/>b = 2</code> here.</p>") == "<p>See </p><pre>a = 1\nb = 2</pre><p> here.</p>"
+    assert fix("<li><code>a = 1<br/>b = 2</code></li>") == "<li><pre>a = 1\nb = 2</pre></li>"   # 不在段落里
+    for same in ["<pre>a = 1\nb = 2</pre>", "<p>Prose line one.<br/>Prose line two.</p>", "<p>Use <code>pip</code> now.</p>",
+                 '<p class="codeine">Dr. Smith<br/>London</p>',
+                 '<div class="sourceCode"><pre class="sourceCode">a = 1\nb = 2</pre></div>']:
+        assert fix(same) == same, same

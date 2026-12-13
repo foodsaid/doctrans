@@ -8,6 +8,7 @@ import collections
 from html.parser import HTMLParser
 import posixpath
 import re
+import shutil
 import unicodedata
 from urllib.parse import unquote, urlsplit
 import zipfile
@@ -245,6 +246,80 @@ ANCHOR = re.compile(r'^<a id="[^"]*"></a>\n?', re.M)            # 每个标题�
 INTERNAL_LINK = re.compile(r"\[([^\]\n]*)\]\(#[^)\s]*\)")       # 书内跳转（锚点已去掉）
 FOOTNOTE_SPAN = re.compile(r"<span\b[^>]*>(.*?)</span>", re.S)  # 脚注：<small><span id=… class=… style=…>
 IMAGE_LINE = re.compile(r"^!\[[^\]]*\]\(doc:[^)]+\)$")
+
+
+# ---- 代码清单：解析前改成带真换行的 <pre>（MinerU 只认 <pre> 里的换行字符） ----
+
+BR = re.compile(r"<br\s*/?>", re.I)
+CODE_CLASS = r'class="[^"]*\b(?:code|programlisting|listing|sourcecode|source-code)\b[^"]*"'
+PRE = re.compile(r"(<pre\b[^>]*>)((?:(?!</pre>).)*)</pre>", re.I | re.S)
+LINE_BREAK_TAGS = re.compile(r"</(?:div|p)>\s*<(?:div|p)\b[^>]*>", re.I)
+BLOCK_TAG = re.compile(r"</?(?:div|p)\b[^>]*>", re.I)
+CODE_PARA = re.compile(rf"<(p|div)\b[^>]*{CODE_CLASS}[^>]*>((?:(?!</?\1\b).)*)</\1>", re.I | re.S)
+PARA = re.compile(r"<p\b[^>]*>(?:(?!</p>).)*</p>", re.I | re.S)
+CODE_WITH_BR = re.compile(r"<code\b[^>]*>((?:(?!</code>).)*<br\s*/?>(?:(?!</code>).)*)</code>", re.I | re.S)
+
+
+def _lines(inner):
+    return BLOCK_TAG.sub("", LINE_BREAK_TAGS.sub("\n", BR.sub("\n", inner)))
+
+
+def normalize_code_listings(xhtml):
+    """MinerU 解析 EPUB 时只认 <pre> 里真正的换行字符：用 <br/>、每行一个 <div> 排的代码挤成一行，
+    排成 class 带 code/listing 的 <p>（每行一个，或一段里用 <br/>）的，成了正文段落、换行变空格。
+    把这几种都改成带换行的 <pre>；正文段落、本来就好的 <pre> 原样不动。"""
+    xhtml = PRE.sub(lambda m: m.group(1) + _lines(m.group(2)) + "</pre>", xhtml)
+    out, pos, run = [], 0, []
+    for m in CODE_PARA.finditer(xhtml):
+        if "<pre" in m.group(2).lower():  # 外面包一层 class="sourceCode" 的 <pre>：上面已经处理过
+            continue
+        if run and xhtml[run[-1].end():m.start()].strip():
+            out.append("<pre>" + "\n".join(_lines(r.group(2)) for r in run) + "</pre>")
+            out.append(xhtml[run[-1].end():m.start()])
+            run = []
+        elif not run:
+            out.append(xhtml[pos:m.start()])
+        run.append(m)
+        pos = m.end()
+    if run:
+        out.append("<pre>" + "\n".join(_lines(r.group(2)) for r in run) + "</pre>")
+    out.append(xhtml[pos:])
+    xhtml = "".join(out)
+
+    def split_paragraph(m):
+        para = m.group(0)
+        if not CODE_WITH_BR.search(para):
+            return para
+        open_tag = para[:para.index(">") + 1]
+        return CODE_WITH_BR.sub(lambda c: f"</p><pre>{_lines(c.group(1))}</pre>{open_tag}", para)
+    xhtml = PARA.sub(split_paragraph, xhtml)
+    return CODE_WITH_BR.sub(lambda c: f"<pre>{_lines(c.group(1))}</pre>", xhtml)  # 不在段落里的
+
+
+def normalized_copy(src, dst):
+    """把 EPUB 里正文文件的代码清单改好（见 normalize_code_listings），写到 dst，返回改了几个文件。
+    其它成员原样复制，mimetype 仍放第一个、不压缩；超过 MAX_MEMBER 的正文文件不改。一个都没改时不留 dst。"""
+    changed = 0
+    with zipfile.ZipFile(src) as z, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as out:
+        infos = sorted(z.infolist(), key=lambda i: i.filename != "mimetype")
+        for info in infos:
+            if info.is_dir():
+                continue
+            if info.filename == "mimetype":
+                out.writestr("mimetype", z.read(info), compress_type=zipfile.ZIP_STORED)
+                continue
+            if info.filename.lower().endswith((".xhtml", ".html", ".htm")) and info.file_size <= MAX_MEMBER:
+                text = z.read(info).decode("utf-8", errors="replace")
+                fixed = normalize_code_listings(text)
+                if fixed != text:
+                    changed += 1
+                    out.writestr(info.filename, fixed.encode("utf-8"))
+                    continue
+            with z.open(info) as member, out.open(info.filename, "w") as target:
+                shutil.copyfileobj(member, target, 1 << 20)
+    if not changed:
+        Path(dst).unlink()
+    return changed
 
 
 def clean_markdown(md):
