@@ -303,8 +303,10 @@ winget install --id astral-sh.uv -e
 winget install --id MSYS2.MSYS2 -e
 C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-pango"
 
-:: 2. MinerU（和 3.2 同一版本），设成本地模式、关遥测
-uv tool install mineru==4.4.6 --python 3.12
+:: 2. MinerU（和 3.2 同一版本，依赖按锁定清单定版本、再按哈希重装），设成本地模式、关遥测
+::    requirements-mineru.txt 在 doctrans 仓库根目录，也随 Release 发布
+uv tool install --force --python 3.12 -c C:\Users\你\doctrans\requirements-mineru.txt mineru==4.4.6
+for /f %d in ('uv tool dir') do uv pip install --python %d\mineru\Scripts\python.exe --require-hashes --reinstall -r C:\Users\你\doctrans\requirements-mineru.txt
 uv tool update-shell
 cd /d %USERPROFILE%\.mineru && mineru server start
 mineru config set parse_server.local.mode managed
