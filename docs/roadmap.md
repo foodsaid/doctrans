@@ -16,7 +16,7 @@
 
 ## 当前状态（2026-12-13 核对）
 
-- 最新版本 0.12.1；仓库已公开，README 标注 beta。输入支持 PDF、EPUB、Word（.docx）。
+- 最新版本 0.12.2；仓库已公开，README 标注 beta。输入支持 PDF、EPUB、Word（.docx）。
 - 安装：一键安装脚本（`install.sh`、`install.ps1`）+ `dt setup`；模型名、模型服务地址写在全机默认配置 `doctrans.toml`，所有书共用。
 - 平台：Linux / WSL2 日常在用。原生 Windows 2026-12-12 实机跑通一键安装（含重复执行）和 PDF、EPUB、Word 全流程，MinerU 用 DirectML 上显卡。macOS（Apple Silicon）2026-12-12 用一键脚本从 Release 安装（MinerU、Pango 是之前装好的，被正确跳过），装好的 0.10.0 / 0.11.0 跑通 Word、PDF、EPUB 全流程；翻译用局域网另一台机器的 GPU。
 - 离 1.0 还差（按下面「版本约定」的条件）：
