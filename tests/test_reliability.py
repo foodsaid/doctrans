@@ -833,7 +833,7 @@ def test_windows_background_job_gets_a_hidden_console(tmp_path, monkeypatch, cap
 def test_purge_refuses_outputs_that_are_not_a_book_directory(tmp_path, monkeypatch, output):
     """手改的配置把 output 指到工作区、家目录或放原文的目录时，dt purge --all --yes 不能把它们删掉。"""
     pdf, out, blobs = _purge_workspace(tmp_path, monkeypatch)
-    target = str(tmp_path / "userhome") if output == "~" else output
+    target = (tmp_path / "userhome").as_posix() if output == "~" else output
     (tmp_path / "configs" / "Book.toml").write_text(f'input = "../inbox/Book.pdf"\noutput = "{target}"\n', encoding="utf-8")
     with pytest.raises(SystemExit, match="不删"):
         auto.purge(["Book"], everything=True, yes=True)
@@ -845,7 +845,7 @@ def test_purge_refuses_a_directory_without_doctrans_files(tmp_path, monkeypatch)
     other = tmp_path / "photos"
     other.mkdir()
     (other / "a.jpg").write_bytes(b"x")
-    (tmp_path / "configs" / "Book.toml").write_text(f'input = "../inbox/Book.pdf"\noutput = "{other}"\n', encoding="utf-8")
+    (tmp_path / "configs" / "Book.toml").write_text(f'input = "../inbox/Book.pdf"\noutput = "{other.as_posix()}"\n', encoding="utf-8")
     with pytest.raises(SystemExit, match="不像输出目录"):
         auto.purge(["Book"], yes=True)
     assert (other / "a.jpg").exists()

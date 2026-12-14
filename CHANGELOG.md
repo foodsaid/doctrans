@@ -36,6 +36,7 @@
 
 - MinerU 的已验证版本升到 4.4.6（安装脚本、`dt setup`、容器的锁定清单 `docker/requirements-mineru.txt`、文档）。4.4.5 修了 umask 为 0002 时 `~/.mineru` 组可写导致服务启动失败；4.4.6 把长边不足 1600 像素的小页面放大后再识别，DocVortex 要求 `>=0.8.8,<0.9`。锁定清单的变化只有 `mineru` 4.4.4 → 4.4.6、`docvortex` 0.8.7 → 0.8.8。
 - 容器方式的 Ollama 镜像升到 `ollama/ollama:0.40.22`（按 digest 钉死）。doctrans 用到的接口没有变化。
+- 开发依赖：ruff 0.17.6 → 0.17.7（并入 Dependabot #68），CI 静态检查里钉的版本同步改成 0.17.7。
 
 ### 升级须知
 
