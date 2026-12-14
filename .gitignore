@@ -18,6 +18,7 @@
 !CHANGELOG.md
 !requirements.txt
 !requirements-dev.txt
+!requirements-mineru.txt
 !Dockerfile
 !.dockerignore
 !compose.yaml

@@ -127,10 +127,10 @@ uv tool install --python 3.12 --editable ~/doctrans
 ### 3.2 MinerU（装成独立工具，多个项目可以共用）
 
 ```bash
-uv tool install --python 3.12 mineru==4.4.4
+uv tool install --python 3.12 mineru==4.4.6
 ```
 
-当前已验证版本是 4.4.4（见[依赖清单与升级流程](dependencies.md)）。它有自己的隔离环境，命令出现在 `~/.local/bin`（`mineru`、`mineru-kit` 等），模型和配置在 `~/.mineru`。
+当前已验证版本是 4.4.6（见[依赖清单与升级流程](dependencies.md)）。它有自己的隔离环境，命令出现在 `~/.local/bin`（`mineru`、`mineru-kit` 等），模型和配置在 `~/.mineru`。
 
 锁定本地模式、关闭遥测、下载模型（约 2 GB）：
 
@@ -303,8 +303,10 @@ winget install --id astral-sh.uv -e
 winget install --id MSYS2.MSYS2 -e
 C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-pango"
 
-:: 2. MinerU（和 3.2 同一版本），设成本地模式、关遥测
-uv tool install mineru==4.4.4 --python 3.12
+:: 2. MinerU（和 3.2 同一版本，依赖按锁定清单定版本、再按哈希重装），设成本地模式、关遥测
+::    requirements-mineru.txt 在 doctrans 仓库根目录，也随 Release 发布
+uv tool install --force --python 3.12 -c C:\Users\你\doctrans\requirements-mineru.txt mineru==4.4.6
+for /f %d in ('uv tool dir') do uv pip install --python %d\mineru\Scripts\python.exe --require-hashes --reinstall -r C:\Users\你\doctrans\requirements-mineru.txt
 uv tool update-shell
 cd /d %USERPROFILE%\.mineru && mineru server start
 mineru config set parse_server.local.mode managed
@@ -685,12 +687,16 @@ $MINERU_BIN/mineru server stop
 ```
 
 ```bash
-uv tool install --force --python 3.12 mineru==4.4.4
+cd $DOCTRANS && uv tool install --force --python 3.12 -c requirements-mineru.txt mineru==4.4.6
 ```
 
-按[依赖清单与升级流程](dependencies.md)验证新版本后，将命令中的 `4.4.4` 换成已验证版本。不要用 `uv tool upgrade mineru`：安装时指定了版本号，工具就固定在该版本；升级请明确安装经过验证的版本。
+```bash
+cd $DOCTRANS && uv pip install --python "$(uv tool dir)/mineru/bin/python" --require-hashes --reinstall -r requirements-mineru.txt
+```
 
-装在普通虚拟环境里的，把第二条换成 `uv pip install --python 虚拟环境/bin/python -U mineru==4.4.4`，并按上面的说明替换成已验证版本。
+第一条按仓库里的锁定清单 `requirements-mineru.txt` 定好 MinerU 每个依赖的版本；`uv tool` 不校验其中的哈希，所以第二条按哈希重装一遍，对不上就报错。原生 Windows 上第二条的路径换成 `"$(uv tool dir)\mineru\Scripts\python.exe"`。按[依赖清单与升级流程](dependencies.md)验证新版本后，将命令中的 `4.4.6` 换成已验证版本（锁定清单随之重新生成）。不要用 `uv tool upgrade mineru`：安装时指定了版本号，工具就固定在该版本；升级请明确安装经过验证的版本。
+
+装在普通虚拟环境里的，把第二条换成 `uv pip install --python 虚拟环境/bin/python -U mineru==4.4.6`，并按上面的说明替换成已验证版本。
 
 升级后必须重新确认三件事（新版本可能改默认值或需要新模型）：
 
@@ -713,7 +719,8 @@ $MINERU_BIN/mineru-kit models verify
 
 ### 7.5 升级 Ollama 和翻译模型
 
-- Ollama 程序：用它自己的更新功能或重新安装。模型文件不受影响。
+- Ollama 程序：用它自己的更新功能或重新安装。模型文件不受影响。模型服务在局域网另一台机器上时，在那台机器上升级；doctrans 这边不用改。已验证版本见[依赖清单](dependencies.md)第 2 节。
+- **Apple 芯片上的 Ollama 会把对话存到磁盘**（MLX 运行时的「对话分页」：没用的对话最多留 24 小时，最多占磁盘 10%），存下来的就是送去翻译的书稿原文。不想留副本，在启动 Ollama 前设 `OLLAMA_KV_CACHE_DISK_SIZE=0` 关掉（macOS 上用 `launchctl setenv OLLAMA_KV_CACHE_DISK_SIZE 0`，再重启 Ollama）。说明见 Ollama FAQ 的「How do I control the MLX conversation cache?」。
 - 模型：`ollama pull 模型名` 会更新到该名字下的最新版本。
 - **换模型或模型更新后，新旧译文的风格和术语可能不一致。** 同一本书不要中途换模型；要换就把 `translate_cache.jsonl` 改名备份后整本重跑。
 - 换一个不同的模型：先 `ollama pull`，再改 `doctrans.toml` 的 `[llm] model`（只想给一本书换，就写在这本书的配置里），试跑一章对比质量。

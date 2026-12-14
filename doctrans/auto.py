@@ -247,7 +247,9 @@ def start(args, foreground=False):
         worker(pdfs, log_path)
         return
     cmd = [sys.executable, "-m", "doctrans", "worker", "--log", str(log_path), *map(str, pdfs)]
-    kw = ({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+    # Windows 上不用 DETACHED_PROCESS：没有控制台的进程再启动控制台程序（mineru.exe、powershell、tasklist），
+    # 系统会给每个都弹一个新终端窗口。CREATE_NO_WINDOW 给后台任务一个看不见的控制台，子进程跟着用它。
+    kw = ({"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
           else {"start_new_session": True})
     with open(log_path, "w", encoding="utf-8") as out:
         subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -368,12 +370,31 @@ def _config_for(arg):
     return paths
 
 
+OUTPUT_MARKS = ("status.json", "run.log", "translate_cache.jsonl", "zh.pdf", "zh.md")  # doctrans 输出目录里才有的文件
+
+
+def _check_purgeable(cfg, cfg_path):
+    """配置的 output 是手写的：指到家目录、工作区或放原文的目录时，「删掉输出目录」就成了删掉别的东西。
+    不像 doctrans 输出目录的一律不删。"""
+    out = cfg.output.resolve()
+    workspace = home().resolve()
+    protected = {Path(out.anchor), Path.home().resolve(), workspace, *workspace.parents,
+                 *(workspace / d for d in ("work", "inbox", "configs", "glossary", "logs"))}
+    if out in protected or out in Path.home().resolve().parents:
+        raise SystemExit(f"{cfg_path}：output = {out} 是家目录或工作区本身，不删。请把 output 改成这本书自己的目录")
+    if Path(cfg.input).resolve().is_relative_to(out):
+        raise SystemExit(f"{cfg_path}：原文 {cfg.input} 在输出目录 {out} 里面，不删（会连原文一起删掉）")
+    if out.is_dir() and not any((out / m).exists() for m in OUTPUT_MARKS) and not any(out.glob("source_*.md")):
+        raise SystemExit(f"{cfg_path}：{out} 里没有 doctrans 生成的文件（{'、'.join(OUTPUT_MARKS)}），不像输出目录，不删")
+
+
 def purge_plan(args, everything=False, mineru=False):
-    """[(路径, 说明)]：要删的东西。原文 PDF 和 glossary/common 永远不动。"""
+    """[(路径, 说明)]：要删的东西。原文 PDF 和 glossary/common 永远不动；输出目录可疑时整个停下（_check_purgeable）。"""
     items = []
     for arg in args:
         for cfg_path in _config_for(arg):
             cfg = config.load(cfg_path)
+            _check_purgeable(cfg, cfg_path)
             if everything:
                 items += [(cfg.output, "输出目录（含成品）"), (Path(cfg_path), "配置")]
                 gl = home() / "glossary" / Path(cfg_path).stem

@@ -1,7 +1,11 @@
 """dt setup 和安装脚本：用假的 MinerU，不联网、不改真实的 MinerU 设置。"""
+import os
 import re
+import stat
 import subprocess
 from pathlib import Path
+
+import pytest
 
 from doctrans import parse, setup_env
 
@@ -71,3 +75,37 @@ def test_font_check_asks_fontconfig_for_the_css_families():
     assert render.system_cjk_family(run=fc({"PingFang SC"}), which=lambda _: "/usr/bin/fc-match") == "PingFang SC"
     assert render.system_cjk_family(run=fc(set()), which=lambda _: "/usr/bin/fc-match") is None
     assert render.system_cjk_family(run=fc({"PingFang SC"}), which=lambda _: None) is None   # 没有 fontconfig
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows 的家目录靠 ACL，不处理")
+def test_setup_makes_the_workspace_and_mineru_home_private(tmp_path, monkeypatch):
+    """工作区和 ~/.mineru 是 755 时，同一台机器上的其他账户能读到书稿、译文和 MinerU 的文档副本：改成 700。"""
+    data, mineru_home = tmp_path / "data", tmp_path / ".mineru"
+    for d in (data, mineru_home / "blobs"):
+        d.mkdir(parents=True)
+    os.chmod(data, 0o755)
+    os.chmod(mineru_home, 0o775)
+    monkeypatch.setattr(parse, "_run", fake_mineru([]))
+    monkeypatch.setattr(parse, "check_listen", lambda: True)
+    lines = []
+    setup_env.setup(data, log=lines.append, run=fake_mineru([]), which=lambda _: "/bin/mineru",
+                    mineru_home=mineru_home)
+    assert stat.S_IMODE(data.stat().st_mode) == 0o700 and stat.S_IMODE(mineru_home.stat().st_mode) == 0o700
+    assert sum("改成 700" in m for m in lines) == 2
+    lines.clear()
+    setup_env.setup(data, log=lines.append, run=fake_mineru([]), which=lambda _: "/bin/mineru",
+                    mineru_home=mineru_home)
+    assert not any("改成 700" in m for m in lines)                     # 已经是 700：不再提
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows 的家目录靠 ACL，不处理")
+def test_doctor_points_out_a_workspace_others_can_read(tmp_path, monkeypatch):
+    from doctrans import cli, config, perms
+    monkeypatch.setenv("DOCTRANS_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr(perms.Path, "home", lambda: tmp_path / "home")
+    (tmp_path / "data").mkdir()
+    os.chmod(tmp_path / "data", 0o750)
+    monkeypatch.setattr("doctrans.parse.check_local_only", lambda mineru: True)
+    monkeypatch.setattr("doctrans.llm.list_models", lambda *a, **kw: ("u", ["qwen4:latest"]))
+    _, lines = cli.env_check(config.Config(input=tmp_path, output=tmp_path))
+    assert any(line.startswith("权限") and "750" in line and "dt setup" in line for line in lines)

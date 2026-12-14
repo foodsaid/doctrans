@@ -68,7 +68,7 @@ def env_check(cfg):
         ok = False
     try:
         check_endpoint(cfg.llm_url, cfg.allow_remote)
-        models_url, names = list_models(cfg.llm_url, key=api_key(cfg.api_key_env))
+        models_url, names = list_models(cfg.llm_url, key=api_key(cfg.api_key_env), allow_remote=cfg.allow_remote)
         found = has_model(cfg.model, names)
         mark = f"{cfg.model} ✓" if found else f"✗ 未找到 {cfg.model}，现有 {names}"
         lines.append(f"模型服务 {models_url} {mark}")
@@ -80,6 +80,12 @@ def env_check(cfg):
         lines.append(f"模型服务 ✗ {e}（Ollama 没启动？）")
         ok = False
     lines += ollama_parallel_hint(cfg)
+    from . import perms
+    from .auto import home
+    for path in perms.private_dirs(home()):
+        mode = perms.exposed(path)
+        if mode is not None:
+            lines.append(f"权限     {path} 是 {mode:o}，同一台机器上的其他账户能读到书稿和译文：执行 dt setup 改成 700")
     proxies = sorted(k for k in os.environ if k.lower() in ("http_proxy", "https_proxy", "all_proxy"))
     if proxies:
         lines.append(f"代理     检测到 {', '.join(proxies)}：doctrans 不走代理，书稿直接发往模型地址 ✓")

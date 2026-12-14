@@ -3,18 +3,20 @@
 #
 # 做的事（每一步都能重复执行）：
 #   1. 检查 uv；macOS 上没有 Pango 时用 Homebrew 安装（先问）
-#   2. 从 GitHub Release 下载 doctrans 安装包和锁定清单，按 SHA256SUMS 校验，
-#      装进独立环境（依赖按哈希安装，--require-hashes），把 dt、doctrans 放到 ~/.local/bin
-#   3. 安装已验证版本的 MinerU；下载它的模型（约 2 GB，先问）
+#   2. 从 GitHub Release 下载 doctrans 安装包和锁定清单，按 SHA256SUMS 校验；装了 gh 并已登录时再校验来源证明
+#      （证明这些文件由本仓库的发布流程构建），装进独立环境（依赖按哈希安装，--require-hashes），把 dt、doctrans 放到 ~/.local/bin
+#   3. 安装已验证版本的 MinerU，它的依赖按 Release 里的锁定清单 requirements-mineru.txt 定版本、按哈希装；下载它的模型（约 2 GB，先问）
 #   4. 本机配置：把 MinerU 锁成本地模式、关遥测，建工作区，检查环境（dt setup，不联网）
 #
 # 只连 GitHub Release、PyPI（uv 装依赖）和 MinerU 的模型下载地址。不改 shell 配置文件，不需要 sudo。
-# 环境变量：DOCTRANS_VERSION（默认下面的版本）、DOCTRANS_PREFIX（安装位置）、DOCTRANS_BIN（命令放哪）。
+# 环境变量：DOCTRANS_VERSION（默认下面的版本）、DOCTRANS_PREFIX（安装位置）、DOCTRANS_BIN（命令放哪）、
+#   DOCTRANS_REQUIRE_ATTESTATION=1（没法校验来源证明时停下，不跳过）。
 set -eu
 
 VERSION="${DOCTRANS_VERSION:-0.12.1}"
-MINERU_VERSION="4.4.4"
-RELEASE="https://github.com/foodsaid/doctrans/releases/download/v$VERSION"
+MINERU_VERSION="4.4.6"
+REPO="foodsaid/doctrans"
+RELEASE="https://github.com/$REPO/releases/download/v$VERSION"
 PREFIX="${DOCTRANS_PREFIX:-$HOME/.local/share/doctrans}"
 BIN="${DOCTRANS_BIN:-$HOME/.local/bin}"
 YES=0
@@ -56,9 +58,34 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 WHEEL="doctrans-$VERSION-py3-none-any.whl"
 for f in "$WHEEL" requirements.txt SHA256SUMS; do
-    curl -fsSL --retry 3 -o "$TMP/$f" "$RELEASE/$f" || fail "下载 $RELEASE/$f 失败"
+    curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$TMP/$f" "$RELEASE/$f" || fail "下载 $RELEASE/$f 失败"
 done
-(cd "$TMP" && grep -E "  ($WHEEL|requirements\.txt)\$" SHA256SUMS | $SUMCHECK) || fail "校验失败：下载的文件和 Release 里的 SHA256SUMS 对不上，已停止"
+FILES="$WHEEL requirements.txt"
+# MinerU 的锁定清单从 0.13.0 起随 Release 发布；更早的版本没有，MinerU 按原来的方式安装
+if curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$TMP/requirements-mineru.txt" "$RELEASE/requirements-mineru.txt" 2>/dev/null; then
+    FILES="$FILES requirements-mineru.txt"
+else
+    rm -f "$TMP/requirements-mineru.txt"
+fi
+# shellcheck disable=SC2086  # FILES 是空格分隔的文件名列表，要拆开
+PATTERN="$(printf '%s\n' $FILES | sed 's/\./\\./g' | paste -sd '|' -)"
+# shellcheck disable=SC2086
+# 每个文件都要在 SHA256SUMS 里：只校验到其中一部分时 sha256sum 也会成功
+[ "$(grep -cE "  ($PATTERN)\$" "$TMP/SHA256SUMS")" = "$(printf '%s\n' $FILES | wc -l | tr -d ' ')" ] \
+    || fail "SHA256SUMS 里缺少 $FILES 中某个文件的校验值，已停止"
+(cd "$TMP" && grep -E "  ($PATTERN)\$" SHA256SUMS | $SUMCHECK) || fail "校验失败：下载的文件和 Release 里的 SHA256SUMS 对不上，已停止"
+# 来源证明：SHA256SUMS 和安装包来自同一个 Release，只防传输出错；来源证明由 GitHub 签发，Release 被替换也能发现
+if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
+    for f in $FILES; do
+        gh attestation verify "$TMP/$f" --repo "$REPO" --signer-workflow "$REPO/.github/workflows/release.yml" >/dev/null \
+            || fail "来源证明校验失败：$f 不是本仓库的发布流程构建的，已停止"
+    done
+    echo "来源证明 ✓（$FILES 由 $REPO 的发布流程构建）"
+elif [ "${DOCTRANS_REQUIRE_ATTESTATION:-}" = 1 ]; then
+    fail "要求校验来源证明（DOCTRANS_REQUIRE_ATTESTATION=1），但没装 gh 或没登录（gh auth login）"
+else
+    echo "跳过来源证明校验（没装 GitHub CLI 或没登录）。想校验：装 gh、gh auth login 后重新执行本脚本"
+fi
 rm -rf "$PREFIX/venv"
 mkdir -p "$PREFIX" "$BIN"
 uv venv --quiet --python 3.12 "$PREFIX/venv"
@@ -73,7 +100,14 @@ current="$(mineru --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | he
 if [ "$current" = "$MINERU_VERSION" ]; then
     echo "MinerU $current 已安装 ✓"
 else
-    uv tool install --quiet --force --python 3.12 "mineru==$MINERU_VERSION"
+    if [ -f "$TMP/requirements-mineru.txt" ]; then
+        # uv tool 不校验约束文件里的哈希：先按锁定清单定好每个依赖的版本装上，再按哈希重装一遍（对不上就停）
+        uv tool install --quiet --force --python 3.12 -c "$TMP/requirements-mineru.txt" "mineru==$MINERU_VERSION"
+        uv pip install --quiet --python "$(uv tool dir)/mineru/bin/python" --require-hashes --reinstall \
+            -r "$TMP/requirements-mineru.txt" || fail "MinerU 的依赖和锁定清单的哈希对不上，已停止"
+    else
+        uv tool install --quiet --force --python 3.12 "mineru==$MINERU_VERSION"
+    fi
 fi
 TOOL_BIN="$(uv tool dir --bin 2>/dev/null || echo "$HOME/.local/bin")"
 PATH="$BIN:$TOOL_BIN:$PATH"

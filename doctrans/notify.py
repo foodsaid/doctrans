@@ -8,6 +8,7 @@
 通知内容只有书的文件名和状态，不含正文。
 """
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -22,8 +23,12 @@ def _is_wsl():
         return False
 
 
+PS_QUOTES = "'\u2018\u2019\u201a\u201b"  # PowerShell 把弯引号 ‘ ’ ‚ ‛ 也当单引号：文件名里的 ’ 能提前结束字符串
+
+
 def _ps_quote(text):
-    return "'" + text.replace("'", "''") + "'"
+    """PowerShell 单引号字符串字面量：每种单引号都写两遍。书的文件名来自外面，不能让它变成命令。"""
+    return "'" + re.sub(f"([{PS_QUOTES}])", r"\1\1", text) + "'"
 
 
 def _desktop(title, body):
