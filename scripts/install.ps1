@@ -3,9 +3,11 @@
 #
 # 做的事（每一步都能重复执行）：
 #   1. 检查 uv；没有 Pango 时用 winget 装 MSYS2 再装 Pango（先问），并把 WEASYPRINT_DLL_DIRECTORIES 写进用户环境变量
-#   2. 从 GitHub Release 下载 doctrans 安装包和锁定清单，按 SHA256SUMS 校验，
-#      装进独立环境（依赖按哈希安装，--require-hashes），把 dt、doctrans 放到 %USERPROFILE%\.local\bin
-#   3. 安装已验证版本的 MinerU；下载它的模型（约 2 GB，先问）
+#   2. 从 GitHub Release 下载 doctrans 安装包和锁定清单，按 SHA256SUMS 校验；装了 gh 并已登录时再校验来源证明
+#      （证明这些文件由本仓库的发布流程构建），装进独立环境（依赖按哈希安装，--require-hashes），把 dt、doctrans 放到 %USERPROFILE%\.local\bin
+#   3. 安装已验证版本的 MinerU，它的依赖按 Release 里的锁定清单 requirements-mineru.txt 定版本、按哈希装；下载它的模型（约 2 GB，先问）
+#
+# 环境变量 DOCTRANS_REQUIRE_ATTESTATION=1：没法校验来源证明时停下，不跳过。
 #   4. 本机配置：把 MinerU 锁成本地模式、关遥测，建工作区，检查环境（dt setup，不联网）
 #
 # 只连 GitHub Release、PyPI（uv 装依赖）、MSYS2 镜像和 MinerU 的模型下载地址。不需要管理员权限。
@@ -13,8 +15,9 @@ param([switch]$Yes)
 $ErrorActionPreference = "Stop"
 
 $Version = if ($env:DOCTRANS_VERSION) { $env:DOCTRANS_VERSION } else { "0.12.1" }
-$MineruVersion = "4.4.4"
-$Release = "https://github.com/foodsaid/doctrans/releases/download/v$Version"
+$MineruVersion = "4.4.6"
+$Repo = "foodsaid/doctrans"
+$Release = "https://github.com/$Repo/releases/download/v$Version"
 $Prefix = if ($env:DOCTRANS_PREFIX) { $env:DOCTRANS_PREFIX } else { Join-Path $env:LOCALAPPDATA "doctrans" }
 $Bin = if ($env:DOCTRANS_BIN) { $env:DOCTRANS_BIN } else { Join-Path $env:USERPROFILE ".local\bin" }
 $PangoDir = "C:\msys64\mingw64\bin"
@@ -51,15 +54,41 @@ try {
     foreach ($f in @($Wheel, "requirements.txt", "SHA256SUMS")) {
         Invoke-WebRequest -UseBasicParsing -Uri "$Release/$f" -OutFile (Join-Path $Tmp $f)
     }
+    $Files = @($Wheel, "requirements.txt")
+    try {  # MinerU 的锁定清单从 0.13.0 起随 Release 发布；更早的版本没有，MinerU 按原来的方式安装
+        Invoke-WebRequest -UseBasicParsing -Uri "$Release/requirements-mineru.txt" -OutFile (Join-Path $Tmp "requirements-mineru.txt")
+        $Files += "requirements-mineru.txt"
+    } catch { }
     $sums = @{}
     foreach ($line in Get-Content (Join-Path $Tmp "SHA256SUMS")) {
         $hash, $name = $line -split '\s+', 2
         $sums[$name.Trim()] = $hash.ToLower()
     }
-    foreach ($f in @($Wheel, "requirements.txt")) {
+    foreach ($f in $Files) {
         $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $Tmp $f)).Hash.ToLower()
         if ($sums[$f] -ne $actual) { Fail "校验失败：$f 和 Release 里的 SHA256SUMS 对不上，已停止" }
         Write-Host "${f}: OK"
+    }
+    # 来源证明：SHA256SUMS 和安装包来自同一个 Release，只防传输出错；来源证明由 GitHub 签发，Release 被替换也能发现
+    $GhReady = $false
+    if (Get-Command gh -ErrorAction SilentlyContinue) {
+        gh auth status *> $null
+        $GhReady = ($LASTEXITCODE -eq 0)
+    }
+    if ($GhReady) {
+        foreach ($f in $Files) {
+            gh attestation verify (Join-Path $Tmp $f) --repo $Repo --signer-workflow "$Repo/.github/workflows/release.yml" *> $null
+            if ($LASTEXITCODE -ne 0) { Fail "来源证明校验失败：$f 不是本仓库的发布流程构建的，已停止" }
+        }
+        Write-Host "来源证明 ✓（$($Files -join ', ') 由 $Repo 的发布流程构建）"
+    } elseif ($env:DOCTRANS_REQUIRE_ATTESTATION -eq "1") {
+        Fail "要求校验来源证明（DOCTRANS_REQUIRE_ATTESTATION=1），但没装 gh 或没登录（gh auth login）"
+    } else {
+        Write-Host "跳过来源证明校验（没装 GitHub CLI 或没登录）。想校验：装 gh、gh auth login 后重新执行本脚本"
+    }
+    $MineruLock = $null
+    if ($Files -contains "requirements-mineru.txt") {  # 第 3 步还要用：临时目录在这一步结束时删掉
+        $MineruLock = Join-Path $Prefix "requirements-mineru.txt"
     }
     $Venv = Join-Path $Prefix "venv"
     if (Test-Path $Venv) { Remove-Item -Recurse -Force $Venv }
@@ -69,6 +98,7 @@ try {
     uv pip install --quiet --python $Py --require-hashes -r (Join-Path $Tmp "requirements.txt")
     uv pip install --quiet --python $Py --no-deps (Join-Path $Tmp $Wheel)
     if ($LASTEXITCODE -ne 0) { Fail "doctrans 没装上" }
+    if ($MineruLock) { Copy-Item (Join-Path $Tmp "requirements-mineru.txt") $MineruLock -Force }
 } finally {
     Remove-Item -Recurse -Force $Tmp -ErrorAction SilentlyContinue
 }
@@ -90,7 +120,15 @@ if (Get-Command mineru -ErrorAction SilentlyContinue) {
 if ($current -eq $MineruVersion) {
     Write-Host "MinerU $current 已安装 ✓"
 } else {
-    uv tool install --quiet --force --python 3.12 "mineru==$MineruVersion"
+    if ($MineruLock) {
+        # uv tool 不校验约束文件里的哈希：先按锁定清单定好每个依赖的版本装上，再按哈希重装一遍（对不上就停）
+        uv tool install --quiet --force --python 3.12 -c $MineruLock "mineru==$MineruVersion"
+        $ToolPy = Join-Path (uv tool dir) "mineru\Scripts\python.exe"
+        uv pip install --quiet --python $ToolPy --require-hashes --reinstall -r $MineruLock
+        if ($LASTEXITCODE -ne 0) { Fail "MinerU 的依赖和锁定清单的哈希对不上，已停止" }
+    } else {
+        uv tool install --quiet --force --python 3.12 "mineru==$MineruVersion"
+    }
     uv tool update-shell | Out-Null
 }
 $ToolBin = (uv tool dir --bin)

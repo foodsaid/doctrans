@@ -210,3 +210,5 @@ jobs:
         run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/mineru.txt" --no-deps --disable-pip
       - name: 容器的锁定清单
         run: uvx pip-audit@2.10.1 -r docker/requirements-mineru.txt --no-deps --disable-pip
+      - name: 本机安装用的锁定清单（随 Release 发布，一键安装脚本按它装 MinerU）
+        run: uvx pip-audit@2.10.1 -r requirements-mineru.txt --no-deps --disable-pip

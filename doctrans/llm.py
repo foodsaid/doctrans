@@ -50,12 +50,61 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         raise urllib.error.HTTPError(req.full_url, code, f"模型服务要求重定向到 {newurl}，已拒绝", headers, fp)
 
 
+def _check_peer(sock, host):
+    """连上之后再看一次对方的真实地址：check_endpoint 解析时是私网、真正连接时 DNS 却给了公网地址（DNS 重绑定、
+    解析结果中途变了）也拦得住。"""
+    peer = ipaddress.ip_address(sock.getpeername()[0].split("%")[0])
+    if getattr(peer, "ipv4_mapped", None):
+        peer = peer.ipv4_mapped
+    if peer.is_global:
+        sock.close()
+        raise RemoteNotAllowed(f"模型地址 {host} 实际连到了公网地址 {peer}，已断开（没有发送任何内容）。"
+                               "确需使用公网服务时，在配置的 [llm] 里设 allow_remote = true")
+
+
+def _local_only(base):
+    class Connection(base):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            connect = self._create_connection
+
+            def checked(*a, **kw):
+                sock = connect(*a, **kw)
+                _check_peer(sock, self.host)
+                return sock
+            self._create_connection = checked
+    return Connection
+
+
+_LocalHTTP, _LocalHTTPS = _local_only(http.client.HTTPConnection), _local_only(http.client.HTTPSConnection)
+
+
+class _LocalHTTPHandler(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_LocalHTTP, req)
+
+
+class _LocalHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_LocalHTTPS, req, context=self._context)
+
+
 # 不读 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY：书稿只直接发往配置的地址
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+_local_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect(),
+                                            _LocalHTTPHandler(), _LocalHTTPSHandler())
 
 
 def urlopen(req, timeout):
-    return _opener.open(req, timeout=timeout)
+    """请求带 allow_remote = True 属性时才可能连到公网地址；默认连上后核对对方地址（见 _check_peer）。"""
+    opener = _opener if getattr(req, "allow_remote", False) else _local_opener
+    return opener.open(req, timeout=timeout)
+
+
+def _request(url, allow_remote, **kw):
+    req = urllib.request.Request(url, **kw)
+    req.allow_remote = allow_remote
+    return req
 
 
 def api_key(env_name):
@@ -100,11 +149,11 @@ def check_endpoint(url, allow_remote=False):
             "确需使用公网服务时，在配置的 [llm] 里设 allow_remote = true")
 
 
-def list_models(chat_url, timeout=5, key=None):
+def list_models(chat_url, timeout=5, key=None, allow_remote=False):
     """模型服务上已有的模型名（环境检查用）。返回 (查询地址, 名字列表)，连不上或回复不对时抛 OSError。"""
     models_url = chat_url.split("/v1/")[0] + "/v1/models"
     try:
-        with urlopen(urllib.request.Request(models_url, headers=_headers(key)), timeout=timeout) as r:
+        with urlopen(_request(models_url, allow_remote, headers=_headers(key)), timeout=timeout) as r:
             return models_url, [m["id"] for m in json.load(r)["data"]]
     except (ValueError, KeyError, TypeError) as e:
         raise OSError(f"{models_url} 的回复不是模型列表（{type(e).__name__}），地址是否指向了别的服务或代理？") from e
@@ -169,7 +218,7 @@ def chat(url, model, system, user, timeout=900, allow_remote=False, key=None, lo
     data = json.dumps(body).encode()
     waited, delay = 0, 10
     while True:
-        req = urllib.request.Request(url, data=data, headers=_headers(key, json_body=True))
+        req = _request(url, allow_remote, data=data, headers=_headers(key, json_body=True))
         try:
             return _post(url, model, req, timeout, strict_length=bool(limit))
         except (ModelUnavailable, RequestRejected):

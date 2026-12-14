@@ -55,12 +55,12 @@ def test_ollama_model_without_tag_means_latest():
 def test_setup_writes_a_template_once_listing_the_chat_models(tmp_path):
     path = tmp_path / "doctrans.toml"
     names = ["coai-embed:latest", "qwen4:latest", "qwen3.8:27b"]
-    assert setup_env.write_defaults(path, config.Config(input=tmp_path, output=tmp_path), lambda url, key=None: (url, names))
+    assert setup_env.write_defaults(path, config.Config(input=tmp_path, output=tmp_path), lambda url, key=None, allow_remote=False: (url, names))
     text = path.read_text(encoding="utf-8")
     assert 'model = "qwen4"' in text and "qwen4:latest、qwen3.8:27b" in text and "coai-embed" not in text
     assert config.machine(path).model == "qwen4"                                # 模板本身能被读进来
     path.write_text('[llm]\nmodel = "qwen4"\n', encoding="utf-8")
-    assert not setup_env.write_defaults(path, config.machine(path), lambda url, key=None: (url, names))
+    assert not setup_env.write_defaults(path, config.machine(path), lambda url, key=None, allow_remote=False: (url, names))
     assert path.read_text(encoding="utf-8") == '[llm]\nmodel = "qwen4"\n'            # 已有的不动
 
 

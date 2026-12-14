@@ -806,3 +806,46 @@ def test_qa_reports_words_split_between_chinese_and_latin_letters():
     assert qa.split_words(blocks, zh) == [("格utenberg", "Gutenberg")]
     assert qa.split_words(["Das ist iOS und eBay."], ["这是 iOS 和 eBay。"]) == []
     assert qa.split_words(["Visit the Gutenberg site."], ["访问古腾堡utenberg网站。"]) == [("堡utenberg", "Gutenberg")]
+
+
+def test_windows_background_job_gets_a_hidden_console(tmp_path, monkeypatch, capsys):
+    """Windows 上后台任务不能用 DETACHED_PROCESS：它再启动的 mineru.exe、powershell 每个都会弹出一个终端窗口
+    （本机实测）。要用 CREATE_NO_WINDOW，子进程共用一个看不见的控制台。"""
+    pdf = tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF")
+    monkeypatch.setattr(auto, "plan", lambda args: ([pdf], []))
+    monkeypatch.setattr(auto, "running", lambda: None)
+    monkeypatch.setattr(auto, "find_config", lambda p: None)
+    monkeypatch.setattr(auto, "home", lambda: tmp_path)
+    monkeypatch.setattr(auto.config, "machine", lambda: None)
+    monkeypatch.setattr("doctrans.cli.env_check", lambda cfg: (True, []))
+    monkeypatch.setattr(auto.os, "name", "nt")
+    monkeypatch.setattr(auto.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    monkeypatch.setattr(auto.subprocess, "CREATE_NEW_PROCESS_GROUP", 0x200, raising=False)
+    monkeypatch.setattr(auto.subprocess, "DETACHED_PROCESS", 0x8, raising=False)
+    seen = {}
+    monkeypatch.setattr(auto.subprocess, "Popen", lambda cmd, **kw: seen.update(kw))
+    auto.start([str(pdf)])
+    assert seen["creationflags"] == 0x08000000 | 0x200
+
+
+@pytest.mark.parametrize("output", ["..", "../..", "../work", "../inbox", "~"])
+def test_purge_refuses_outputs_that_are_not_a_book_directory(tmp_path, monkeypatch, output):
+    """手改的配置把 output 指到工作区、家目录或放原文的目录时，dt purge --all --yes 不能把它们删掉。"""
+    pdf, out, blobs = _purge_workspace(tmp_path, monkeypatch)
+    target = str(tmp_path / "userhome") if output == "~" else output
+    (tmp_path / "configs" / "Book.toml").write_text(f'input = "../inbox/Book.pdf"\noutput = "{target}"\n', encoding="utf-8")
+    with pytest.raises(SystemExit, match="不删"):
+        auto.purge(["Book"], everything=True, yes=True)
+    assert pdf.exists() and out.exists() and (tmp_path / "configs").exists()
+
+
+def test_purge_refuses_a_directory_without_doctrans_files(tmp_path, monkeypatch):
+    pdf, out, blobs = _purge_workspace(tmp_path, monkeypatch)
+    other = tmp_path / "photos"
+    other.mkdir()
+    (other / "a.jpg").write_bytes(b"x")
+    (tmp_path / "configs" / "Book.toml").write_text(f'input = "../inbox/Book.pdf"\noutput = "{other}"\n', encoding="utf-8")
+    with pytest.raises(SystemExit, match="不像输出目录"):
+        auto.purge(["Book"], yes=True)
+    assert (other / "a.jpg").exists()

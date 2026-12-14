@@ -544,12 +544,12 @@ distro==1.9.0 \
     --hash=sha256:2fa77c6fd8940f116ee1d6b94a2f90b13b5ea8d019b98bc8bafdcabcdd9bdbed \
     --hash=sha256:7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2
     # via openai
-docvortex==0.8.7 \
-    --hash=sha256:2ad6c06411fee968c78e68c665953f2c5ba7de1f5eb2679ac22fdc35277085f2 \
-    --hash=sha256:4df0564c8a141d8c9288561ae0aa247c9487e0254bb004389ff010b04e314597 \
-    --hash=sha256:4f7e8eff7b6fd028b14fd358a02fd20721a9ed7b7d6734dbede4080dde03910b \
-    --hash=sha256:b001a49fe4271ba0ac572a680b65d0207e66bc4bc84fb7ec20b55c5129e8f7b5 \
-    --hash=sha256:c468c3cec9aea3fa34caf6e47a9c6abcff309e602e889a066a1c3252d52e255d
+docvortex==0.8.8 \
+    --hash=sha256:13b62e9be5199312295c10b8e952b74737828490d58f5d2079a183c50e63fafe \
+    --hash=sha256:7fcc60a8424fb8407a93fab233ca0672c99f8bc78295e1d2957c1ddf985bc3d5 \
+    --hash=sha256:9123d1bf7bcfdfcb0599b58e371993ea66ee5e942f4ab2613585bd693439086e \
+    --hash=sha256:99f3aa841dcaea5d0878fa554f079f00a59d5e62bf418745515b804dbf19c1e9 \
+    --hash=sha256:a32a57f1711e2eed5989778ad1d5c302fc0da0762f2dfe90e0874ef2a51e8647
     # via mineru
 et-xmlfile==2.0.0 \
     --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa \
@@ -1221,8 +1221,8 @@ metafile-render==0.4.2 \
     --hash=sha256:a52b5100c253f59d5effdf9cdcd9d95c95b7db84775e767ad1ad3aee293b6115 \
     --hash=sha256:f2b5bf91e4a995b357da308f09fa838efe4aaf856fa95af18aaab4d089cc4593
     # via docvortex
-mineru==4.4.4 \
-    --hash=sha256:84d64ce653c5dd5ca7bdad4ca9f280fe3912d29117bac1da9a30c81d6a65e20a
+mineru==4.4.6 \
+    --hash=sha256:d2a19786738fc8c5adb14e600ad84c38cd13c0443daa8a94b4f97a7adfc8f855
 mineru-llama-cpp==0.2.3 \
     --hash=sha256:4995b11f02264c6065c92e15515b674c2f012980c3a6d6ababcef76bc850441f \
     --hash=sha256:56178fe149cfad776230ee110a6a17edee6ffb27a89472c59968608f8863dbdb \

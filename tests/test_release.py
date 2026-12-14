@@ -46,6 +46,19 @@ def test_every_documented_mineru_install_uses_the_verified_version():
     deps = (ROOT / "docs" / "dependencies.md").read_text(encoding="utf-8")
     verified = re.search(r"当前已验证版本为 ([0-9][0-9.]*[0-9])", deps).group(1)
     for name in ("README.md", "README.zh-CN.md", "docs/manual.md", "docs/dependencies.md", "skill/SKILL.md",
-                 "docker/requirements-mineru.txt"):
+                 "docker/requirements-mineru.txt", "requirements-mineru.txt"):
         for version in re.findall(r"mineru==([0-9][0-9.]*[0-9])", (ROOT / name).read_text(encoding="utf-8")):
             assert version == verified, f"{name} 里写的是 mineru=={version}，已验证版本是 {verified}"
+
+
+def test_release_ships_the_mineru_lockfile_the_install_scripts_use():
+    """一键安装脚本从 Release 下载 requirements-mineru.txt 按哈希装 MinerU：发布流程要把它放进产物，
+    它才会进 SHA256SUMS 和来源证明。"""
+    workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+    assert re.search(r"cp requirements\.txt requirements-mineru\.txt dist/", workflow)
+    lock = (ROOT / "requirements-mineru.txt").read_text(encoding="utf-8")
+    assert "--hash=sha256:" in lock and "onnxruntime-directml" in lock and "sys_platform == 'darwin'" in lock  # 三个平台都在
+    for script in ("scripts/install.sh", "scripts/install.ps1"):
+        text = (ROOT / script).read_text(encoding="utf-8-sig")
+        assert "requirements-mineru.txt" in text and "--require-hashes --reinstall" in text
+        assert "gh attestation verify" in text and "release.yml" in text

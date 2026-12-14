@@ -1,12 +1,13 @@
 """守护测试：把项目的隐私承诺写成自动检查。这些测试失败，说明改动破坏了「数据不出本机」。
 改这个文件需要代码负责人批准（见 .github/CODEOWNERS）。"""
 import ast
+import http.client
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from doctrans import parse
+from doctrans import llm, parse
 
 
 PACKAGE = Path(parse.__file__).parent
@@ -279,3 +280,48 @@ def test_settings_are_read_from_localized_output_but_only_by_exact_key():
     assert parse.setting("parse_server.local.mode = managed  [override]", "parse_server.local.mode") == "managed"
     assert parse.setting("上次状态(laststate): disabled", "state") is None                  # 键名要完全一致
     assert parse.setting("note: state: disabled", "state") is None
+
+
+def test_connection_to_a_public_address_is_cut_before_anything_is_sent(monkeypatch):
+    """check_endpoint 解析时是私网，真正连接时 DNS 给了公网地址（DNS 重绑定）：连上后核对对方地址，断开、不发内容。"""
+    sent = []
+
+    class Sock:
+        def getpeername(self):
+            return ("93.184.216.34", 80)
+
+        def sendall(self, data):
+            sent.append(data)
+
+        def close(self):
+            pass
+
+        def settimeout(self, t):
+            pass
+
+        def setsockopt(self, *a):
+            pass
+
+    monkeypatch.setattr(http.client.socket, "create_connection", lambda *a, **kw: Sock())
+    req = llm._request("http://gpu.lan:11434/v1/chat/completions", False, data=b"{}")
+    with pytest.raises(llm.RemoteNotAllowed, match="公网地址 93.184.216.34"):
+        llm.urlopen(req, timeout=5)
+    assert sent == []
+
+
+def test_private_and_mapped_peers_pass_the_connection_check():
+    for addr in ("127.0.0.1", "192.168.1.50", "100.100.1.2", "::1", "::ffff:10.0.0.2", "fd00::5"):
+        llm._check_peer(type("S", (), {"getpeername": lambda self, a=addr: (a, 1), "close": lambda self: None})(), "h")
+    with pytest.raises(llm.RemoteNotAllowed):
+        llm._check_peer(type("S", (), {"getpeername": lambda self: ("::ffff:8.8.8.8", 1), "close": lambda self: None})(), "h")
+
+
+
+def test_book_names_cannot_break_out_of_the_powershell_notification():
+    """PowerShell 把 ‘ ’ ‚ ‛ 也当单引号。以前只转义 '，文件名「Guide’; 命令; #.pdf」会在完成通知里执行命令（本机实测）。"""
+    from doctrans import notify
+    for q in "'‘’‚‛":
+        lit = notify._ps_quote(f"Guide{q}; Write-Output INJECTED; #.pdf")
+        body = lit[1:-1]
+        assert lit[0] == lit[-1] == "'" and body.count(q) == 2 and q + q in body
+    assert notify._ps_quote("a’b") == "'a’’b'"

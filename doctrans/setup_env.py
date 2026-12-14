@@ -7,9 +7,9 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import parse
+from . import parse, perms
 
-MINERU_VERSION = "4.4.4"  # 已验证的 MinerU 版本，和 docs/dependencies.md 第 2 节一致
+MINERU_VERSION = "4.4.6"  # 已验证的 MinerU 版本，和 docs/dependencies.md 第 2 节一致
 WORKSPACE = ("inbox", "configs", "glossary/common", "work")
 
 
@@ -44,6 +44,10 @@ def setup(home, mineru="mineru", log=print, run=subprocess.run, which=shutil.whi
     for sub in WORKSPACE:
         (home / sub).mkdir(parents=True, exist_ok=True)
     log(f"工作区   {home}（inbox、configs、glossary/common、work）✓")
+    for path in (home, mineru_home or Path.home() / ".mineru"):
+        was = perms.lock_down(path)
+        if was is not None:
+            log(f"权限     {path} 原来是 {was:o}，同一台机器上的其他账户能读到书稿和译文：改成 700（只有本人能访问）✓")
 
     if not which(mineru):
         log("MinerU   ✗ 没找到")
@@ -54,7 +58,7 @@ def setup(home, mineru="mineru", log=print, run=subprocess.run, which=shutil.whi
             log(f"MinerU   版本 {version or '读不出'}，已验证的是 {MINERU_VERSION}")
             todo.append(f"换成已验证版本：uv tool install --force --python 3.12 mineru=={MINERU_VERSION}")
         mineru_home = mineru_home or Path.home() / ".mineru"
-        mineru_home.mkdir(exist_ok=True)
+        mineru_home.mkdir(mode=perms.PRIVATE, exist_ok=True)
         try:  # 设置写在 MinerU 自己的配置里，本地服务要在运行；从 ~/.mineru 启动，文档副本不落到别处
             parse._run([mineru, "server", "start"], parse.QUICK, cwd=mineru_home)
             parse._run([mineru, "config", "set", "parse_server.local.mode", "managed"], parse.QUICK, check=True)
@@ -117,7 +121,7 @@ def write_defaults(path, cfg, list_models=None):
     if list_models is None:
         from .llm import list_models
     try:
-        _, names = list_models(cfg.llm_url, key=api_key(cfg.api_key_env))
+        _, names = list_models(cfg.llm_url, key=api_key(cfg.api_key_env), allow_remote=cfg.allow_remote)
     except Exception:  # 连不上模型服务时照样写模板，模型名用代码默认值
         names = []
     chat = [n for n in names if not is_embedding(n)]
