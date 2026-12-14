@@ -285,12 +285,23 @@ WSL 里的 MinerU 只能用 CPU 解析：它在 Linux 上靠 WebGPU / Vulkan 用
 
 翻译耗时两边一样（都是 WSL 里的 Ollama 走 CUDA），差别全在解析。有文字层的电子书解析本来就快，换不换差别不大；**扫描件、公式和表格多的书才值得换到 Windows 本机跑**。
 
+**有文字层的整本书**（2026-12-14，同一台机器，MinerU 4.4.6 用 DirectML，doctrans 0.12.2）：一本 452 页的英文认证指南（PDF，有文字层，截图和表格多），跳过原书目录和书后索引后解析 441 页、5182 段：
+
+| 阶段 | 耗时 |
+|---|---|
+| 解析 441 页（显卡） | 13 分 34 秒（约 1.8 秒一页） |
+| 翻译 4717 段（`qwen4`，WSL 里的 Ollama） | 50 分钟 |
+| 排版（中文版 387 页、对照版 629 页） | 34 秒 |
+| 合计（含从索引生成 140 条术语） | 约 66 分钟 |
+
+这本书在 WSL 里用 CPU 只解析了 8 分钟就改到 Windows 本机跑了，没有完整的 CPU 对比数据。整本书的耗时大头是翻译，显卡解析省下的是前面那段等待。
+
 **为什么这样调整：**
 
 - **不在 WSL 里折腾显卡**：MinerU 4.4 在 Linux 上只支持 WebGPU / Vulkan，不支持 CUDA；WSL 里的 WebGPU 只能看到微软的虚拟显卡，也没有把 Vulkan 转到 DirectX 的驱动，硬配也是 CPU。Windows 版 MinerU 自带 DirectML，装好即用。
 - **只把解析搬到 Windows，Ollama 不动**：Ollama 在 WSL 里已经用 CUDA，Windows 本机连 `http://localhost:11434` 就能用，配置不用改，两边共用一套模型。
 - **MSYS2 装 Pango**：WeasyPrint 排版要 Pango，Windows 上没有，用 MSYS2 装并用 `WEASYPRINT_DLL_DIRECTORIES` 指过去（和 CI 的 Windows 测试同一做法）。
-- **固定 MinerU 版本、拷模型**：和 WSL 同为 4.4.4，解析结果一致；模型直接拷，不用重下 2 GB。
+- **固定 MinerU 版本、拷模型**：和 WSL 同为 4.4.6（两边都按 `requirements-mineru.txt` 锁定安装），解析结果一致；模型直接拷，不用重下 2 GB。
 - **强制 MinerU 英文输出**：中文系统上 MinerU 默认输出中文，doctrans 以前会读不出隐私设置而拒绝运行；现在 doctrans 调用时自动设 `MINERU_LANG=en`，不用手动处理（macOS 中文系统同理）。
 
 翻译用的 Ollama 走 CUDA，WSL 里本来就用显卡，不用动；Windows 本机的 doctrans 用 `http://localhost:11434` 就能连到 WSL 里的 Ollama。
