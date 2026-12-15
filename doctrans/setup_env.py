@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from . import parse, perms
+from .pango import homebrew_libraries
 
 MINERU_VERSION = "4.4.6"  # 已验证的 MinerU 版本，和 docs/dependencies.md 第 2 节一致
 WORKSPACE = ("inbox", "configs", "glossary/common", "work")
@@ -76,7 +77,8 @@ def setup(home, mineru="mineru", log=print, run=subprocess.run, which=shutil.whi
             todo.append("下载 MinerU 的模型：mineru-kit models download --tier standard（或第一次解析时自动下载）")
 
     try:
-        importlib.import_module("weasyprint")
+        with homebrew_libraries():
+            importlib.import_module("weasyprint")
         log("排版库   WeasyPrint 和 Pango 可用 ✓")
     except (ImportError, OSError) as e:
         log(f"排版库   ✗ {str(e).splitlines()[0][:120]}")

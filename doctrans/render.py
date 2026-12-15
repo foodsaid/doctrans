@@ -14,10 +14,13 @@ from string import Template
 from urllib.parse import unquote, urlsplit
 
 import markdown
-from weasyprint import HTML
-from weasyprint.urls import URLFetcher
 
 from .mathtext import CODE, inline_math
+from .pango import homebrew_libraries
+
+with homebrew_libraries():  # macOS：Homebrew 的 Pango 不在默认查找路径里
+    from weasyprint import HTML
+    from weasyprint.urls import URLFetcher
 
 CSS = Template((Path(__file__).parent / "book.css").read_text(encoding="utf-8"))
 

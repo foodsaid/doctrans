@@ -5,7 +5,7 @@ name: macOS 全新安装
 
 on:
   pull_request:
-    paths: [scripts/install.sh, scripts/fresh_install_check.py, .github/workflows/fresh-mac.yml]
+    paths: [doctrans/pango.py, doctrans/setup_env.py, scripts/install.sh, scripts/fresh_install_check.py, .github/workflows/fresh-mac.yml]
   schedule:
     - cron: "0 4 1 * *"
   workflow_dispatch:
@@ -29,5 +29,8 @@ jobs:
         run: |
           version=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
           DOCTRANS_VERSION="${version#v}" sh scripts/install.sh --yes
+      - name: PR 里换成本次提交的 doctrans（安装脚本装的是已发布的版本）
+        if: github.event_name == 'pull_request'
+        run: uv pip install --python ~/.local/share/doctrans/venv/bin/python --no-deps --reinstall-package doctrans .
       - name: 合成 PDF 全流程
         run: ~/.local/share/doctrans/venv/bin/python scripts/fresh_install_check.py ~/.local/bin/dt

@@ -35,6 +35,7 @@
 
 ### 修复
 
+- 新装的 Apple 芯片 Mac 上，Pango 已经用 Homebrew 装好，排版仍报 `cannot load library 'libgobject-2.0-0'`：uv 装的 Python 不查 `/opt/homebrew/lib`，现在自动补上。
 - EPUB 的图注不再出现两遍：图片的 alt 文字和带编号的图注是同一句时只留图注；行内小图标的「inline image」字样也去掉。
 - `dt purge --mineru` 同时清理 MinerU 导出图片时留下的副本（`~/.mineru/doclib/temp/read-assets`），以前只清 `blobs`。
 - 只有一条「目录」书签的 PDF，`inspect` 把目录的范围算到全书最后一页，整本书被跳过，流程还显示「完成」「漏译 0」。现在目录书签后面没有别的书签，或范围大得不合理（超过 30 页，或超过全书 10% 且多于 10 页）时，改为逐页看内容，到第一页不像目录的地方为止；行首是章节编号、行尾没有页码的目录也认。用 24 本真实 PDF 对照，只有出问题的那本结果变了。
