@@ -1,7 +1,7 @@
 """装好之后的全流程冒烟检查：生成一份合成 PDF，用本机真实的 MinerU 解析，由脚本自带的假模型服务「翻译」，排出中文 PDF。
 不需要 Ollama 和显卡，不接触任何真实文档，只连 127.0.0.1。用装好的 doctrans 环境里的 Python 执行：
     ~/.local/share/doctrans/venv/bin/python scripts/fresh_install_check.py <dt 命令的路径>
-CI 用它在干净的 macOS 运行机上验证一键安装（.github/workflows/fresh-mac.yml）。"""
+CI 用它在干净的 macOS、Windows 运行机上验证一键安装（.github/workflows/fresh-install.yml）。"""
 import http.server
 import json
 import os
@@ -61,7 +61,7 @@ def make_book(path):
 def main(dt):
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         home = Path(tmp)
         env = {**os.environ, "DOCTRANS_HOME": tmp, "DOCTRANS_NOTIFY": "off", "PYTHONUTF8": "1",
                "DOCTRANS_LLM_URL": f"http://127.0.0.1:{server.server_port}/v1/chat/completions"}

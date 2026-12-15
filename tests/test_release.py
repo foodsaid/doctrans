@@ -55,7 +55,7 @@ def test_release_ships_the_mineru_lockfile_the_install_scripts_use():
     """一键安装脚本从 Release 下载 requirements-mineru.txt 按哈希装 MinerU：发布流程要把它放进产物，
     它才会进 SHA256SUMS 和来源证明。"""
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    assert re.search(r"cp requirements\.txt requirements-mineru\.txt dist/", workflow)
+    assert re.search(r"cp requirements\.txt requirements-mineru\.txt scripts/install\.sh scripts/install\.ps1 dist/", workflow)
     lock = (ROOT / "requirements-mineru.txt").read_text(encoding="utf-8")
     assert "--hash=sha256:" in lock and "onnxruntime-directml" in lock and "sys_platform == 'darwin'" in lock  # 三个平台都在
     for script in ("scripts/install.sh", "scripts/install.ps1"):

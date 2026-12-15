@@ -158,6 +158,15 @@ BARE_LINK = re.compile(r"\[(https?://[^\]\s]+)\]\(\1\)")
 LINK_TARGET = re.compile(r"\]\(([^()\n]*(?:\([^()\n]*\)[^()\n]*)*)\)")
 
 
+INLINE_ICON = re.compile(r"!\[[^\]]*\]\(images/[^)\s]+\)")
+
+
+def restore_icons(source, zh):
+    """句子里的小图标（![](images/…)）模型漏写了的，补在段末，免得图丢了。只在输出时补，缓存不变。"""
+    lost = [icon for icon in INLINE_ICON.findall(source) if icon[icon.index("("):] not in zh]
+    return f"{zh} {' '.join(lost)}" if lost else zh
+
+
 def restore_links(source, zh):
     """模型有时在链接地址里插空格（「csrc.example. gov」），链接就坏了。去掉空白后和原文某个链接地址一样的，
     换回原文的地址；原文的裸网址被写成链接的，还原成裸网址。原文没有的地址不动（交给质检报告）。
@@ -195,6 +204,11 @@ ROMAN = r"(?=[MDCLXVI])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,
 CHAPTER_NUMBER = re.compile(rf"#{{1,6}}\s+(\*\*)?(?:{ROMAN}|\d{{1,3}})\.?(\*\*)?\s*")
 
 
+def finish(source, zh):
+    """输出时的修正：链接地址、漏掉的图标、引号。缓存里存的是模型的原话。"""
+    return normalize_quotes(source, restore_icons(source, restore_links(source, zh)))
+
+
 def translate(cfg, blocks, glossary, log, offline=False, progress=None):
     """返回与 blocks 一一对应的译文。offline=True 时不调模型，缺译文的段保留原文（只重排版用）。
     progress(已完成批数, 总批数) 在每批写进缓存后调用（写 status.json 用）。"""
@@ -225,7 +239,7 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
     if offline:
         if todo:
             log(f"警告: {len(todo)} 段没有译文，保留原文")
-        return [b if is_code(b) else normalize_quotes(b, restore_links(b, cache.get(block_key(b), b))) for b in blocks]
+        return [b if is_code(b) else finish(b, cache.get(block_key(b), b)) for b in blocks]
 
     key = llm.api_key(cfg.api_key_env)
     if todo:
@@ -316,4 +330,4 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
                 progress(n, len(chunks))
     if error is not None:
         raise error
-    return [b if is_code(b) else normalize_quotes(b, restore_links(b, cache.get(block_key(b), b))) for b in blocks]
+    return [b if is_code(b) else finish(b, cache.get(block_key(b), b)) for b in blocks]

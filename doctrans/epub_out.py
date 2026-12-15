@@ -26,6 +26,7 @@ h2 { font-size: 1.25em; margin: 1.2em 0 0.6em; }
 h3 { font-size: 1.1em; }
 p { margin: 0.5em 0; text-indent: 0; }
 img { max-width: 100%; height: auto; }
+img.icon { height: 1.5em; vertical-align: middle; }
 .fig, .cover { text-align: center; margin: 1em 0; }
 p.cap { text-align: center; font-size: 0.9em; }
 table { border-collapse: collapse; margin: 1em 0; font-size: 0.9em; }

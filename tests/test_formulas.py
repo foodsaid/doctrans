@@ -1,8 +1,11 @@
 """公式：行间公式换成 MinerU 按块导出的原书截图，行内公式排成上下标文字。用伪 MinerU，不依赖真实服务。"""
 import json
+import re
 import subprocess
 
-from doctrans import parse, qa, render
+import pymupdf as fitz
+
+from doctrans import parse, qa, render, translate
 from doctrans.mathtext import inline_math, to_html
 
 from .test_guards import fake_mineru
@@ -129,3 +132,27 @@ def test_formula_blocks_are_found_when_numbering_is_off_and_left_alone_when_miss
 def test_formula_paragraphs_are_not_reported_as_untranslated():
     zh = ["$$\nF = ma\n$$", "轨道方程 $\\Gamma = \\frac{a(1 - \\epsilon^2)}{1 + \\epsilon \\cos \\theta} = \\frac{p}{1 + \\epsilon \\cos \\theta}$ 偏心率"]
     assert qa.untranslated(zh, zh) == []
+
+
+def test_numbered_steps_keep_counting_after_a_screenshot():
+    md = "1. 打开窗口。\n\n![](images/page_1_block_1.png)\n\n2. 单击图标 ![](images/page_1_block_2.png)，然后保存。\n\n3. 关闭。"
+    html_text = render.to_html(md)
+    assert '<ol start="2" style="counter-reset: list-item 1">' in html_text and html_text.count("<ol") == 2              # 第 2、3 步是同一个列表
+    assert '<p><img alt="" src="images/page_1_block_1.png"></p>' in html_text         # 独占一段的图不是图标
+    assert '<img class="icon" alt="" src="images/page_1_block_2.png">' in html_text
+    assert 'start="2"' in render.to_html('<div class="de" markdown="1">\n\n2. Click the icon.\n\n</div>')   # 对照版
+    assert '</ul>\n<ol start="3"' in render.to_html("- 甲\n\n- 乙\n\n3. 第三步")
+    assert "onclick" not in render.to_html('<ol start="x" onclick="y"><li>a</li></ol>')
+
+
+def test_icons_the_model_dropped_are_put_back():
+    src = "Click ![](images/a.png) and then ![](images/b.png)."
+    assert translate.finish(src, "单击 ![](images/a.png)，然后继续。") == "单击 ![](images/a.png)，然后继续。 ![](images/b.png)"
+    assert translate.finish("Text", "文字") == "文字"
+
+
+def test_the_pdf_really_prints_the_continued_number(tmp_path):
+    render.render("", "1. 打开窗口。\n\n中间的图注。\n\n7. 保存。\n\n8. 关闭。", tmp_path / "x", "x", (400, 500), ("", ""))
+    with fitz.open(tmp_path / "x.pdf") as pdf:
+        text = "".join(page.get_text() for page in pdf)
+    assert [n for n in re.findall(r"(\d+)\.", text)] == ["1", "7", "8"]

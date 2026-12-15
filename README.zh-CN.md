@@ -2,23 +2,37 @@
 
 [English](README.md) | **中文**
 
-用你自己机器上的模型，把长篇外文 PDF、EPUB 和 Word 文档（书、手册）翻译成中文，重新排成一本书：带中文目录、多级书签、逐段对照版、干净的 Markdown 和质检报告。
+**把整本外文书，在自己电脑上翻成一本能从头读到尾的中文书。**
 
-解析（MinerU）和排版都在本机运行；翻译发给你配置的模型服务，通常是本机或局域网里的 Ollama。公网地址默认拒绝，要显式允许才能用；请求不走系统代理。
+PDF、EPUB、Word 进，排好版的中文 PDF 出：带中文目录、多级书签和原书图片，另有逐段对照版和干净的 Markdown。
 
 ![原文和成品对照](docs/images/compare.png)
 
-<sub>样例：KiCad《Getting Started in KiCad》（GPL v3+ / CC-BY 3.0+），本机模型翻译，未手工修改。</sub>
+<sub>样例：KiCad《Getting Started in KiCad》（GPL v3+ / CC-BY 3.0+），本机模型翻译，未手工修改。**[下载完整样例成品](https://github.com/foodsaid/doctrans/releases/tag/samples)**：中文 PDF、对照版 PDF、中文 EPUB。</sub>
 
-> 状态：1.0 正式版（[发布规划](docs/roadmap.md)）。目前只输出简体中文；德语、英语原文测得最多。详细说明见[操作手册](docs/manual.md)。
+- **文件不外传**：解析和排版在本机，翻译用本机或局域网里的模型；公网地址默认拒绝。
+- **为长书设计**：人名、术语、菜单名全书统一，可以手改；中断后接着翻，已译的段落不重来。
+- **知道该看哪里**：翻译前先体检结构，完成后给质检报告，指出疑似漏译和格式问题。译得准不准仍需抽查。
+
+目前只输出简体中文，用命令行操作。德语、英语原文测得最多。
 
 ## 快速开始
 
-1. **安装**（不需要管理员权限；大文件下载前会先问）：
-   - Windows：下载 [`scripts/install.ps1`](scripts/install.ps1)，在 PowerShell 里执行 `powershell -ExecutionPolicy Bypass -File install.ps1`
-   - macOS / Linux / WSL2：下载 [`scripts/install.sh`](scripts/install.sh)，执行 `sh install.sh`
+1. **安装**（不需要管理员权限；缺 uv、Pango 时先问再装，大文件下载前也会先问）：
 
-   脚本会安装 Release 里的安装包（按 Release 的 `SHA256SUMS` 校验，依赖按哈希安装）、已验证版本的 MinerU 和 Pango，最后执行 `dt setup`。
+   Windows，在 PowerShell 里：
+
+   ```powershell
+   irm https://github.com/foodsaid/doctrans/releases/latest/download/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1
+   ```
+
+   macOS（先装 [Homebrew](https://brew.sh)）、Linux、WSL2（先装 [uv](https://docs.astral.sh/uv/getting-started/installation/)）：
+
+   ```bash
+   curl -fsSLO https://github.com/foodsaid/doctrans/releases/latest/download/install.sh && sh install.sh
+   ```
+
+   脚本会安装 Release 里的安装包（按 `SHA256SUMS` 校验，依赖按哈希安装）和已验证版本的 MinerU，最后执行 `dt setup`。
 2. **准备模型**：安装 [Ollama](https://ollama.com)，按显卡挑一个模型（见[怎么选模型](#怎么选模型)），例如 `ollama pull qwen4`。模型名在 `doctrans.toml` 里写一次，所有书都用它。
 3. **翻译**：把文件放进 `~/doctrans-data/inbox/`，然后执行
 

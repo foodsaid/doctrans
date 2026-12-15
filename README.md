@@ -2,23 +2,37 @@
 
 **English** | [中文](README.zh-CN.md)
 
-Translate long PDFs, EPUBs and Word documents (books, manuals) into Chinese with a model running on your own hardware, and get back a re-typeset book: Chinese table of contents, bookmarks, a bilingual edition, clean Markdown and a QA report.
+**Turn a whole foreign-language book into a Chinese book you can read cover to cover, on your own computer.**
 
-Parsing (MinerU) and typesetting run on your machine. Translation goes to the model server you configure, usually Ollama on the same machine or on your LAN. Public addresses are refused unless you explicitly allow them, and system proxies are ignored.
+PDF, EPUB or Word in; a re-typeset Chinese PDF out, with a Chinese table of contents, bookmarks and the original figures, plus a bilingual edition and clean Markdown.
 
 ![Source and output side by side](docs/images/compare.png)
 
-<sub>Sample: KiCad's *Getting Started in KiCad* (GPL v3+ / CC-BY 3.0+), translated by a local model, not edited by hand.</sub>
+<sub>Sample: KiCad's *Getting Started in KiCad* (GPL v3+ / CC-BY 3.0+), translated by a local model, not edited by hand. **[Download the full sample output](https://github.com/foodsaid/doctrans/releases/tag/samples)**: Chinese PDF, bilingual PDF, Chinese EPUB.</sub>
 
-> Status: stable since 1.0 ([roadmap](docs/roadmap.md)). The output language is Simplified Chinese; German and English sources are tested most. The detailed manual is in Chinese.
+- **Your files stay with you**: parsing and typesetting run on your machine, translation uses a model on the same machine or your LAN. Public addresses are refused by default.
+- **Built for long books**: names, terms and menu labels are consistent across the book and editable. Interrupted runs resume without redoing finished paragraphs.
+- **Tells you where to look**: a structure check before translation and a QA report after it, listing text that looks untranslated and layout problems. Accuracy still needs spot checks.
+
+The output language is Simplified Chinese only, and it is a command-line tool. German and English sources are tested most. The detailed manual is in Chinese.
 
 ## Quick start
 
-1. **Install** (no admin rights needed; it asks before any large download):
-   - Windows: download [`scripts/install.ps1`](scripts/install.ps1), then in PowerShell: `powershell -ExecutionPolicy Bypass -File install.ps1`
-   - macOS / Linux / WSL2: download [`scripts/install.sh`](scripts/install.sh), then: `sh install.sh`
+1. **Install** (no admin rights needed; it asks before installing uv or Pango and before any large download):
 
-   The script installs the release wheel (checked against the release's `SHA256SUMS`, dependencies installed with `--require-hashes`), the verified MinerU version and Pango, then runs `dt setup`.
+   Windows, in PowerShell:
+
+   ```powershell
+   irm https://github.com/foodsaid/doctrans/releases/latest/download/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1
+   ```
+
+   macOS (install [Homebrew](https://brew.sh) first), Linux, WSL2 (install [uv](https://docs.astral.sh/uv/getting-started/installation/) first):
+
+   ```bash
+   curl -fsSLO https://github.com/foodsaid/doctrans/releases/latest/download/install.sh && sh install.sh
+   ```
+
+   The script installs the release wheel (checked against `SHA256SUMS`, dependencies installed with `--require-hashes`) and the verified MinerU version, then runs `dt setup`.
 2. **Get a model**: install [Ollama](https://ollama.com) and pull a model that suits your GPU (see [Choosing a model](#choosing-a-model)), for example `ollama pull qwen4`. Put its name in `doctrans.toml` once; every book uses it.
 3. **Translate**: put the file into `~/doctrans-data/inbox/` and run
 

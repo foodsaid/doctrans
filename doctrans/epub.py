@@ -419,6 +419,7 @@ def normalized_copy(src, dst):
     return changed, images
 
 
+CONTINUES = re.compile(r"(?![^\W\d_]\. )(?:[^\W\d_A-ZÀ-ÖØ-Þ]|[,.;:)]\s|[.]$)")  # 接着上文的后半句：小写字母或标点开头
 CAPTION_LABEL = re.compile(r"^\W*[^\W\d_]+\s+[A-Z]?\d*(?:\.\d+)*\W+")  # 「**Figure 3.1**    」
 
 
@@ -460,6 +461,35 @@ def clean_markdown(md):
         if i > 1 and IMAGE_LINE.match(blocks[i - 2].strip()) and repeats_caption(block, caption_text(prev)):
             continue
         out.append(block)
+    return "\n\n".join(out)
+
+
+def join_inline_images(md):
+    """句子中间的小图标，MinerU 排成单独一段，把一句话拆成两段（「Click on the icon」「图」「on the top toolbar.」）：接回一段，
+    图留在句子里。只认前一段没说完（不以句末标点结尾）、后一段以小写字母或标点开头的；图和后一段之间可以隔着一行图标名。
+    图是不是真的只有图标大小，导出时再看（parse.export_images）：大图照旧单独成段。"""
+    def is_label(text):
+        return 0 < len(text) <= 60 and not CONTINUES.match(text) and "\n" not in text and text[:1].isalpha() and text[-1] not in ".!?:;,"
+
+    blocks, out, i = md.split("\n\n"), [], 0
+    while i < len(blocks):
+        prev = out[-1].rstrip() if out else ""
+        if (IMAGE_LINE.match(blocks[i].strip()) and prev and prev[-1] not in ".!?:。！？："
+                and not prev.startswith(("#", "!", "|", "<", "```"))):
+            icons, j = [], i
+            while j < len(blocks) and IMAGE_LINE.match(blocks[j].strip()):  # 也可能连着几个图标
+                icons.append(blocks[j].strip())
+                j += 1
+                if j + 1 < len(blocks) and is_label(blocks[j].strip()) and (
+                        CONTINUES.match(blocks[j + 1]) or IMAGE_LINE.match(blocks[j + 1].strip())):
+                    j += 1
+            rest = blocks[j].strip() if j < len(blocks) else ""
+            if CONTINUES.match(rest):
+                out[-1] = f"{prev} {' '.join(icons)}{'' if rest[0] in ',.;:)' else ' '}{rest}"
+                i = j + 1
+                continue
+        out.append(blocks[i])
+        i += 1
     return "\n\n".join(out)
 
 

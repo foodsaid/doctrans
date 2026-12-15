@@ -87,8 +87,8 @@ unshare -rn bash -c "ip link set lo up; $MINERU_BIN/mineru server start; sleep 1
 
 **最省事的办法：一键安装脚本**，装的东西和下面 3.1–3.4 一样，每一步都能重复执行：
 
-- macOS / Linux / WSL2：下载仓库里的 `scripts/install.sh`，执行 `sh install.sh`。
-- 原生 Windows：下载 `scripts/install.ps1`，在 PowerShell 里执行 `powershell -ExecutionPolicy Bypass -File install.ps1`。
+- macOS / Linux / WSL2：`curl -fsSLO https://github.com/foodsaid/doctrans/releases/latest/download/install.sh && sh install.sh`
+- 原生 Windows，在 PowerShell 里：`irm https://github.com/foodsaid/doctrans/releases/latest/download/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1`
 
 脚本先检查 uv 和 Pango，缺 Pango 时先问再装：macOS 用 Homebrew，Windows 用 MSYS2。然后从 GitHub Release 下载 doctrans 安装包和锁定清单，按 `SHA256SUMS` 校验，校验不过就停止；依赖按哈希安装，装进独立环境，`dt` 和 `doctrans` 放到 `~/.local/bin`。接着安装已验证版本的 MinerU，下载它的模型前也会先问（约 2 GB）。最后执行 `dt setup`。加 `--yes`（Windows 上是 `-Yes`）就不再逐项询问。脚本不改 shell 配置文件，也不需要管理员权限。
 

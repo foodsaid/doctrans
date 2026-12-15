@@ -2,7 +2,7 @@
 #   powershell -ExecutionPolicy Bypass -File install.ps1 [-Yes]
 #
 # 做的事（每一步都能重复执行）：
-#   1. 检查 uv；没有 Pango 时用 winget 装 MSYS2 再装 Pango（先问），并把 WEASYPRINT_DLL_DIRECTORIES 写进用户环境变量
+#   1. 检查 uv，没有时用 winget 安装（先问）；没有 Pango 时用 winget 装 MSYS2 再装 Pango（先问），并把 WEASYPRINT_DLL_DIRECTORIES 写进用户环境变量
 #   2. 从 GitHub Release 下载 doctrans 安装包和锁定清单，按 SHA256SUMS 校验；装了 gh 并已登录时再校验来源证明
 #      （证明这些文件由本仓库的发布流程构建），装进独立环境（依赖按哈希安装，--require-hashes），把 dt、doctrans 放到 %USERPROFILE%\.local\bin
 #   3. 安装已验证版本的 MinerU，它的依赖按 Release 里的锁定清单 requirements-mineru.txt 定版本、按哈希装；下载它的模型（约 2 GB，先问）
@@ -14,7 +14,7 @@
 param([switch]$Yes)
 $ErrorActionPreference = "Stop"
 
-$Version = if ($env:DOCTRANS_VERSION) { $env:DOCTRANS_VERSION } else { "1.0.0" }
+$Version = if ($env:DOCTRANS_VERSION) { $env:DOCTRANS_VERSION } else { "1.0.1" }
 $MineruVersion = "4.4.6"
 $Repo = "foodsaid/doctrans"
 $Release = "https://github.com/$Repo/releases/download/v$Version"
@@ -31,13 +31,19 @@ function Ask($question) {
 }
 
 Say "1/4 检查工具"
+if (-not (Get-Command uv -ErrorAction SilentlyContinue) -and (Get-Command winget -ErrorAction SilentlyContinue) `
+        -and (Ask "需要 uv（管理 Python 和依赖），现在用 winget 安装？")) {
+    winget install --id astral-sh.uv -e --accept-package-agreements --accept-source-agreements
+    # winget 改的是注册表里的 PATH，当前窗口看不到：重新读一遍
+    $env:PATH = (@($env:PATH) + @("User", "Machine" | ForEach-Object { [Environment]::GetEnvironmentVariable("PATH", $_) })) -join ";"
+}
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
     Fail "需要 uv（管理 Python 和依赖）：winget install --id astral-sh.uv -e，装好后开一个新的 PowerShell 重新执行本脚本"
 }
 if (Test-Path (Join-Path $PangoDir "libpango-1.0-0.dll")) {
     Write-Host "Pango 已安装 ✓"
 } elseif (Ask "排版需要 Pango：现在用 winget 安装 MSYS2，再用它安装 Pango？") {
-    if (-not (Test-Path "C:\msys64\usr\bin\bash.exe")) { winget install --id MSYS2.MSYS2 -e --accept-package-agreements }
+    if (-not (Test-Path "C:\msys64\usr\bin\bash.exe")) { winget install --id MSYS2.MSYS2 -e --accept-package-agreements --accept-source-agreements }
     & C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64-pango"
     if ($LASTEXITCODE -ne 0) { Fail "Pango 没装上：见手册 3.7（MSYS2 镜像慢时换近的镜像）" }
 } else {
@@ -124,6 +130,7 @@ if ($current -eq $MineruVersion) {
         # uv tool 不校验约束文件里的哈希：先按锁定清单定好每个依赖的版本装上，再按哈希重装一遍（对不上就停），
         # 并删掉清单里没有的包（去掉了有漏洞的 orjson，见 docs/dependencies.md）
         uv tool install --quiet --force --python 3.12 -c $MineruLock "mineru==$MineruVersion"
+        if ($LASTEXITCODE -ne 0) { Fail "MinerU 没装上" }
         $ToolPy = Join-Path (uv tool dir) "mineru\Scripts\python.exe"
         uv pip sync --quiet --python $ToolPy --require-hashes --reinstall $MineruLock
         if ($LASTEXITCODE -ne 0) { Fail "MinerU 的依赖和锁定清单的哈希对不上，已停止" }
