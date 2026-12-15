@@ -48,5 +48,5 @@ def test_trial_takes_one_book(monkeypatch):
 def test_part_bookmarks_with_a_roman_number_and_a_colon():
     toc = [(1, "PART I: Concepts", 1), (2, "1 Basics", 2), (1, "PART II: Configuration", 5), (2, "2 Setup", 6)]
     md = "PART I\n\n**Concepts**\n\n## Chapter 1 Basics\n\nText.\n\nPART II\n\n**Configuration**\n\n## Chapter 2 Setup\n\nText."
-    assert to_blocks(md, ["PART"], toc) == ["# PART I Concepts", "## 1 Basics", "Text.", "# PART II Configuration",
-                                            "## 2 Setup", "Text."]
+    assert to_blocks(md, ["PART"], toc) == ["# PART I Concepts", "# 1 Basics", "Text.", "# PART II Configuration",
+                                            "# 2 Setup", "Text."]

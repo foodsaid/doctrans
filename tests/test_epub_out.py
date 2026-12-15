@@ -52,9 +52,9 @@ def test_epub_chapters_split_at_chapter_headings():
     chapter = chapter_pattern([])
     blocks = ["Vorwort", "# 1 Einleitung", "Text", "## 1.1 Mehr", "# 2 Auswertung", "Ende"]
     zh = ["前言文字", "# 1 引言", "正文", "## 1.1 更多", "# 2 分析", "结尾"]
-    parts = pipeline.epub_chapters(blocks, zh, 1, chapter)
+    parts = pipeline.epub_chapters(blocks, zh, 1, chapter.match)
     assert parts == [("前言", "前言文字"), ("", "# 1 引言\n\n正文\n\n## 1.1 更多"), ("", "# 2 分析\n\n结尾")]
-    assert pipeline.epub_chapters(["a", "b"], ["甲", "乙"], 0, chapter) == [("", "甲\n\n乙")]   # 没有标题：一整份
+    assert pipeline.epub_chapters(["a", "b"], ["甲", "乙"], 0, chapter.match) == [("", "甲\n\n乙")]   # 没有标题：一整份
 
 
 def test_write_epub_builds_a_valid_book_with_nav_ncx_cover_and_images(tmp_path):

@@ -18,7 +18,7 @@ class Config:
     glossaries: list[Path] = field(default_factory=list)
     chapter_words: list[str] = field(default_factory=lambda: ["Kapitel", "Anhang"])
     figure_word: str = "Abbildung"
-    headings: str = "numbers"  # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签；contents：按印刷目录（没有书签的 PDF）；fonts：按字号（书签、编号、印刷目录都没有的 PDF）；markdown：EPUB / Word 按原标题层级
+    headings: str = "numbers"  # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签，没收录的按编号补；contents：按印刷目录（没有书签的 PDF）；fonts：按字号（书签、编号、印刷目录都没有的 PDF）；markdown：EPUB / Word 按原标题层级
     # 环境变量 DOCTRANS_LLM_URL 优先于配置里的 [llm] url：容器方式里统一指向 http://ollama:11434，宿主机生成的配置不用改
     llm_url: str = field(default_factory=lambda: os.environ.get("DOCTRANS_LLM_URL", "http://localhost:11434/v1/chat/completions"))
     model: str = "qwen4"  # 16 GB 显卡上又快又好的 MoE 模型；24 GB 以上可换 27B 级稠密模型

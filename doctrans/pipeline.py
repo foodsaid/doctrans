@@ -11,7 +11,8 @@ from . import epub, epub_out, figures, fonts, labels, layout, llm, office, prefl
 from .parse import export_images, export_pdf_images, parse_docx, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
-from .structure import chapter_pattern, listify, printed_contents, to_blocks
+from .structure import (chapter_pattern, chapter_test, front_matter, listify, missing_chapters, numbered_chapters,
+                        printed_contents, to_blocks)
 from .translate import balance_tags, drop_frame_underline, load_glossary, translate
 
 
@@ -34,6 +35,17 @@ def run(cfg, offline=False):
         _run(cfg, log, offline, status)
 
 
+def numbers_instead(cfg, outline, blocks, pages, page_count, split):
+    """书签里的章一多半在正文里找不到（书签是别的版本的、文字是乱的），而正文的章自己连续编号：
+    返回按编号定级的切段结果。否则返回 None，照书签来。"""
+    missing, expected = missing_chapters(outline, blocks, preflight.page_indices(pages, page_count))
+    if expected < 3 or len(missing) * 2 <= expected:
+        return None
+    candidates = [split(words) for words in ([cfg.chapter_words, []] if cfg.chapter_words else [[]])]
+    best = max(candidates, key=numbered_chapters)
+    return best if numbered_chapters(best) >= 3 else None
+
+
 def _run(cfg, log, offline, status):
     if not offline:
         preflight.check_disk(cfg)
@@ -47,7 +59,7 @@ def _run(cfg, log, offline, status):
             log(f"[{cfg.name}] {len(skipped)} 张图片 MinerU 无法导出，已略过（见 qa/preflight.md）")
         return md
 
-    book = document = None
+    book = document = outline = None
     native = cfg.is_epub or cfg.is_docx  # 按原标题层级排版的格式（没有版面）
     if cfg.is_epub:
         doc, cover = None, ""
@@ -87,6 +99,12 @@ def _run(cfg, log, offline, status):
         furniture = layout.furniture(doc, preflight.page_indices(pages, doc.page_count)) if pages else None
         blocks = to_blocks(md, cfg.chapter_words, outline or None, furniture=furniture,
                            outline_pages=cfg.headings == "bookmarks")
+        if cfg.headings == "bookmarks" and outline:
+            by_number = numbers_instead(cfg, outline, blocks, pages, doc.page_count,
+                                        lambda words: to_blocks(md, words, furniture=furniture))
+            if by_number:
+                log(f"[{cfg.name}] 多数章在书签和正文里对不上，改按编号定标题层级")
+                blocks, outline = by_number, None
     status.stage("体检")
     issues = preflight.check(cfg, doc, blocks)
     if skipped:
@@ -141,8 +159,8 @@ def _run(cfg, log, offline, status):
             cover = figures.epub_cover(book, cfg.output, page_size, log)
     swap = lambda text: re.sub(r"^!\[\]\(images/[^)]+\)$", lambda m: fig_map.get(m.group(0), m.group(0)), text, flags=re.M)
     # 第一章之前是前置内容：标题降为 h2（不当章、不进页眉），每个标题另起一页
-    chapter = chapter_pattern(cfg.chapter_words)
-    n_front = next((i for i, b in enumerate(blocks) if chapter.match(b)), 0)
+    is_chapter = chapter_test(cfg.chapter_words) if native else chapter_pattern(cfg.chapter_words).match
+    n_front = front_matter(blocks) if outline else next((i for i, b in enumerate(blocks) if is_chapter(b)), 0)
     as_front = lambda items: "\n\n".join([cover] * bool(cover) + [
         f'<div class="front"></div>\n\n#{b}' if b.startswith("# ") else b for b in items[:n_front]])
     outputs = {"zh": zh}
@@ -153,13 +171,13 @@ def _run(cfg, log, offline, status):
                          for src, cn in zip(blocks, zh)]
     toc_headings = None
     if native:
-        toc_headings = [cn for src, cn in zip(blocks, zh) if chapter.match(src)]
+        toc_headings = [cn for src, cn in zip(blocks, zh) if is_chapter(src)]
         if not toc_headings:
             toc_headings = [cn for src, cn in zip(blocks, zh) if src.startswith("# ")]
     for name, items in outputs.items():
         body = []
         for i, item in enumerate(items[n_front:], start=n_front):
-            if native and chapter.match(blocks[i]):
+            if native and is_chapter(blocks[i]):
                 body.append('<div class="front"></div>')
             body.append(item)
         render(swap(as_front(items)), swap("\n\n".join(body)), cfg.output / name,
@@ -168,7 +186,7 @@ def _run(cfg, log, offline, status):
         status.advance()
     if book is not None:  # EPUB 输入：另出一份中文 EPUB，在手机和阅读器上读
         cover_file = next(cfg.output.glob("images/epub_cover.*"), None) if cover else None
-        epub_out.write(cfg.output / "zh.epub", epub_chapters(blocks, zh, n_front, chapter),
+        epub_out.write(cfg.output / "zh.epub", epub_chapters(blocks, zh, n_front, is_chapter),
                        epub_out.translated_title(book.title or cfg.name, blocks, zh),
                        cfg.output / "images", authors=book.authors, cover=cover_file,
                        source_id=epub_out.source_id(cfg.input))
@@ -195,10 +213,10 @@ def unify_labels(cfg, blocks, zh, log, offline):
     return labels.apply(blocks, zh, table, cfg.ui_labels)
 
 
-def epub_chapters(blocks, zh, n_front, chapter):
+def epub_chapters(blocks, zh, n_front, is_chapter):
     """译文按章切开 [(章名, Markdown)]：第一章之前的前置内容一份，之后每遇到章标题另起一份。
     原文没有认出章标题时按一级标题切。"""
-    starts = [i for i in range(n_front, len(blocks)) if chapter.match(blocks[i])] \
+    starts = [i for i in range(n_front, len(blocks)) if is_chapter(blocks[i])] \
         or [i for i in range(n_front, len(blocks)) if blocks[i].startswith("# ")]
     if not starts or starts[0] != n_front:
         starts = [n_front, *starts]
