@@ -14,10 +14,13 @@ from string import Template
 from urllib.parse import unquote, urlsplit
 
 import markdown
-from weasyprint import HTML
-from weasyprint.urls import URLFetcher
 
 from .mathtext import CODE, inline_math
+from .pango import homebrew_libraries
+
+with homebrew_libraries():  # macOS：Homebrew 的 Pango 不在默认查找路径里
+    from weasyprint import HTML
+    from weasyprint.urls import URLFetcher
 
 CSS = Template((Path(__file__).parent / "book.css").read_text(encoding="utf-8"))
 
@@ -35,7 +38,7 @@ def font_files(regular, bold):
 
 
 def system_cjk_family(run=subprocess.run, which=shutil.which):
-    """没按文件声明字体时，book.css 里的中文字体族名哪个能被 fontconfig 找到（macOS 的苹方、Linux 的 Noto）。"""
+    """没按文件声明字体时，book.css 里的中文字体族名哪个能被 fontconfig 找到（macOS 的苹方、冬青黑体，Linux 的 Noto）。"""
     body = re.search(r"body \{ font-family: ([^;]+);", CSS.template).group(1)
     families = [f.strip().strip('"') for f in body.split(",")][1:-1]  # 去掉 DocFont 和 sans-serif
     if not which("fc-match"):

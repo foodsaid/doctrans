@@ -65,3 +65,9 @@ def test_release_ships_the_mineru_lockfile_the_install_scripts_use():
     for name in ("requirements-mineru.txt", "docker/requirements-mineru.txt"):    # 有漏洞、没有修复版本，doctrans 用不到
         assert "\norjson==" not in (ROOT / name).read_text(encoding="utf-8")
         assert "gh attestation verify" in text and "release.yml" in text
+
+
+def test_shell_variables_are_braced_before_chinese_text():
+    """macOS 自带的 bash 3.2 把「$VAR（」里的全角括号当成变量名的一部分，set -u 下脚本当场中止。"""
+    for path in [*(ROOT / "scripts").glob("*.sh"), *(ROOT / ".githooks").iterdir()]:
+        assert not re.findall(r"\$[A-Za-z_][A-Za-z_0-9]*[^\x00-\x7f]", path.read_text(encoding="utf-8")), path

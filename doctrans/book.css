@@ -4,7 +4,7 @@ $font_faces
 @page { size: ${page_width}pt ${page_height}pt; margin: 48pt 34pt 44pt;
   @top-left { content: string(chapter); font-size: 7.5pt; color: #555; }
   @bottom-center { content: counter(page); font-size: 8pt; color: #555; } }
-body { font-family: DocFont, "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Zen Hei", sans-serif;
+body { font-family: DocFont, "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Heiti SC", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Zen Hei", sans-serif;
   font-size: 9.5pt; line-height: 1.65; color: #1a1a1a; text-align: left; }
 p, ul, ol, table, h3, h4, .de { margin-left: 34pt; }
 p { margin-top: 0; margin-bottom: 5pt; }

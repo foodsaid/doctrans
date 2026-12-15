@@ -406,6 +406,8 @@ def purge_plan(args, everything=False, mineru=False):
         blobs = Path.home() / ".mineru" / "blobs"
         if blobs.is_dir():
             items += [(p, "MinerU 文档副本") for p in sorted(blobs.iterdir())]
+        # 以前每导出一张图 MinerU 就在这里留一份，它自己不清理
+        items.append((Path.home() / ".mineru" / "doclib" / "temp" / "read-assets", "MinerU 导出图片的副本"))
     return [(p, why) for p, why in items if p.exists() or p.is_symlink()]
 
 
@@ -426,7 +428,7 @@ def _mineru_running(cfg_paths):
 
 def purge(args, everything=False, mineru=False, yes=False, ask=input):
     """删除书稿留在本机的副本。默认只删中间文件（解析结果、图片、译文缓存、HTML、日志），保留成品 PDF 和质检报告；
-    --all 连输出目录、配置和自动生成的术语表一起删；--mineru 清空 MinerU 存的文档副本（~/.mineru/blobs）。"""
+    --all 连输出目录、配置和自动生成的术语表一起删；--mineru 清空 MinerU 存的文档副本（~/.mineru/blobs）和导出图片的副本。"""
     if not args and not mineru:
         raise SystemExit("要指定书（如 dt purge \"书名.pdf\"），或 --mineru 清理 MinerU 的文档副本")
     busy = running()

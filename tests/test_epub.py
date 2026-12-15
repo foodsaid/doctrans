@@ -185,6 +185,22 @@ def test_epub_markdown_keeps_heading_levels_and_does_not_join_across_files():
     assert any(b.startswith("| Spalte") for b in blocks)
 
 
+def test_epub_caption_is_not_repeated_by_the_alt_text():
+    image = "![Image block](doc:1/tier:flash/page:1/block:{})"
+    md = "\n\n".join([
+        image.format(1), "**Figure 3.1**\xa0\xa0 Maintain Certificates", "Maintain Certificates",               # alt 在图注后
+        image.format(2), "SUP during PAC", "**Figure 3.2**\xa0\xa0 SUP during PAC Now, as shown above.",        # alt 在图注前
+        image.format(3), "**Figure 3.3** Overview Screen", "Overview ScreenPackaging specification",           # 粘着索引词
+        image.format(4), "**Figure 3.4** Data Overview", "Data overview helps you to compare the numbers.",     # 正文
+        image.format(5), "inline image", "opens the menu.",
+        image.format(6), "Maintain Certificates", "Maintain Certificates"])                                    # 没有编号图注
+    rest = [b for b in epub.clean_markdown(md).split("\n\n") if not b.startswith("![")]
+    assert rest == ["**Figure 3.1**\xa0\xa0 Maintain Certificates", "**Figure 3.2**\xa0\xa0 SUP during PAC Now, as shown above.",
+                    "**Figure 3.3** Overview Screen", "**Figure 3.4** Data Overview",
+                    "Data overview helps you to compare the numbers.", "opens the menu.",
+                    "Maintain Certificates", "Maintain Certificates"]
+
+
 def test_parse_epub_runs_privacy_check_and_parses_the_whole_book(tmp_path, monkeypatch):
     calls = []
 

@@ -199,7 +199,7 @@ ollama pull qwen4
 ### 3.4 字体
 
 - WSL / Windows：自动使用微软雅黑（`msyh.ttc` 和粗体 `msyhbd.ttc`）。
-- macOS / Linux：回退到苹方、Noto Sans CJK 等；也可以在配置 `[render]` 里用 `font_regular`、`font_bold` 指定字体文件。**必须同时给出粗体文件**，否则粗体不显示。
+- macOS / Linux：回退到苹方、冬青黑体、Noto Sans CJK 等；也可以在配置 `[render]` 里用 `font_regular`、`font_bold` 指定字体文件。**必须同时给出粗体文件**，否则粗体不显示。
 - macOS 需要先 `brew install pango`。
 
 ### 3.5 检查
@@ -620,6 +620,8 @@ model = "qwen4"
 
 模型给的译名不一定和软件中文界面的实际叫法一致，所以操作类文档推荐 `both`。改了这个选项后重跑 `doctrans run`：只会重新翻译那些还留着纯外文界面名称的段落，其余段落继续用缓存。
 
+**全书统一**：选 `both` 或 `translate` 时，翻译后还留着纯外文的加粗界面名称和菜单路径，会统一补上译法：先用这本书里已经出现过的，没有的一次性请模型译，存成输出目录的 `labels.csv`（列 `source,target`）。译得不对就改这个文件再重跑 `dt run`，不用重译段落；想保留原文，把 `target` 写成和 `source` 一样。字段名、消息名（如 `ProductDetails`）不译。
+
 `headings` 怎么选（`inspect` 会自动判断，一般不用改）：
 
 - `numbers`：小节带编号（3.1、3.1.1）。按编号定标题层级。
@@ -802,12 +804,13 @@ uv pip install --python .venv/bin/python --no-index --find-links wheels/ -e ".[t
 | `work/<书>/` 的 `source_*.md`、`images/`、`translate_cache.jsonl`、`zh.md`、`*.html` | 原文解析结果、图片、全部译文 | 不会自动清理（续跑和 `dt render` 要用） |
 | `work/<书>/zh.pdf`、`bi.pdf`、`qa/` | 成品和质检报告（含摘录） | 不会自动清理 |
 | `~/.mineru/blobs/` | MinerU 本地服务为每个解析过的文件存的副本 | MinerU 不清理，会一直累积 |
+| `~/.mineru/doclib/temp/read-assets/` | 导出图片时留下的图片副本（1.0.0 起 doctrans 不再往里留） | 同上 |
 
 保留策略（建议）：
 
 - 一本书交付、确认不再改之后：`dt purge "书名.pdf"`，删掉中间文件，只留成品 PDF 和质检报告。之后不能再只重排版。
 - 整本书都不要了：`dt purge "书名.pdf" --all`，连输出目录、配置和自动生成的术语表一起删。
-- `~/.mineru/blobs` 每处理完一批书清一次：先 `mineru server stop`，再 `dt purge --mineru`。它只是 MinerU 的副本，删掉不影响 doctrans 的缓存和成品；需要重新解析时 MinerU 会重新读原文。
+- 上面两处 MinerU 的副本每处理完一批书清一次：先 `mineru server stop`，再 `dt purge --mineru`。它只是 MinerU 的副本，删掉不影响 doctrans 的缓存和成品；需要重新解析时 MinerU 会重新读原文。
 - 原文 PDF（`inbox/`）和共用术语表 `glossary/common/` 从不删除。
 
 每次删除前都会列出要删的文件和总大小，输入 `yes` 才删；后台任务或 MinerU 服务正在运行时拒绝清理。脚本里用 `--yes` 跳过确认。

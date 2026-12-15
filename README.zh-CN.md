@@ -10,7 +10,7 @@
 
 <sub>样例：KiCad《Getting Started in KiCad》（GPL v3+ / CC-BY 3.0+），本机模型翻译，未手工修改。</sub>
 
-> 状态：beta，正在向 1.0 推进（[发布规划](docs/roadmap.md)）。目前只输出简体中文；德语、英语原文测得最多。详细说明见[操作手册](docs/manual.md)。
+> 状态：1.0 正式版（[发布规划](docs/roadmap.md)）。目前只输出简体中文；德语、英语原文测得最多。详细说明见[操作手册](docs/manual.md)。
 
 ## 快速开始
 
@@ -51,7 +51,7 @@
 |---|---|---|
 | Windows（本机） | 已实机跑通（一键安装；PDF、EPUB、Word） | MinerU 通过 DirectML 用显卡解析。**扫描件、公式和表格多的书推荐用它**：一份 70 页的扫描手册解析约 14 分钟，CPU 上 80 分钟还没跑完 |
 | Linux、WSL2 | 日常在用 | WSL2 里 MinerU 只能用 CPU 解析（WSL2 里没有 NVIDIA 显卡的 Vulkan/WebGPU 驱动），有文字层的电子书影响不大。WSL2 里的 Ollama 照常用 CUDA |
-| macOS（Apple Silicon） | CI 测试通过；真机从零安装待验证 | 安装脚本没装上 Pango 时先 `brew install pango`。Intel Mac 会跳过 Word 里的 WMF/EMF 图 |
+| macOS（Apple Silicon） | CI 测试通过；真机跑通全流程；在全新的 CI 运行机上验证从零安装 | 安装脚本没装上 Pango 时先 `brew install pango`。Intel Mac 会跳过 Word 里的 WMF/EMF 图 |
 
 **容器方式（可选，WSL2 / Linux）**：doctrans + MinerU 和 Ollama 跑在没有出口的 Docker 网络里，书稿最多只能到达 Ollama。见[操作手册 3.6 节](docs/manual.md)。
 

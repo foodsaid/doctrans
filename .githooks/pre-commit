@@ -12,19 +12,19 @@ while IFS= read -r -d '' f; do
     docs/images/compare.png)
       ;;   # 唯一例外：README 的原文和成品对照图（KiCad 手册，GPL / CC-BY），只认这一个完整路径
     blobs/*|*/blobs/*)
-      echo "拒绝: $f（MinerU 的文档副本目录）"; fail=1 ;;
+      echo "拒绝: ${f}（MinerU 的文档副本目录）"; fail=1 ;;
     *.pdf|*.doc|*.docx|*.odt|*.rtf|*.xls|*.xlsx|*.pptx|*.epub|*.mobi|*.jsonl|*.html|*.htm|*.png|*.jpg|*.jpeg|*.gif|*.webp|*.tif|*.tiff|*.bmp|*.zip|*.7z|*.rar|*.tar|*.gz)
-      echo "拒绝: $f（文档/图片/缓存不入库）"; fail=1 ;;
+      echo "拒绝: ${f}（文档/图片/缓存不入库）"; fail=1 ;;
     *.csv|*.toml)
-      [[ "$f" == examples/* || "$f" == pyproject.toml ]] || { echo "拒绝: $f（配置和术语表只允许放 examples/）"; fail=1; } ;;
+      [[ "$f" == examples/* || "$f" == pyproject.toml ]] || { echo "拒绝: ${f}（配置和术语表只允许放 examples/）"; fail=1; } ;;
   esac
   size=$(git cat-file -s ":$f" 2>/dev/null || echo 0)
-  if [ "$size" -gt 300000 ]; then echo "拒绝: $f（${size} 字节，超过 300KB）"; fail=1; fi
+  if [ "$size" -gt 300000 ]; then echo "拒绝: ${f}（${size} 字节，超过 300KB）"; fail=1; fi
 done < <(git diff --cached --name-only --diff-filter=ACMR -z)
 
 # 白名单以外的路径（.gitignore 默认忽略一切，只放行代码和文档）
 while IFS= read -r -d '' f; do
-  if git check-ignore -q --no-index -- "$f"; then echo "拒绝: $f（不在 .gitignore 白名单里；数据放仓库外的工作区）"; fail=1; fi
+  if git check-ignore -q --no-index -- "$f"; then echo "拒绝: ${f}（不在 .gitignore 白名单里；数据放仓库外的工作区）"; fail=1; fi
 done < <(git diff --cached --name-only --diff-filter=ACMR -z)
 
 deny="$(git rev-parse --git-dir)/info/denylist"
