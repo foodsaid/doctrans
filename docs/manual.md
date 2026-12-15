@@ -317,7 +317,7 @@ C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64
 :: 2. MinerU（和 3.2 同一版本，依赖按锁定清单定版本、再按哈希重装），设成本地模式、关遥测
 ::    requirements-mineru.txt 在 doctrans 仓库根目录，也随 Release 发布
 uv tool install --force --python 3.12 -c C:\Users\你\doctrans\requirements-mineru.txt mineru==4.4.6
-for /f %d in ('uv tool dir') do uv pip install --python %d\mineru\Scripts\python.exe --require-hashes --reinstall -r C:\Users\你\doctrans\requirements-mineru.txt
+for /f %d in ('uv tool dir') do uv pip sync --python %d\mineru\Scripts\python.exe --require-hashes --reinstall C:\Users\你\doctrans\requirements-mineru.txt
 uv tool update-shell
 cd /d %USERPROFILE%\.mineru && mineru server start
 mineru config set parse_server.local.mode managed
@@ -376,7 +376,7 @@ EPUB 同样交给本机 MinerU 解析（`flash` 档：直接读书里的 XHTML�
 - **标题层级用书里原有的**（`headings = "markdown"`）：每个正文文件开头的标题最常用的那一级当作章（h1），更深的依次往下。不靠编号也不靠书签。
 - PDF 自动目录只列识别出的章节标题；如果书里没有可识别的章节标题，则退回列 h1，避免把所有小节铺成几十页目录。EPUB 的普通 h1 小节不再强制分页，只有识别出的章节另起一页。
 - **开本**：EPUB 没有页面尺寸，默认 6×9 英寸（432×648pt），在 `[render] page_size = [宽, 高]` 改。
-- **图片**用书里的原图（MinerU 转成 PNG），按 96dpi 换算尺寸，超过版心时缩到版心宽；EPUB 2/3 声明的 JPEG/PNG 封面会放入 PDF，若已在主阅读流中则不会重复插入。
+- **图片**用书里的原图（MinerU 转成 PNG），按 96dpi 换算尺寸，超过版心时缩到版心宽。有的书正文里放缩略图（常见 400 像素宽），点开才是附属页上的高清图：解析前换成高清图，成品只有高清图，不保留来回跳转的链接，日志里记一行换了多少张。只换同一张图（比例相同、尺寸更大）。以前译过的书要换成高清图：删掉输出目录里的 `source_all.md` 和 `images` 后重跑，译文缓存照用。EPUB 2/3 声明的 JPEG/PNG 封面会放入 PDF，若已在主阅读流中则不会重复插入。
 - 书内跳转链接去掉、只留文字；脚注号变成上标，脚注正文以小字留在原位置。
 - 不从书后索引生成术语表（EPUB 的索引是链接列表），术语表请手工准备或放在 `glossary/common/`。
 - 成品除了 `zh.pdf`、可选的 `bi.pdf` 和 `zh.md`，还有一份**中文 EPUB**（`zh.epub`），在手机和阅读器上读。它按译文重新生成：每章一个文件（第一章之前的内容合成「前言」），带 EPUB 3 目录和老阅读器用的 NCX 目录，原书有单独的封面图时带上；不嵌字体，原书的 CSS、分页和书内链接不保留。原 EPUB 保留在 `inbox/`。
@@ -705,10 +705,10 @@ cd $DOCTRANS && uv tool install --force --python 3.12 -c requirements-mineru.txt
 ```
 
 ```bash
-cd $DOCTRANS && uv pip install --python "$(uv tool dir)/mineru/bin/python" --require-hashes --reinstall -r requirements-mineru.txt
+cd $DOCTRANS && uv pip sync --python "$(uv tool dir)/mineru/bin/python" --require-hashes --reinstall requirements-mineru.txt
 ```
 
-第一条按仓库里的锁定清单 `requirements-mineru.txt` 定好 MinerU 每个依赖的版本；`uv tool` 不校验其中的哈希，所以第二条按哈希重装一遍，对不上就报错。原生 Windows 上第二条的路径换成 `"$(uv tool dir)\mineru\Scripts\python.exe"`。按[依赖清单与升级流程](dependencies.md)验证新版本后，将命令中的 `4.4.6` 换成已验证版本（锁定清单随之重新生成）。不要用 `uv tool upgrade mineru`：安装时指定了版本号，工具就固定在该版本；升级请明确安装经过验证的版本。
+第一条按仓库里的锁定清单 `requirements-mineru.txt` 定好 MinerU 每个依赖的版本；`uv tool` 不校验其中的哈希，所以第二条按哈希重装一遍，对不上就报错，并删掉清单里没有的包（有漏洞的 `orjson`）。原生 Windows 上第二条的路径换成 `"$(uv tool dir)\mineru\Scripts\python.exe"`。按[依赖清单与升级流程](dependencies.md)验证新版本后，将命令中的 `4.4.6` 换成已验证版本（锁定清单随之重新生成）。不要用 `uv tool upgrade mineru`：安装时指定了版本号，工具就固定在该版本；升级请明确安装经过验证的版本。
 
 装在普通虚拟环境里的，把第二条换成 `uv pip install --python 虚拟环境/bin/python -U mineru==4.4.6`，并按上面的说明替换成已验证版本。
 

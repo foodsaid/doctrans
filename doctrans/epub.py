@@ -5,15 +5,18 @@ OPF 和目录文件。EPUB 是使用者给的不可信文件：只读声明过�
 （不加载外部实体、不联网）。
 """
 import collections
+import html
 from html.parser import HTMLParser
 import posixpath
 import re
 import shutil
 import unicodedata
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+import pymupdf as fitz
 
 SUFFIXES = (".pdf", ".epub", ".docx")  # dt 收的文件（Word 读取见 office.py）
 MAX_MEMBER = 8 * 1024 * 1024  # 单个 OPF / 目录 / 正文文件最多读这么多字节
@@ -296,11 +299,101 @@ def normalize_code_listings(xhtml):
     return CODE_WITH_BR.sub(lambda c: f"<pre>{_lines(c.group(1))}</pre>", xhtml)  # 不在段落里的
 
 
+# ---- 缩略图：正文里放小图、链接到附属页上的高清图，解析前换成高清图 ----
+
+LINKED_IMAGE = re.compile(r"(<a\b[^>]*>\s*)(<img\b[^>]*>)(?=\s*</a>)", re.I)
+IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif")
+PAGE_SUFFIXES = (".xhtml", ".html", ".htm")
+MAX_CAPTION_WORDS = 80  # 高清图页上除了图只有图注；字比这多的是正文页
+
+
+def _attr(tag, name):
+    m = re.search(rf"""\s{name}\s*=\s*(?:"([^"]*)"|'([^']*)')""", tag, re.I)
+    return html.unescape(m.group(1) if m.group(1) is not None else m.group(2)) if m else None
+
+
+class _FullSizeImages:
+    """把「缩略图 + 指向高清图的链接」换成高清图。链接指向图片文件，或指向不在主阅读流里（linear="no"）、
+    只有一张图和图注的页面才算；而且必须是同一张图：比例相同、尺寸更大。别的带链接的图不动。"""
+
+    def __init__(self, z, auxiliary):
+        self.z, self.auxiliary, self.sizes = z, auxiliary, {}
+        self.members = {info.filename: info for info in z.infolist()}
+
+    def _read(self, name):
+        info = self.members.get(name)
+        return self.z.read(info) if info is not None and info.file_size <= MAX_MEMBER else None
+
+    def _resolve(self, page, ref):
+        """page 里的相对地址 ref 指向的包内文件名；外部链接、页内跳转返回 None。"""
+        uri = urlsplit(ref or "")
+        if uri.scheme or uri.netloc or not uri.path:
+            return None
+        return posixpath.normpath(posixpath.join(posixpath.dirname(page), unquote(uri.path)))
+
+    def _size(self, name):
+        if name not in self.sizes:
+            size = None
+            if (data := self._read(name)) is not None:
+                try:
+                    pixmap = fitz.Pixmap(data)
+                    size = pixmap.width, pixmap.height
+                except (RuntimeError, ValueError):  # 认不出、坏掉的图
+                    pass
+            self.sizes[name] = size
+        return self.sizes[name]
+
+    def _target(self, page, href):
+        """链接指向的高清图文件名，不是高清图链接时返回 None。"""
+        name = self._resolve(page, href)
+        if name is None or name not in self.members:
+            return None
+        if name.lower().endswith(IMAGE_SUFFIXES):
+            return name
+        if name not in self.auxiliary or not name.lower().endswith(PAGE_SUFFIXES) or (data := self._read(name)) is None:
+            return None
+        text = re.sub(r"(?is)<head\b.*?</head>", " ", data.decode("utf-8", errors="replace"))
+        images = re.findall(r"<img\b[^>]*>", text, re.I)
+        if len(images) != 1 or len(re.sub(r"<[^>]+>", " ", text).split()) > MAX_CAPTION_WORDS:
+            return None
+        return self._resolve(name, _attr(images[0], "src"))
+
+    def replace(self, page, xhtml):
+        """返回 (换好的正文, 换了几张)。"""
+        count = 0
+
+        def swap(m):
+            nonlocal count
+            small, full = self._resolve(page, _attr(m.group(2), "src")), self._target(page, _attr(m.group(1), "href"))
+            if not small or not full or small == full or not (a := self._size(small)) or not (b := self._size(full)):
+                return m.group(0)
+            if b[0] <= a[0] or abs(a[0] * b[1] - a[1] * b[0]) > 0.03 * a[0] * b[1]:
+                return m.group(0)
+            count += 1
+            src = html.escape(quote(posixpath.relpath(full, posixpath.dirname(page) or ".")))
+            # 写死的显示尺寸是缩略图的：去掉
+            img = re.sub(r"""\s(?:width|height|srcset|style)\s*=\s*(?:"[^"]*"|'[^']*')""", "", m.group(2), flags=re.I)
+            return m.group(1) + re.sub(r"""(\ssrc\s*=\s*)(?:"[^"]*"|'[^']*')""", lambda s: f'{s.group(1)}"{src}"', img, flags=re.I)
+
+        return LINKED_IMAGE.sub(swap, xhtml), count
+
+
+def _auxiliary_pages(src):
+    """不在主阅读流里的正文文件。包的结构读不出来时当作没有。"""
+    try:
+        return {name for name, linear in Book(src).spine_items if not linear}
+    except (KeyError, ValueError, AttributeError, ET.ParseError):
+        return set()
+
+
 def normalized_copy(src, dst):
-    """把 EPUB 里正文文件的代码清单改好（见 normalize_code_listings），写到 dst，返回改了几个文件。
-    其它成员原样复制，mimetype 仍放第一个、不压缩；超过 MAX_MEMBER 的正文文件不改。一个都没改时不留 dst。"""
-    changed = 0
+    """把 EPUB 里正文文件的代码清单改好（见 normalize_code_listings）、缩略图换成高清图（见 _FullSizeImages），写到 dst，
+    返回 (改了代码清单的文件数, 换了几张图)。其它成员原样复制，mimetype 仍放第一个、不压缩；超过 MAX_MEMBER 的正文文件不改。
+    一处都没改时不留 dst。"""
+    changed = images = 0
+    auxiliary = _auxiliary_pages(src)
     with zipfile.ZipFile(src) as z, zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as out:
+        full_size = _FullSizeImages(z, auxiliary)
         infos = sorted(z.infolist(), key=lambda i: i.filename != "mimetype")
         for info in infos:
             if info.is_dir():
@@ -308,18 +401,22 @@ def normalized_copy(src, dst):
             if info.filename == "mimetype":
                 out.writestr("mimetype", z.read(info), compress_type=zipfile.ZIP_STORED)
                 continue
-            if info.filename.lower().endswith((".xhtml", ".html", ".htm")) and info.file_size <= MAX_MEMBER:
+            if info.filename.lower().endswith(PAGE_SUFFIXES) and info.file_size <= MAX_MEMBER:
                 text = z.read(info).decode("utf-8", errors="replace")
                 fixed = normalize_code_listings(text)
+                changed += fixed != text
+                swapped = 0
+                if info.filename not in auxiliary:
+                    fixed, swapped = full_size.replace(info.filename, fixed)
+                    images += swapped
                 if fixed != text:
-                    changed += 1
                     out.writestr(info.filename, fixed.encode("utf-8"))
                     continue
             with z.open(info) as member, out.open(info.filename, "w") as target:
                 shutil.copyfileobj(member, target, 1 << 20)
-    if not changed:
+    if not changed and not images:
         Path(dst).unlink()
-    return changed
+    return changed, images
 
 
 def clean_markdown(md):

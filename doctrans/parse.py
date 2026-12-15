@@ -328,16 +328,19 @@ def _formula_images(cfg, md, log, reader):
 
 def parse_epub(cfg, log=None):
     """EPUB 整本解析一次（MinerU 对 EPUB 不接受 --pages，只有 flash 档：直接读 XHTML，不用模型）。
-    用 <br/>、每行一个元素排的代码清单 MinerU 会挤成一行，先改成带换行的 <pre>：解析的是改过的副本（解析完删掉），原文件不动。"""
+    用 <br/>、每行一个元素排的代码清单 MinerU 会挤成一行，先改成带换行的 <pre>；
+    正文里的缩略图换成它链接的高清图。解析的是改过的副本（解析完删掉），原文件不动。"""
     md_path = cfg.output / "source_all.md"
     if md_path.exists():
         return md_path.read_text(encoding="utf-8")
     copy = cfg.output / "source_code.epub"
     try:
-        changed = epub.normalized_copy(cfg.input, copy)
-        if log and changed:
-            log(f"[{cfg.name}] 代码清单改成按行排（{changed} 个正文文件），解析改过的副本")
-        return _parse(cfg, md_path, "EPUB", ["--tier", "flash"], copy if changed else None)
+        code, images = epub.normalized_copy(cfg.input, copy)
+        if log and code:
+            log(f"[{cfg.name}] 代码清单改成按行排（{code} 个正文文件），解析改过的副本")
+        if log and images:
+            log(f"[{cfg.name}] {images} 张缩略图换成书里链接的高清图，解析改过的副本")
+        return _parse(cfg, md_path, "EPUB", ["--tier", "flash"], copy if code or images else None)
     finally:
         copy.unlink(missing_ok=True)
 
