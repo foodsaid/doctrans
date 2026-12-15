@@ -199,7 +199,7 @@ ollama pull qwen4
 ### 3.4 字体
 
 - WSL / Windows：自动使用微软雅黑（`msyh.ttc` 和粗体 `msyhbd.ttc`）。
-- macOS / Linux：回退到苹方、Noto Sans CJK 等；也可以在配置 `[render]` 里用 `font_regular`、`font_bold` 指定字体文件。**必须同时给出粗体文件**，否则粗体不显示。
+- macOS / Linux：回退到苹方、冬青黑体、Noto Sans CJK 等；也可以在配置 `[render]` 里用 `font_regular`、`font_bold` 指定字体文件。**必须同时给出粗体文件**，否则粗体不显示。
 - macOS 需要先 `brew install pango`。
 
 ### 3.5 检查

@@ -92,7 +92,7 @@ def env_check(cfg):
     faces = font_faces(cfg.font_regular, cfg.font_bold)
     family = None if faces else system_cjk_family()
     lines.append("字体     " + ("按文件声明 ✓" if faces else f"系统字体 {family} ✓" if family
-                                else "没找到中文字体（Windows 的微软雅黑、macOS 的苹方、Linux 的 Noto Sans CJK），成品里的中文可能显示成方框"))
+                                else "没找到中文字体（Windows 的微软雅黑、macOS 的苹方或冬青黑体、Linux 的 Noto Sans CJK），成品里的中文可能显示成方框"))
     try:
         hooks = subprocess.run(["git", "-C", str(Path(__file__).parent), "config", "core.hooksPath"], check=True,
                                capture_output=True, text=True, timeout=10).stdout.strip()

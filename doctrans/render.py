@@ -38,7 +38,7 @@ def font_files(regular, bold):
 
 
 def system_cjk_family(run=subprocess.run, which=shutil.which):
-    """没按文件声明字体时，book.css 里的中文字体族名哪个能被 fontconfig 找到（macOS 的苹方、Linux 的 Noto）。"""
+    """没按文件声明字体时，book.css 里的中文字体族名哪个能被 fontconfig 找到（macOS 的苹方、冬青黑体，Linux 的 Noto）。"""
     body = re.search(r"body \{ font-family: ([^;]+);", CSS.template).group(1)
     families = [f.strip().strip('"') for f in body.split(",")][1:-1]  # 去掉 DocFont 和 sans-serif
     if not which("fc-match"):
