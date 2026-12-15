@@ -204,7 +204,7 @@ def sample_pages(count):
 def report(cfg, blocks, zh, glossary):
     qa_dir = cfg.output / "qa"
     qa_dir.mkdir(exist_ok=True)
-    from .preflight import prose_in_code
+    from .preflight import has_text, prose_in_code
     left = untranslated(blocks, zh)
     reference = [b for b in left if reference_matter(b)]
     left = [b for b in left if not reference_matter(b)]
@@ -228,6 +228,9 @@ def report(cfg, blocks, zh, glossary):
               f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}，"
               f"译文里新出现的网址/标签 {len(added)}，专名译法偏差 {len(name_misses)}，半截外文词 {len(halves)}",
               "- 翻译前的结构体检见 qa/preflight.md", ""]
+    empty = not has_text(blocks)
+    if empty:
+        lines += ["**错误：没有任何文字段落，什么都没有翻译。** 核对配置里的 pages 和 qa/preflight.md。", ""]
     if leftovers:
         lines += ["## 残留标记（成品里露出的排版符号，按页核对）", ""]
         lines += [f"- {name}：第 {'、'.join(map(str, pages[:20]))} 页{'…' if len(pages) > 20 else ''}"
@@ -261,6 +264,8 @@ def report(cfg, blocks, zh, glossary):
         pdf[p].get_pixmap(dpi=80).save(qa_dir / f"page_{p + 1:04d}.png")
     lines += ["## 抽样页", ""] + [f"- qa/page_{p + 1:04d}.png" for p in samples]
     (qa_dir / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if empty:
+        return "错误：没有任何文字段落，什么都没有翻译，见 qa/report.md"
     return (f"漏译 {len(left)}，术语偏差 {len(misses)}，残留标记 {len(leftovers)} 类，"
             f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}，"
             f"新出现的网址/标签 {len(added)}，见 qa/report.md")

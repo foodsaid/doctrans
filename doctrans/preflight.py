@@ -83,11 +83,24 @@ def prose_in_code(blocks):
     return out
 
 
+def has_text(blocks):
+    """切段结果里有没有图片以外的内容。"""
+    return any(not b.startswith("![") for b in blocks)
+
+
 def check(cfg, doc, blocks):
     """返回 [(级别, 项目, 说明, 示例列表)]，级别为 "stop" 或 "warn"。doc 为 None（EPUB）时跳过要对照原 PDF 的 1–3 项。"""
     issues = []
+    if not has_text(blocks):
+        issues.append(("stop", "没有可翻译的内容", "切段结果里一段文字都没有。核对配置里的 pages；"
+                       "页码没错的话，看 MinerU 的解析结果 source_*.md 是不是空的", []))
     if doc is not None:
         selected = page_indices(cfg.pages, doc.page_count)
+        if len(selected) < doc.page_count * cfg.min_pages:
+            issues.append(("stop", "选中的页太少",
+                           f"配置里 pages = \"{cfg.pages}\"，只有 {len(selected)} 页，全书 {doc.page_count} 页，"
+                           f"不到 {cfg.min_pages:.0%}：多半是页码范围不对。确实只翻这几页时，"
+                           "在这本书的配置 [qa] 里设 min_pages = 0（只关这一项）或 preflight = \"warn\" 后重跑", []))
         issues += pdf_checks(cfg, doc, blocks, selected)
         rare = len(selected) / 20
     else:

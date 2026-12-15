@@ -35,3 +35,4 @@ font_bold = ""
 
 [qa]
 preflight = "stop"   # 翻译前结构体检发现严重问题（如图注格式没认出来）时：stop 停下不调模型；warn 只记录
+min_pages = 0.2      # PDF 选中的页不到全书的这个比例时，体检按严重问题处理（多半是 pages 写错了）；只翻几页时设 0

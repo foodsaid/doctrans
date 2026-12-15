@@ -33,7 +33,7 @@ PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上�
 
 | 工具 | 用途 | 已验证版本 | doctrans 用到的接口 |
 |---|---|---|---|
-| MinerU | 本地解析 PDF、EPUB 和 Word | 4.1.3、4.2.2、4.3.0、4.4.0、4.4.4、4.4.6 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 和 Word 不带 `--pages`，`--tier flash`）、`read -f image` |
+| MinerU | 本地解析 PDF、EPUB 和 Word | 4.1.3、4.2.2、4.3.0、4.4.0、4.4.4、4.4.6 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 和 Word 不带 `--pages`，`--tier flash`）、`read`；内部接口 `ContentReadService.read_locator`（`doctrans/mineru_reader.py`，用 MinerU 自己的 Python 运行，导出图片用；升级 MinerU 后核对，接口变了会退回逐块执行 `read`，结果相同但慢十几倍） |
 | Ollama | 本地运行翻译模型（容器方式用镜像 `ollama/ollama:0.40.22`，按 digest 钉死） | 0.40.21、0.40.22 | OpenAI 兼容接口 `/v1/chat/completions`，参数 `reasoning_effort: "none"` |
 | 翻译模型 | 翻译 | qwen4（默认）、qwen3.8:27b、gemma4:12b | 能按要求输出 JSON 数组即可 |
 | 系统库 Pango | WeasyPrint 的排版引擎 | 发行版自带 | — |

@@ -93,6 +93,9 @@ def _run(cfg, log, offline, status):
                        "（翻译缓存保留）。", skipped[:20]))
     preflight.write(cfg, issues)
     log(f"[{cfg.name}] 结构体检: {preflight.summary(issues)}" + ("（见 qa/preflight.md）" if issues else ""))
+    if not preflight.has_text(blocks):  # 离线重排、preflight = "warn" 时也停：否则排出一份空白成品，还记成「完成」
+        raise preflight.PreflightFailed(f"没有可翻译的内容（共 {len(blocks)} 段，没有文字），核对配置里的 pages。"
+                                        f"见 {cfg.output / 'qa' / 'preflight.md'}")
     if not offline and cfg.preflight == "stop" and any(level == "stop" for level, *_ in issues):
         raise preflight.PreflightFailed(f"结构体检发现严重问题，未调用模型。见 {cfg.output / 'qa' / 'preflight.md'}；"
                                         "确认无妨时在配置 [qa] 里设 preflight = \"warn\" 后重跑")

@@ -491,6 +491,8 @@ doctrans glossary configs/mybook.toml 464-476 -o glossary/mybook/index.csv
 | 检查 | 级别 | 说明 |
 |---|---|---|
 | 图注格式没认出来 | stop | 正文里的图注一半以上在 PDF 里定位不到：截图换回原图会全部失效。核对 `figure_word` |
+| 没有可翻译的内容 | 总是停下 | 切段结果里没有文字（多半是 `pages` 只选中了封面）。`preflight = "warn"` 和 `--offline` 时也停 |
+| 选中的页太少 | stop | PDF 选中的页不到全书的 20%（`[qa] min_pages`），多半是页码范围算错了。EPUB、Word 整本翻译，不查 |
 | 标题缺失 | 缺超过一成为 stop，否则 warn | 和 PDF 书签里带编号的小节逐个对照 |
 | 截图可能保留为表格 | warn | 表格后紧跟图注，但找不到该图注 |
 | 标题截断段落 | warn | 标题后紧跟小写开头的段落，多半是页眉被当成了标题 |
@@ -499,7 +501,7 @@ doctrans glossary configs/mybook.toml 464-476 -o glossary/mybook/index.csv
 
 有 stop 级问题时 `run` 直接停下、不调模型（省下几个小时的无效翻译），日志会指向报告。确认无妨时，在配置里设 `[qa] preflight = "warn"` 后重跑。
 
-体检能抓住大部分结构问题，所以试跑一章不再是必须的。第一次处理某个出版社的书时仍建议试一章：把配置里的 `pages` 临时改成一章的范围，运行：
+体检能抓住大部分结构问题，所以试跑一章不再是必须的。第一次处理某个出版社的书时仍建议试一章：把配置里的 `pages` 临时改成一章的范围，并在 `[qa]` 里写 `min_pages = 0`（不然会因为「选中的页太少」停下），运行：
 
 ```bash
 doctrans run configs/mybook.toml
@@ -591,6 +593,7 @@ bilingual = true   # 是否另出对照版
 
 [qa]
 preflight = "stop" # 翻译前结构体检有严重问题时：stop 停下不调模型；warn 只记录
+min_pages = 0.2    # PDF 选中的页不到全书的这个比例时算严重问题；0 不检查
 ```
 
 **全机默认配置 `doctrans.toml`**：模型名、模型服务地址、并发、字体这些和机器有关的设置，每本书都一样，不用每本写一遍。写在工作区根目录的 `doctrans.toml`（默认 `~/doctrans-data/doctrans.toml`，Windows 上是 `C:\Users\你\doctrans-data\doctrans.toml`；设了 `DOCTRANS_HOME` 就在那个目录下），`dt setup` 第一次执行时会生成一份：
@@ -602,7 +605,7 @@ model = "qwen4"
 # parallel = 1
 ```
 
-- 只能写 `[llm]`（`url`、`model`、`batch`、`parallel`、`allow_remote`、`api_key_env`）、`[render]`（`bilingual`、`font_regular`、`font_bold`）、`[mineru]`（`bin`）、`[qa]`（`preflight`）。写了页码、语言这类每本书的设置，或者字段名拼错，会停下并指出来，不会悄悄不生效。
+- 只能写 `[llm]`（`url`、`model`、`batch`、`parallel`、`allow_remote`、`api_key_env`）、`[render]`（`bilingual`、`font_regular`、`font_bold`）、`[mineru]`（`bin`）、`[qa]`（`preflight`、`min_pages`）。写了页码、语言这类每本书的设置，或者字段名拼错，会停下并指出来，不会悄悄不生效。
 - 优先级从高到低：环境变量（`DOCTRANS_LLM_URL`、`DOCTRANS_MINERU_BIN`）、这本书的配置、`doctrans.toml`、程序默认值。书的配置里写了哪个字段，只覆盖那一个。
 - 自动生成的新书配置不再写 `model`，跟着 `doctrans.toml` 走。0.9.0 及以前生成的配置里写着 `model = "qwen3.8:27b"`，会继续用它；`dt setup` 会把这些书列出来，要跟默认走就删掉那一行。
 - Ollama 里不带标签的名字就是 `:latest`：写 `qwen4` 和 `qwen4:latest` 一样。
@@ -723,7 +726,7 @@ $MINERU_BIN/mineru-kit models verify
 
 注意事项：
 
-- MinerU 的命令行在大版本之间变化很大（本流程基于 4.x）。跨大版本升级前先看发布说明；doctrans 用到的命令只有 `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 和 Word 不带 `--pages`，`--tier flash`）、`read -f image`。
+- MinerU 的命令行在大版本之间变化很大（本流程基于 4.x）。跨大版本升级前先看发布说明；doctrans 用到的命令只有 `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 和 Word 不带 `--pages`，`--tier flash`）、`read`。另外，导出图片时直接用 MinerU 内部的读取服务（见 `docs/dependencies.md`），接口变了会自动改用 `read`，只是变慢。
 - 新版本的解析结果会和旧的略有不同。已有文档的 `source_*.md` 是缓存，不会自动重新解析；想用新版本重新解析，删掉这些文件（译文缓存按段落内容匹配，没变的段落不会重新翻译）。
 - 回退：`uv tool install --force --python 3.12 mineru==旧版本号`。
 - 小版本升级（如 4.1 → 4.2）实测：隐私设置保留、模型不用重新下载、解析结构不变，整个过程几分钟。
