@@ -10,7 +10,7 @@ Parsing (MinerU) and typesetting run on your machine. Translation goes to the mo
 
 <sub>Sample: KiCad's *Getting Started in KiCad* (GPL v3+ / CC-BY 3.0+), translated by a local model, not edited by hand.</sub>
 
-> Status: beta, working toward 1.0 ([roadmap](docs/roadmap.md)). The output language is Simplified Chinese; German and English sources are tested most. The detailed manual is in Chinese.
+> Status: stable since 1.0 ([roadmap](docs/roadmap.md)). The output language is Simplified Chinese; German and English sources are tested most. The detailed manual is in Chinese.
 
 ## Quick start
 
@@ -51,7 +51,7 @@ Names of people and places are translated once per book and kept consistent (`na
 |---|---|---|
 | Windows (native) | Verified end to end (installer; PDF, EPUB, Word) | MinerU parses on the GPU through DirectML. Recommended for scanned books and books heavy in formulas or tables: a 70-page scanned manual parsed in about 14 minutes instead of more than 80 on the CPU |
 | Linux, WSL2 | Used daily | Under WSL2, MinerU parses on the CPU (no Vulkan/WebGPU driver for NVIDIA cards). Fine for e-books with a text layer. Ollama under WSL2 uses CUDA normally |
-| macOS (Apple Silicon) | Test suite passes in CI; a fresh-install run on a real machine is pending | Run `brew install pango` if the installer has not done it. Intel Macs skip WMF/EMF images in Word files |
+| macOS (Apple Silicon) | Test suite passes in CI; full runs on a real Mac; fresh install verified on a clean CI runner | Run `brew install pango` if the installer has not done it. Intel Macs skip WMF/EMF images in Word files |
 
 **Container mode (optional, WSL2 / Linux)**: doctrans + MinerU and Ollama run on a Docker network with no egress, so document text can reach Ollama and nothing else. See section 3.6 of the [manual](docs/manual.md).
 

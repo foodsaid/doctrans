@@ -13,7 +13,7 @@
 #   DOCTRANS_REQUIRE_ATTESTATION=1（没法校验来源证明时停下，不跳过）。
 set -eu
 
-VERSION="${DOCTRANS_VERSION:-0.12.2}"
+VERSION="${DOCTRANS_VERSION:-1.0.0}"
 MINERU_VERSION="4.4.6"
 REPO="foodsaid/doctrans"
 RELEASE="https://github.com/$REPO/releases/download/v$VERSION"
@@ -61,7 +61,7 @@ for f in "$WHEEL" requirements.txt SHA256SUMS; do
     curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$TMP/$f" "$RELEASE/$f" || fail "下载 $RELEASE/$f 失败"
 done
 FILES="$WHEEL requirements.txt"
-# MinerU 的锁定清单从 0.13.0 起随 Release 发布；更早的版本没有，MinerU 按原来的方式安装
+# MinerU 的锁定清单从 1.0.0 起随 Release 发布；更早的版本没有，MinerU 按原来的方式安装
 if curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$TMP/requirements-mineru.txt" "$RELEASE/requirements-mineru.txt" 2>/dev/null; then
     FILES="$FILES requirements-mineru.txt"
 else

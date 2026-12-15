@@ -419,16 +419,45 @@ def normalized_copy(src, dst):
     return changed, images
 
 
+CAPTION_LABEL = re.compile(r"^\W*[^\W\d_]+\s+[A-Z]?\d*(?:\.\d+)*\W+")  # 「**Figure 3.1**    」
+
+
+def _words(text):
+    return " ".join(re.findall(r"\w+", re.sub(r"<[^>]+>", "", text))).casefold()
+
+
+def caption_text(block):
+    """图注去掉编号后的文字（比对用）；不是带编号的图注时返回空。"""
+    m = CAPTION_LABEL.match(block)
+    return _words(block[m.end():]) if m and re.search(r"\d", m.group()) else ""
+
+
+def repeats_caption(block, caption, before=False):
+    """图片旁边单独成段的 alt 文字，和图注说的是同一句（「**Figure 3.1** Maintain Certificates」「Maintain Certificates」）。
+    出版社的索引词会粘在后面（「Overview ScreenPackaging specification」），也算；后面隔着空格接下去的是正文，不算。
+    before：alt 在图注前面，这时图注后面可能粘着正文（「**Figure 6.10** SUP Now, as shown …」）。"""
+    if not caption or "\n" in block.strip() or block.startswith(("#", "!", "|", "<")):
+        return False
+    words = _words(block)
+    glued = words.startswith(caption) and words[len(caption):len(caption) + 1] != " "
+    return glued or bool(before and words and f"{caption} ".startswith(f"{words} "))
+
+
 def clean_markdown(md):
-    """去掉锚点和书内链接（脚注号变上标），脚注只留文字；图片后单个词的说明（alt 文字如「cover」）丢掉。"""
+    """去掉锚点和书内链接（脚注号变上标），脚注只留文字；图片的 alt 文字 MinerU 排成单独一段，没有信息的丢掉：
+    单个词（「cover」）、「inline image」、和前后的图注重复的。"""
     md = ANCHOR.sub("", md)
     md = INTERNAL_LINK.sub(lambda m: f"<sup>{m.group(1)}</sup>" if re.fullmatch(r"\[?\d{1,3}\]?|\*", m.group(1))
                            else m.group(1), md)
     md = FOOTNOTE_SPAN.sub(r"\1", md)
     blocks, out = md.split("\n\n"), []
-    for block in blocks:
+    for i, block in enumerate(blocks):
         prev = out[-1].strip() if out else ""
-        if IMAGE_LINE.match(prev) and re.fullmatch(r"\S{1,40}", block.strip()) and not block.startswith(("#", "!")):
+        if IMAGE_LINE.match(prev) and not block.startswith(("#", "!")) and (
+                re.fullmatch(r"\S{1,40}|inline image", block.strip())
+                or repeats_caption(block, caption_text(blocks[i + 1]) if i + 1 < len(blocks) else "", before=True)):
+            continue
+        if i > 1 and IMAGE_LINE.match(blocks[i - 2].strip()) and repeats_caption(block, caption_text(prev)):
             continue
         out.append(block)
     return "\n\n".join(out)

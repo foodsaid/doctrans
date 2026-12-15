@@ -656,7 +656,11 @@ def test_purge_all_and_mineru_blobs(tmp_path, monkeypatch):
     monkeypatch.setattr(auto.sys, "stdin", type("Tty", (), {"isatty": staticmethod(lambda: True)})())
     assert auto.purge(["Book"], everything=True, ask=lambda q: "no") == []          # 没输入 yes 就不删
     assert out.exists()
+    assets = blobs.parent / "doclib" / "temp" / "read-assets"
+    assets.mkdir(parents=True)
+    (assets / "page.png").write_bytes(b"copy")
     auto.purge(["Book"], everything=True, mineru=True, ask=lambda q: "yes")
+    assert not assets.exists() and assets.parent.is_dir()                           # 导出图片的副本也删，别的不动
     assert not out.exists() and not (tmp_path / "configs" / "Book.toml").exists()
     assert not (tmp_path / "glossary" / "Book").exists() and (tmp_path / "glossary" / "common").exists()
     assert pdf.exists() and blobs.is_dir() and not any(blobs.iterdir())

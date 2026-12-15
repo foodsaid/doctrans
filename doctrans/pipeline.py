@@ -7,7 +7,7 @@ import time
 
 import pymupdf as fitz
 
-from . import epub, epub_out, figures, fonts, layout, office, preflight, progress, qa
+from . import epub, epub_out, figures, fonts, labels, layout, llm, office, preflight, progress, qa
 from .parse import export_images, export_pdf_images, parse_docx, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
@@ -102,6 +102,8 @@ def _run(cfg, log, offline, status):
     status.stage("翻译")
     zh = translate(cfg, blocks, load_glossary(cfg.glossaries), log, offline=offline,
                    progress=lambda done, total: status.update(done=done, total=total))
+    if cfg.ui_labels != "auto":
+        zh = unify_labels(cfg, blocks, zh, log, offline)
 
     # 被识别成表格的截图换回原图（只有 PDF 会这样）；页边小图标（[+]、[!] 等）不是标题，丢掉
     captions = figures.caption_pages(doc, cfg.figure_word) if doc is not None else {}
@@ -172,6 +174,22 @@ def _run(cfg, log, offline, status):
     status.stage("质检")
     report = qa.report(cfg, blocks, zh, load_glossary(cfg.glossaries))
     log(f"[{cfg.name}] 完成: {cfg.output}（质检: {report}）")
+
+
+def unify_labels(cfg, blocks, zh, log, offline):
+    """译文里还留着外文的界面名称，全书统一补上译法（见 labels.py）。模型服务连不上时只用现成的译法，不中断排版。"""
+    ask = None
+    if not offline:
+        key = llm.api_key(cfg.api_key_env)
+        ask = lambda system, user, count: llm.ask_json(cfg.llm_url, cfg.model, system, user,
+                                                       allow_remote=cfg.allow_remote, key=key, log=log, count=count)
+    glossary = load_glossary(cfg.glossaries)
+    try:
+        table = labels.load_or_build(cfg, zh, glossary, ask, log)
+    except llm.ModelUnavailable as e:
+        log(f"模型服务不可用，界面名称只用书里已有的译法：{e}")
+        table = labels.load_or_build(cfg, zh, glossary, None, log)
+    return labels.apply(blocks, zh, table, cfg.ui_labels)
 
 
 def epub_chapters(blocks, zh, n_front, chapter):
