@@ -853,3 +853,15 @@ def test_purge_refuses_a_directory_without_doctrans_files(tmp_path, monkeypatch)
     with pytest.raises(SystemExit, match="不像输出目录"):
         auto.purge(["Book"], yes=True)
     assert (other / "a.jpg").exists()
+
+
+def test_numbered_references_in_paper_collections_are_reference_matter():
+    from doctrans import qa
+    for ref in ("1. Muster, J., Beispiel, O. (eds.): The Digital Shopfloor. River Publishers (2019)",
+                "7. Wang, Y.: A cognitive informatics reference model. Int. J. Cogn. Inform. 3(1), 1–16 (2009c)",
+                "12. Some Group: Reference architecture, 2021. [https://doi.org/10.1000/x](https://doi.org/10.1000/x)"):
+        assert qa.reference_matter(ref), ref
+    for step in ("1. In 2019, the company decided to move all of its planning data into the new system.",
+                 "3. Open the Settings dialog, select the fiscal year 2021, and choose Save to keep your changes.",
+                 "2. Muster, J., asks the buyer to confirm the order before it is released to the supplier."):
+        assert not qa.reference_matter(step), step

@@ -164,11 +164,15 @@ class OutlineNormalizer:
             top = toc[0][0]
             self.roots.add(title_key(toc[0][1]))
             toc = [(level - 1 if level > top else level, t, p) for level, t, p in toc[1:]]
+        toc = self._unwrap_contents(toc)
+        self.page = None  # 当前页（PDF 物理页），to_blocks 遇到分页标记时更新；不知道时不核对页码
         self.chapters = {k for level, t, _ in toc if level == 1
                          for k in (title_key(t), re.sub(r"^\d+ ", "", title_key(t)))}  # 页脚里的章名常不带编号
-        for level, title, _ in toc:
+        self.pages = []
+        for level, title, page in toc:
             normalized = " ".join(title.split())
             m = chapter.match(normalized)
+            self.pages.append(page)
             if m:
                 prefix, number, heading = m.group("prefix"), m.group("number"), m.group("title")
                 display = " ".join(part for part in (prefix, number, heading) if part)
@@ -181,6 +185,14 @@ class OutlineNormalizer:
         self.pos = 0
         self.passed = set()  # 已出现过的章名：再出现就是页眉
         self.rest = None  # 折行标题：MinerU 只把第一行标成标题，第二行成了下一块
+
+    @staticmethod
+    def _unwrap_contents(toc):
+        """有的出版社把全书书签都挂在「Contents」下面，顶层另外只有封面之类没有下级的书签：去掉这一层，下面的各上提一级。"""
+        parents = [i for i, (level, *_) in enumerate(toc) if level == 1 and i + 1 < len(toc) and toc[i + 1][0] > 1]
+        if len(parents) != 1 or title_key(toc[parents[0]][1]) not in TOC_TITLES:
+            return toc
+        return [(max(level - 1, 1), t, p) for i, (level, t, p) in enumerate(toc) if i != parents[0]]
 
     def __call__(self, block):
         if PAGE_NUMBER.match(block) or PAGE_FOOTER.match(block):
@@ -196,6 +208,8 @@ class OutlineNormalizer:
         if block.startswith("#") or len(block) < 120:
             for j in range(self.pos, min(self.pos + self.LOOKAHEAD, len(self.queue))):
                 level, keys, title = self.queue[j]
+                if self.page and self.pages[j] and self.pages[j] > self.page + 1:
+                    continue  # 书签指向后面的页：这里是前言「本书结构」里列的章名，不是正式的章
                 matched = next((k for k in keys if k == key), None)
                 wrapped = next((k for k in keys if block.startswith("#") and len(key) >= 15
                                 and k.startswith(key + " ")), None)
@@ -417,8 +431,9 @@ def join_roman_chapter_numbers(raw):
     return out
 
 
-def to_blocks(md, chapter_words, outline=None, chapter_level=None, furniture=None):
+def to_blocks(md, chapter_words, outline=None, chapter_level=None, furniture=None, outline_pages=False):
     """outline 给出 PDF 书签（[(层级, 标题, 页)]）时按书签定标题层级，否则按编号。
+    outline_pages：outline 里的页码是 PDF 物理页（书签；印刷目录的不是），标题要在书签指的那页上才算。
     chapter_level 给出时是 EPUB：按 Markdown 标题层级（见 MarkdownNormalizer）；<!-- page --> 是正文文件的分界，
     不是分页，所以不去页眉页脚、不接跨页段落。furniture 是判断版面元素（侧边导航栏等）的函数（见 layout），可无。"""
     raw = split_blocks(md)
@@ -440,6 +455,8 @@ def to_blocks(md, chapter_words, outline=None, chapter_level=None, furniture=Non
     for block in raw:
         if PAGE_MARK.match(block):
             after_page_break = paged
+            if outline_pages and outline:
+                normalize.page = int(re.search(r"\d+", block).group())
             continue
         block = normalize(block)
         if block is None:

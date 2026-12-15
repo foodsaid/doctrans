@@ -204,9 +204,37 @@ ROMAN = r"(?=[MDCLXVI])M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,
 CHAPTER_NUMBER = re.compile(rf"#{{1,6}}\s+(\*\*)?(?:{ROMAN}|\d{{1,3}})\.?(\*\*)?\s*")
 
 
+# 截图上边框被 MinerU 认成上一行字的下划线：段末整行连句末标点一起划上。真的下划线（交叉引用）只划「Figure 1.8」几个字，不含句号
+FRAME_UNDERLINE = re.compile(r"<u>(?:(?!</?u>).)*[.:;!?]</u>\s*$", re.S)
+INLINE_TAGS = ("u", "b", "i", "strong", "em", "s", "del", "ins", "small", "sub", "sup")
+
+
+def drop_frame_underline(source, text):
+    """source 段末是误认的下划线时，去掉 text（原文或译文）里最后一对 <u>。"""
+    if source.startswith("```") or not FRAME_UNDERLINE.search(source):
+        return text
+    for tag in ("<u>", "</u>"):
+        head, found, tail = text.rpartition(tag)
+        text = head + tail if found else text
+    return text
+
+
+def balance_tags(text):
+    """模型丢了半个标签（只有 <u> 没有 </u>）时，这种标签在本段里整个去掉：浏览器和排版引擎会把它一直延续到全书末尾。"""
+    if "<" not in text or text.startswith("```"):
+        return text
+    parts = re.split(r"(`[^`\n]+`)", text)  # 行内代码里的标签是正文
+    plain = "".join(parts[::2])
+    for tag in INLINE_TAGS:
+        if len(re.findall(rf"<{tag}(?:\s[^>]*)?>", plain)) != plain.count(f"</{tag}>"):
+            parts[::2] = [re.sub(rf"</?{tag}(?:\s[^>]*)?>", "", p) for p in parts[::2]]
+    return "".join(parts)
+
+
 def finish(source, zh):
-    """输出时的修正：链接地址、漏掉的图标、引号。缓存里存的是模型的原话。"""
-    return normalize_quotes(source, restore_icons(source, restore_links(source, zh)))
+    """输出时的修正：链接地址、漏掉的图标、误认的下划线、不成对的标签、引号。缓存里存的是模型的原话。"""
+    zh = restore_icons(source, restore_links(source, zh))
+    return normalize_quotes(source, balance_tags(drop_frame_underline(source, zh)))
 
 
 def translate(cfg, blocks, glossary, log, offline=False, progress=None):
