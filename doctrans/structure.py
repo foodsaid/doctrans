@@ -146,9 +146,132 @@ def title_key(text):
     return re.sub(r"[\W_]+", " ", text.lstrip("# ").lower()).strip()
 
 
+NUMBER_WORDS = ("one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|"
+                "seventeen|eighteen|nineteen|twenty")
+PART_WORDS = "part|teil|partie|parte|deel|часть"
+APPENDIX_WORDS = "appendix|annex|anhang|annexe|apéndice|anexo|appendice|allegato|bijlage|приложение"
+CHAPTER_WORDS = "chapter|kapitel|chapitre|capítulo|capitolo|hoofdstuk|глава"
+_WORDS = f"{CHAPTER_WORDS}|{PART_WORDS}|{APPENDIX_WORDS}"
+_NUMBER = rf"\d{{1,3}}|[IVXLC]{{1,7}}|{NUMBER_WORDS}"
+# 标题前的章号标签：「Chapter One:」「Глава 1.」「Erstes Kapitel.」「1. Kapitel:」「第1章」「§ 1」「IV.」「3 」
+TITLE_LABEL = re.compile(
+    rf"^(?P<label>(?:{_WORDS})\s+(?:{_NUMBER}|[A-Z])|[^\W\d_]+\s+(?:{CHAPTER_WORDS}|{PART_WORDS})(?=[.:])|\d{{1,3}}\.\s*(?:{CHAPTER_WORDS}|{PART_WORDS})"
+    rf"|第\s*[\d一二三四五六七八九十百]+\s*[章部编編篇]|§+\s*\d{{1,3}}|[IVXLC]{{1,7}}(?=[.:])|\d{{1,3}}(?![.\d]*\d))"
+    r"(?:\s*[.:—–-]\s*|\s+)(?P<title>\S.*)$", re.I)
+PART_TITLE = re.compile(rf"^(?:(?:{PART_WORDS})\s+(?:{_NUMBER}|[A-Z])\b|[^\W\d_]+\s+(?:{PART_WORDS})(?:[.:]|$)"
+                        r"|第\s*[\d一二三四五六七八九十]+\s*[部编編篇])", re.I)
+CHAPTER_NUMBER = re.compile(r"^(?:[^\W\d_]+\s+|第\s*|§+\s*)?(\d{1,3})(?![.\d]*\d)(?=\W|章|$)")  # 「3 …」「Chapter 3: …」，不含「3.1」
+NUMBERED_HEADING = re.compile(r"^#+\s*(?P<number>(?:\d{1,3}|[A-Z](?=\.\d))(?:\.\d{1,3})*)\.?\s+(?P<title>\S[^\n]*)$")
+NOT_CHAPTERS = TOC_TITLES | {"index", "register", "stichwortverzeichnis", "indice analitico", "índice alfabético", "cover",
+                             "cover page", "front cover", "back cover", "title page", "half title", "copyright",
+                             "copyright page", "imprint", "impressum", "titel", "umschlag"}
+
+
+def strip_label(title):
+    """比较章名用：去掉「Chapter 3」「第3章」这类标签，各种定级方式、书签和正文的写法才能互相对上。"""
+    title = " ".join(title.lstrip("# ").split())
+    m = TITLE_LABEL.match(title)
+    key = title_key(m.group("title") if m else title)
+    return key if m else re.sub(r"^(?:\d{1,3}|[ivxlc]{1,7}|[a-z]) (?=\S)", "", key)  # 「I. 章名」定级后写成「I 章名」
+
+
+def flatten_parts(toc):
+    """「部分」下面的章和「部分」同级（都是一级）：章才会另起一页、进页眉，小节也不会被挤到最低一级。
+    两种情况算「部分」：标题写着「Part II」「Teil 2」；或者不管叫什么，下一层的章号跨过它连续往下编（1、2 | 3、4）。
+    下一层是「1.1」式小节的不动：那个「Part 1」本身就是章。"""
+    children, parent = collections.defaultdict(list), None
+    for i, (level, *_) in enumerate(toc):
+        if level == 1:
+            parent = i
+        elif level == 2 and parent is not None:
+            children[parent].append(" ".join(toc[i][1].split()))
+    numbers = {i: [int(m.group(1)) for t in titles if (m := CHAPTER_NUMBER.match(t))] for i, titles in children.items()}
+    run = [n for i in sorted(numbers) for n in numbers[i]]
+    holders = {i for i, ns in numbers.items() if ns}
+    continuous = (len(run) >= 3 and len(holders) >= 2 and all(b == a + 1 for a, b in zip(run, run[1:]))
+                  and not any(CHAPTER_NUMBER.match(" ".join(toc[i][1].split())) and not PART_TITLE.match(toc[i][1].strip())
+                              for i in holders))
+    parts = {i for i, titles in children.items()
+             if (continuous and i in holders) or (PART_TITLE.match(" ".join(toc[i][1].split()))
+                                                  and sum(bool(SECTION.match(t)) for t in titles) * 2 < len(titles))}
+    out, inside = [], False
+    for i, (level, t, p) in enumerate(toc):
+        if level == 1:
+            inside = i in parts
+        out.append((level - 1 if inside and level > 1 else level, t, p))
+    return out
+
+
+def arrange_outline(toc):
+    """书签 → 章在第 1 级的大纲。返回 (大纲, 被去掉的根书签标题)。"""
+    toc, roots = list(toc), set()
+    while toc and sum(level == toc[0][0] for level, *_ in toc) == 1:
+        # 顶层只有一个书签（整份文档的标题）：去掉它，下面各层上提一级
+        top = toc[0][0]
+        roots.add(title_key(toc[0][1]))
+        toc = [(level - 1 if level > top else level, t, p) for level, t, p in toc[1:]]
+    # 有的出版社把全书书签都挂在「Contents」下面，顶层另外只有封面之类没有下级的书签：去掉这一层，下面的各上提一级
+    parents = [i for i, (level, *_) in enumerate(toc) if level == 1 and i + 1 < len(toc) and toc[i + 1][0] > 1]
+    if len(parents) == 1 and title_key(toc[parents[0]][1]) in TOC_TITLES:
+        toc = [(max(level - 1, 1), t, p) for i, (level, t, p) in enumerate(toc) if i != parents[0]]
+    return flatten_parts(toc), roots
+
+
+PAGE_LABEL = re.compile(r"^(?:(?:page|slide|seite|folie|sheet|blank)\s*)?[\divxlc]*$|\.(?:indd|pdf|docx?|pptx?|tiff?|jpe?g|png)$", re.I)
+
+
+def usable_bookmarks(toc):
+    """书签能不能用来定层级：除目录、索引、封面外至少 3 条不同的标题，且多数不是页码标签（「Page 12」）或文件名。"""
+    titles = {title_key(t): " ".join(t.split()) for _, t, _ in toc if title_key(t) not in NOT_CHAPTERS}
+    good = [t for t in titles.values() if not PAGE_LABEL.search(t)]
+    return len(good) >= 3 and len(good) * 2 > len(titles)
+
+
+def missing_chapters(toc, blocks, selected):
+    """自检：书签里的章（选中页范围内）在切段结果里是不是一级标题。返回 (没找到的章, 应有的章数)。
+    selected 是 0 起的页索引。"""
+    expected = [" ".join(t.split()) for level, t, page in arrange_outline(toc)[0]
+                if level == 1 and page - 1 in selected and title_key(t) not in NOT_CHAPTERS]
+    found = collections.Counter(strip_label(b) for b in blocks if b.startswith("# "))
+    missing = []
+    for title in expected:
+        key = strip_label(title)
+        if found[key]:
+            found[key] -= 1
+        else:
+            missing.append(title)
+    return missing, len(expected)
+
+
+def numbered_chapters(blocks):
+    """从头连续编号的一级标题个数（1、2、3 …，可以从中间某章开始）；断号或倒退时返回 0。"""
+    numbers = [int(m.group(1)) for b in blocks if b.startswith("# ") and (m := CHAPTER_NUMBER.match(b[2:]))]
+    return len(numbers) if all(b == a + 1 for a, b in zip(numbers, numbers[1:])) else 0
+
+
+APPENDIX_TITLE = re.compile(rf"^#+\s*(?:{APPENDIX_WORDS})\b", re.I)
+FIRST_CHAPTER = re.compile(r"^# (?:(?:[^\W\d_]+|§+) |第 ?)?(?:\d{1,3}|[IVXLC]{1,7})(?=[.:]? |章|\. |$)")
+
+
+def front_matter(blocks):
+    """按大纲定级时，正文第一章（或第一部分）的位置：它前面的前言等是前置内容。只看一级标题，不依赖章节词：
+    数字章配「Appendix A」的书里章节词只有 Appendix，按它找会把整本书当成前置内容。认不出时返回 0。"""
+    return next((i for i, b in enumerate(blocks) if b.startswith("# ") and not APPENDIX_TITLE.match(b)
+                 and (FIRST_CHAPTER.match(b) or PART_TITLE.match(b[2:]) or re.match(rf"# (?:{CHAPTER_WORDS}) ", b, re.I))), 0)
+
+
+def chapter_test(words):
+    """EPUB、Word：判断一块是不是章标题。章节词只有「Appendix」一类时，「# 3 …」也是章。"""
+    pattern = chapter_pattern(words)
+    appendix_only = bool(words) and all(APPENDIX_TITLE.match(f"# {w}") for w in words)
+    return lambda block: bool(pattern.match(block) or appendix_only and re.match(r"^# \d{1,2}[.:]? \S", block))
+
+
 class OutlineNormalizer:
     """按书签定标题层级。书签按文档顺序排队，标题块只和队头附近的书签比，避免各章都有的
-    「Summary」之类配错；章书签「Chapter 1: 标题」输出为「# Chapter 1 标题」。"""
+    「Summary」之类配错；章书签「Chapter 1: 标题」输出为「# Chapter 1 标题」。
+    书签对不上的标题再用编号补：书签不带编号、正文带的（「2.1 Scope」对「Scope」）去掉编号再比；
+    书签没收录的「3.1」式标题按编号的段数定级，按全书书签里编号和层级的关系校正。"""
     LOOKAHEAD = 20
 
     def __init__(self, toc, chapter_words):
@@ -157,14 +280,7 @@ class OutlineNormalizer:
         chapter = re.compile(rf"^(?:(?P<prefix>{prefix_pattern})\s+)?(?P<number>\d+|[A-Z]|[IVXLC]{{2,7}}(?=[.:]))"
                              r"(?:\s*[:—–-]\s*|\.\s+|\s+)(?P<title>.+)$", re.I)
         self.queue, self.labels = [], set()
-        toc = list(toc)
-        self.roots = set()  # 被去掉的根书签（文档标题）：「文档标题 章名」式页脚要丢掉
-        while toc and sum(level == toc[0][0] for level, *_ in toc) == 1:
-            # 顶层只有一个书签（整份文档的标题）：去掉它，下面各层上提一级
-            top = toc[0][0]
-            self.roots.add(title_key(toc[0][1]))
-            toc = [(level - 1 if level > top else level, t, p) for level, t, p in toc[1:]]
-        toc = self._unwrap_contents(toc)
+        toc, self.roots = arrange_outline(toc)  # roots：被去掉的根书签（文档标题），「文档标题 章名」式页脚要丢掉
         self.page = None  # 当前页（PDF 物理页），to_blocks 遇到分页标记时更新；不知道时不核对页码
         self.chapters = {k for level, t, _ in toc if level == 1
                          for k in (title_key(t), re.sub(r"^\d+ ", "", title_key(t)))}  # 页脚里的章名常不带编号
@@ -180,19 +296,38 @@ class OutlineNormalizer:
                 keys.extend(title_key(f"{word} {number} {heading}") for word in prefixes)
                 self.labels.update(title_key(f"{word} {number}") for word in prefixes)
                 self.queue.append((level, tuple(dict.fromkeys(keys)), display))
+            elif label := TITLE_LABEL.match(normalized):  # 「Chapter One: …」「第1章 …」：正文里标签和章名常分成两行
+                self.labels.add(title_key(label.group("label")))
+                self.queue.append((level, (title_key(normalized), title_key(label.group("title"))), normalized))
             else:
                 self.queue.append((level, (title_key(normalized),), normalized))
+        self.unnumbered = [not (SECTION.match(t) or TITLE_LABEL.match(t)) for *_, t in self.queue]
+        sections = [(level, m.group(1)) for level, _, t in self.queue if (m := SECTION.match(t))]
+        self.numbers = {number for _, number in sections}  # 书签里已有的编号：正文再出现多半是页眉，不另外定级
+        shifts = collections.Counter(level - number.count(".") - 1 for level, number in sections)
+        self.shift = shifts.most_common(1)[0][0] if shifts else 0
         self.pos = 0
         self.passed = set()  # 已出现过的章名：再出现就是页眉
         self.rest = None  # 折行标题：MinerU 只把第一行标成标题，第二行成了下一块
 
-    @staticmethod
-    def _unwrap_contents(toc):
-        """有的出版社把全书书签都挂在「Contents」下面，顶层另外只有封面之类没有下级的书签：去掉这一层，下面的各上提一级。"""
-        parents = [i for i, (level, *_) in enumerate(toc) if level == 1 and i + 1 < len(toc) and toc[i + 1][0] > 1]
-        if len(parents) != 1 or title_key(toc[parents[0]][1]) not in TOC_TITLES:
-            return toc
-        return [(max(level - 1, 1), t, p) for i, (level, t, p) in enumerate(toc) if i != parents[0]]
+    def _by_number(self, block):
+        """书签对不上的带编号标题：去掉编号和不带编号的书签比；仍对不上的「3.1」式标题按编号定级。认不出返回 None。"""
+        m = NUMBERED_HEADING.match(block)
+        if not m:
+            return None
+        number, key = m.group("number"), title_key(m.group("title"))
+        for j in range(self.pos, min(self.pos + self.LOOKAHEAD, len(self.queue))):
+            level, keys, title = self.queue[j]
+            if self.unnumbered[j] and key == keys[0] and not (self.page and self.pages[j] and self.pages[j] > self.page + 1):
+                self.pos = j + 1
+                self.numbers.add(number)
+                if level == 1:
+                    self.passed.update(keys)
+                return f"{'#' * min(level, 4)} {number} {title}"
+        if "." not in number or number in self.numbers:
+            return None
+        self.numbers.add(number)
+        return f"{'#' * min(max(number.count('.') + 1 + self.shift, 2), 4)} {number} {m.group('title')}"
 
     def __call__(self, block):
         if PAGE_NUMBER.match(block) or PAGE_FOOTER.match(block):
@@ -221,7 +356,9 @@ class OutlineNormalizer:
                     return f"{'#' * min(level, 4)} {title}"
         if block.startswith("#") and not re.match(rf"^#+ ?{BULLET}", block):
             text = block.lstrip("# ")
-            return text if text.endswith(":") else f"#### {text}"
+            if text.endswith(":"):
+                return text
+            return self._by_number(block) or f"#### {text}"
         return block
 
 

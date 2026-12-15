@@ -7,8 +7,11 @@ import shutil
 from pathlib import Path
 
 from . import figures
-from .structure import SECTION, is_prose
+from .structure import SECTION, is_prose, missing_chapters, usable_bookmarks
 from .translate import table_header
+
+CHAPTERLESS_PAGES = 60  # 选中这么多页还没有章，多半是没认出来
+
 
 class PreflightFailed(Exception):
     """结构体检发现严重问题，且配置 preflight = "stop"；或磁盘空间不够。"""
@@ -89,7 +92,7 @@ def has_text(blocks):
 
 
 def check(cfg, doc, blocks):
-    """返回 [(级别, 项目, 说明, 示例列表)]，级别为 "stop" 或 "warn"。doc 为 None（EPUB）时跳过要对照原 PDF 的 1–3 项。"""
+    """返回 [(级别, 项目, 说明, 示例列表)]，级别为 "stop" 或 "warn"。doc 为 None（EPUB）时跳过要对照原 PDF 的 1–4 项。"""
     issues = []
     if not has_text(blocks):
         issues.append(("stop", "没有可翻译的内容", "切段结果里一段文字都没有。核对配置里的 pages；"
@@ -134,29 +137,40 @@ def pdf_checks(cfg, doc, blocks, selected):
     if len(marks) >= 10 and lost:
         level = "stop" if len(lost) > len(marks) * 0.1 else "warn"
         issues.append((level, "标题缺失", f"书签里 {len(marks)} 个编号小节，切段结果缺 {len(lost)} 个", lost[:10]))
+
+    # 4. 章：书签里的章在切段结果里应是一级标题；没有书签时，长文档至少该有两个一级标题
+    toc = doc.get_toc()
+    if usable_bookmarks(toc):
+        missing, expected = missing_chapters(toc, blocks, selected)
+        if expected >= 3 and missing:
+            issues.append(("warn", "章标题对不上", f"书签里 {expected} 章，有 {len(missing)} 章没有成为一级标题：成品目录会缺这些章。"
+                           f"现在 headings = \"{cfg.headings}\"，可以换一种方式，译完后用 doctrans render 重排", missing[:10]))
+    elif len(selected) >= CHAPTERLESS_PAGES and sum(b.startswith("# ") for b in blocks) < 2:
+        issues.append(("warn", "没认出章", f"选中 {len(selected)} 页，一级标题不到 2 个：成品目录里没有章。"
+                       f"现在 headings = \"{cfg.headings}\"，可以换成 numbers、contents 或 fonts 试试", []))
     return issues
 
 
 def block_checks(blocks, rare):
     """只看切段结果的检查。rare：原样重复多少次以上才算版式文字（至少 5 次）。"""
     issues = []
-    # 4. 标题后紧跟小写开头的段落：多半是页眉被当成标题，截断了跨页的段落
+    # 5. 标题后紧跟小写开头的段落：多半是页眉被当成标题，截断了跨页的段落
     cut = [f"{h[:50]} ⟶ {b[:50]}" for h, b in zip(blocks, blocks[1:])
            if h.startswith("#") and re.match(r"[a-zäöüß]", b)]
     if cut:
         issues.append(("warn", "标题截断段落", f"{len(cut)} 处标题后接着小写开头的段落", cut[:10]))
 
-    # 5. 像正文的代码块：不会送去翻译
+    # 6. 像正文的代码块：不会送去翻译
     prose = prose_in_code(blocks)
     if prose:
         issues.append(("warn", "代码块里像是正文", f"{len(prose)} 个代码块大半是英文句子，它们不会被翻译", prose[:10]))
 
-    # 6. 超长表格：多是截图里的数据网格，只译表头
+    # 7. 超长表格：多是截图里的数据网格，只译表头
     big = [f"{len(b)} 字符：{b[:60]}" for b in blocks if table_header(b)]
     if big:
         issues.append(("warn", "超长表格只译表头", f"{len(big)} 张表格太长，整张送模型会超出上下文：只译表头，表体保留原文", big[:10]))
 
-    # 7. 原样重复多次的单行：页眉页脚、水印之类没被去掉的版式文字
+    # 8. 原样重复多次的单行：页眉页脚、水印之类没被去掉的版式文字
     counts = collections.Counter(b for b in blocks if "\n" not in b and len(b) > 40 and not b.startswith(("#", "![", "```")))
     repeated = [f"{b[:70]}（{n} 次）" for b, n in counts.most_common() if n >= max(5, rare)]
     if repeated:

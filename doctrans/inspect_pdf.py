@@ -11,7 +11,7 @@ from pathlib import Path
 import pymupdf as fitz
 
 from . import epub, fonts, office
-from .structure import TOC_TITLES, title_key
+from .structure import TOC_TITLES, title_key, usable_bookmarks
 
 LANGS = {  # 语言: (常见虚词, 章节词, 图注词)
     "German": ({"der", "die", "und", "nicht", "mit", "für", "ist", "werden", "sie"}, ["Kapitel", "Anhang"], "Abbildung"),
@@ -104,6 +104,9 @@ def contents_end(doc, first, last):
     return end
 
 
+CAPTION_WORD = re.compile(r"^(?:table|figure|fig|tabelle|abbildung|tableau|tabla|figura|tabella|tabel|afbeelding)$", re.I)
+
+
 def suggest(doc):
     """返回 (页码范围, 索引页范围, 书签里出现的章节词, 标题定级方式)。没有书签时返回全书。"""
     toc_entries = doc.get_toc()
@@ -113,7 +116,7 @@ def suggest(doc):
     for level, t, _ in toc_entries:
         if m := chapter_like(t):
             numbers[m.group(1)].append((level, m.group(2)))
-    chapter_words = {w for w, ns in numbers.items() if len(set(n for _, n in ns)) == len(ns)}
+    chapter_words = {w for w, ns in numbers.items() if len(set(n for _, n in ns)) == len(ns) and not CAPTION_WORD.match(w)}
     # 有的书把各章挂在「Contents」书签下面：取章节词所在的那一层，连同它上面的层一起展平
     hits = collections.Counter(level for w in chapter_words for level, _ in numbers[w])
     bare = False
@@ -143,10 +146,9 @@ def suggest(doc):
             last = p
         index = (index[0], last)
     words = collections.Counter(m.group(1) for t, _ in top if (m := chapter_like(t)) and m.group(1) in chapter_words)
-    # 小节标题带编号（3.1、3.1.1）就按编号定级；不带编号的书改按书签定级
-    sections = [t for level, t, _ in toc_entries if level == depth + 1]
-    numbered = sum(bool(re.match(r"^\s*(?:\d+|[A-Z])(?:\.\d+)+\s", t)) for t in sections)
-    headings = "numbers" if not bare and (not sections or numbered >= len(sections) / 2) else "bookmarks"
+    # 书签写明了层级，能用就用，不看章节怎么编号、用什么词：书签没收录的标题由 OutlineNormalizer 按编号补
+    by_bookmarks = bare or usable_bookmarks(toc_entries)
+    headings = "bookmarks" if by_bookmarks else "numbers"
     end = index[0] - 1 if index else (trailing_catalogue(doc) or doc.page_count + 1) - 1
     ranges = []
     if toc and toc[0] > 1:
@@ -157,9 +159,9 @@ def suggest(doc):
     pages = ",".join(f"{a}-{b}" if a != b else str(a) for a, b in ranges) or "all"
     # 章节词：[] 表示章名直接以编号开头；None 表示没识别出来，用该语言的默认词
     found = [w for w, n in words.most_common() if n >= 1]
-    if not toc_entries and (printed := contents_page(doc)):  # 没有书签、有印刷目录：按印刷目录定级
+    if not by_bookmarks and not toc and (printed := contents_page(doc)):  # 没有（能用的）书签、有印刷目录：按印刷目录定级
         return pages, index, [] if printed[1] else None, "contents"
-    if not toc_entries:  # 连印刷目录也没有：标题不带编号时按字号定级
+    if not by_bookmarks:  # 连印刷目录也没有：标题不带编号时按字号定级
         from .preflight import page_indices
         entries = fonts.outline(doc, page_indices(pages, doc.page_count))
         if len(entries) >= 3 and not fonts.mostly_numbered(entries):
@@ -286,7 +288,7 @@ domain = {q(domain)}            # 书的主题，如 "ERP software"，写进提�
 [structure]
 chapter_words = {json.dumps(default_words if words is None else words, ensure_ascii=False)}
 figure_word = "{figure_word}"
-headings = "{headings}"   # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签定级（小节不带编号的书）；contents：按印刷目录定级（没有书签的 PDF）；fonts：按字号定级（书签、编号、印刷目录都没有的 PDF）；markdown：EPUB / Word 按原标题层级
+headings = "{headings}"   # numbers：按「3.1」式编号定标题层级；bookmarks：按 PDF 书签定级，书签没收录的标题按编号补；contents：按印刷目录定级（没有书签的 PDF）；fonts：按字号定级（书签、编号、印刷目录都没有的 PDF）；markdown：EPUB / Word 按原标题层级
 
 [llm]
 # 模型名和地址默认取工作区里的 doctrans.toml（dt setup 生成），所有书共用；只有这本书要换模型时才在这里写
