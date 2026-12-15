@@ -15,6 +15,8 @@ from . import epub, metafile, office, sysinfo
 
 PARSE_WAIT = 14400  # 秒：单个页范围的解析最多等这么久
 IMAGE = re.compile(r"^!\[[^\]]*\]\((doc:[^)]+)\)$")
+INLINE_IMAGE = re.compile(r"!\[[^\]]*\]\((doc:[^)]+)\)")
+ICON_HEIGHT = 64  # 像素：句子里的图不超过这个高度才算图标、按钮
 
 
 REPAIRED = "source_repaired.pdf"  # MinerU 读不了原 PDF 时解析的副本（输出目录里，导出图片后删掉）
@@ -378,34 +380,46 @@ def _export_images(cfg, md, on_progress, skipped, reader):
     img_dir = cfg.output / "images"
     img_dir.mkdir(exist_ok=True)
     source_lines = md.splitlines()
-    total = sum(bool(IMAGE.match(line.strip())) for line in source_lines)
+    total, done, lines = sum(len(INLINE_IMAGE.findall(line)) for line in source_lines), 0, []
+
+    def export(ref):
+        """导出一张图，返回 (文件名, 字节数)。"""
+        nonlocal done
+        name = re.sub(r"[^\w]+", "_", ref.split("/", 2)[-1]) + ".png"
+        if not (img_dir / name).exists():
+            part = img_dir / ".part.png"  # 写完再改名：中断时不会留下写了一半、续跑当成已完成的图
+            result = reader.read(ref, part)
+            if result.returncode and UNREADABLE_IMAGE in (result.stderr or "") + (result.stdout or ""):
+                (img_dir / name).write_bytes(b"")
+            elif result.returncode:
+                raise RuntimeError(f"MinerU 导出图片 {ref} 失败: {(result.stderr or result.stdout).strip()[-300:]}")
+            else:
+                os.replace(part, img_dir / name)
+        size = (img_dir / name).stat().st_size
+        if size == 0 and skipped is not None:
+            skipped.append(ref)
+        done += 1
+        if on_progress:
+            on_progress(done, total)
+        return name, size
+
+    def inline(m):
+        """句子里的图：图标大小的留在句子里（再小也留），大图还是单独成段。"""
+        name, size = export(m.group(1))
+        if size == 0:
+            return ""
+        return f"![](images/{name})" if fitz.Pixmap(str(img_dir / name)).height <= ICON_HEIGHT else f"\n\n![](images/{name})\n\n"
+
     if on_progress:
         on_progress(0, total)
-    done, lines = 0, []
     for line in source_lines:
         m = IMAGE.match(line.strip())
         if m:
-            name = re.sub(r"[^\w]+", "_", m.group(1).split("/", 2)[-1]) + ".png"
-            if not (img_dir / name).exists():
-                part = img_dir / ".part.png"  # 写完再改名：中断时不会留下写了一半、续跑当成已完成的图
-                result = reader.read(m.group(1), part)
-                if result.returncode and UNREADABLE_IMAGE in (result.stderr or "") + (result.stdout or ""):
-                    (img_dir / name).write_bytes(b"")
-                elif result.returncode:
-                    raise RuntimeError(f"MinerU 导出图片 {m.group(1)} 失败: {(result.stderr or result.stdout).strip()[-300:]}")
-                else:
-                    os.replace(part, img_dir / name)
-            size = (img_dir / name).stat().st_size
-            if size == 0 and skipped is not None:
-                skipped.append(m.group(1))
+            name, size = export(m.group(1))
             if size < 1024:
-                done += 1
-                if on_progress:
-                    on_progress(done, total)
                 continue
             line = f"![](images/{name})"
-            done += 1
-            if on_progress:
-                on_progress(done, total)
+        elif not line.startswith("    "):
+            line = INLINE_IMAGE.sub(inline, line)
         lines.append(line)
     return "\n".join(lines)

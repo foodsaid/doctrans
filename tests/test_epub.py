@@ -201,6 +201,35 @@ def test_epub_caption_is_not_repeated_by_the_alt_text():
                     "Maintain Certificates", "Maintain Certificates"]
 
 
+def test_sentences_split_by_an_icon_are_joined_again(tmp_path, monkeypatch):
+    image = "![Image block](doc:1/tier:flash/page:1/block:{})"
+    md = "\n\n".join([
+        "3. Start the editor.\n4. Click on the *Settings* icon", image.format(1), "Sheet settings icon", "on the top toolbar.",
+        "Click on", image.format(2), ", and enter **From**", image.format(3), "and **To**.",
+        "The window opens.", image.format(4), "on the left you see a list.",             # 上一句已经说完
+        "Click **Save** as shown", image.format(5), "**Figure 1.2** Saving", "a. first item",
+        "Open the dialog", image.format(6), "to continue.",
+        "Click the icons", image.format(7), "Filter icon", image.format(8), "to filter."])
+    joined = epub.join_inline_images(md)
+    blocks = joined.split("\n\n")
+    assert blocks[:2] == [f"3. Start the editor.\n4. Click on the *Settings* icon {image.format(1)} on the top toolbar.",
+                          f"Click on {image.format(2)}, and enter **From** {image.format(3)} and **To**."]
+    assert blocks[2:] == ["The window opens.", image.format(4), "on the left you see a list.", "Click **Save** as shown",
+                          image.format(5), "**Figure 1.2** Saving", "a. first item",
+                          f"Open the dialog {image.format(6)} to continue.",
+                          f"Click the icons {image.format(7)} {image.format(8)} to filter."]
+
+    class Reader:
+        def read(self, ref, out):
+            tall = ref.endswith(":6")
+            fitz.Pixmap(fitz.csRGB, 20, 300 if tall else 20, bytes(20 * (300 if tall else 20) * 3), False).save(out)
+            return type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+    cfg = type("Cfg", (), {"output": tmp_path})()
+    out = parse._export_images(cfg, joined, None, [], Reader())
+    assert "Click on ![](images/page_1_block_2.png), and enter" in out                   # 不到 1 KB 的小图标也留着
+    assert "Open the dialog \n\n![](images/page_1_block_6.png)\n\n to continue." in out    # 不是图标：单独成段
+
+
 def test_parse_epub_runs_privacy_check_and_parses_the_whole_book(tmp_path, monkeypatch):
     calls = []
 

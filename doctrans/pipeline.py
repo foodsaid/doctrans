@@ -55,7 +55,7 @@ def _run(cfg, log, offline, status):
         status.stage("解析")
         log(f"[{cfg.name}] 解析 EPUB")
         raw = epub.filter_linear_pages(parse_epub(cfg, log), book)
-        raw = epub.clean_markdown(raw)
+        raw = epub.join_inline_images(epub.clean_markdown(raw))
         md = export_with_progress(raw)
         blocks = to_blocks(md, cfg.chapter_words, chapter_level=epub.chapter_level(raw))
     elif cfg.is_docx:

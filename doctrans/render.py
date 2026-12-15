@@ -65,10 +65,11 @@ def font_faces(regular, bold):
 # ---- HTML 白名单 ----
 
 ALLOWED = {  # 标签: 允许的属性
-    **{t: set() for t in ("p", "ul", "ol", "li", "strong", "em", "b", "i", "u", "s", "del", "ins", "sub", "sup",
+    **{t: set() for t in ("p", "ul", "li", "strong", "em", "b", "i", "u", "s", "del", "ins", "sub", "sup",
                           "blockquote", "hr", "br", "pre", "thead", "tbody", "tfoot", "tr", "caption", "dl", "dt",
                           "dd", "span", "small", "mark", "abbr", "kbd", "var", "samp", "colgroup", "col")},
     **{f"h{n}": {"id"} for n in range(1, 7)},
+    "ol": {"start"},
     "code": {"class"},
     "div": {"class"},
     "table": set(),
@@ -89,7 +90,7 @@ CLASS = re.compile(r"[\w -]+")
 def allowed_value(tag, name, value):
     if name in ("id", "alt", "align"):
         return True
-    if name in ("colspan", "rowspan"):
+    if name in ("colspan", "rowspan", "start"):
         return value.isdigit()
     if name == "class":
         return (value in DIV_CLASSES) if tag == "div" else bool(CLASS.fullmatch(value))
@@ -214,6 +215,10 @@ def unescape_outside_code(text):
 TABLE_LINK = re.compile(r"\[([^\[\]\n]+)\]\(([^()\s]+(?:\([^()\s]*\))?)\)")
 
 
+# 句子里的小图标：不是独占一段的图，也不是带宽度的插图、封面
+ICON = re.compile(r'(?<!<p>)(?<!">)<img (?![^>]*style=)([^>]*)>|<p><img (?![^>]*style=)([^>]*)>(?!</p>)')
+
+
 def to_html(text):
     text = re.sub(r"\\\\(?=[_*])", "", text)  # MinerU 偶尔在表格里输出双重转义（\\\\_）
     text = inline_math(text)  # 行内公式 $F_x$ → F<sub>x</sub>（行间公式在 PDF 里已换成原书截图）
@@ -221,7 +226,14 @@ def to_html(text):
     # HTML 表格里的 Markdown 链接不会被解析：转成 <a>，地址照样过白名单
     link = lambda m: f'<a href="{html.escape(m.group(2), quote=True)}">{m.group(1)}</a>'
     text = re.sub(r"<table\b.*?</table>", lambda t: TABLE_LINK.sub(link, t.group()), text, flags=re.S)
-    html_text = sanitize(markdown.markdown(text, extensions=["tables", "md_in_html", "toc", "fenced_code"]))
+    md = markdown.Markdown(extensions=["tables", "md_in_html", "toc", "fenced_code"])
+    md.parser.blockprocessors["olist"].LAZY_OL = False  # 步骤被截图隔开时接着原来的编号（<ol start="2">），不从 1 重数
+    for name, tag in (("olist", "ol"), ("ulist", "ul")):  # 编号步骤紧跟在圆点列表后面时另起列表，不并成圆点
+        md.parser.blockprocessors[name].SIBLING_TAGS = [tag]
+    html_text = sanitize(md.convert(text))
+    # 排版引擎不看 start 属性，用计数器写明（值只会是数字，白名单已过滤）
+    html_text = re.sub(r'<ol start="(\d+)">', lambda m: f'<ol start="{int(m.group(1))}" style="counter-reset: list-item {int(m.group(1)) - 1}">', html_text)
+    html_text = ICON.sub(lambda m: f'{"<p>" if m.group(2) else ""}<img class="icon" {m.group(1) or m.group(2)}>', html_text)
     return re.sub(r"<p>((?:图|表) \d+\.\d+\s*[：:])", r'<p class="cap">\1', html_text)
 
 
