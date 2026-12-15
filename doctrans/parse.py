@@ -3,7 +3,9 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -155,6 +157,92 @@ def export_pdf_images(cfg, md, on_progress=None, skipped=None):
         copy.unlink(missing_ok=True)
 
 
+READ_TIMEOUT = 600  # 秒：读一个块最多等这么久
+
+
+def mineru_python(mineru):
+    """MinerU 自己的 Python（它装在独立环境里）。启动脚本和 Windows 的 .exe 启动器里都写着它的路径；
+    路径太长时脚本改用 /bin/sh 转一道，这时取脚本旁边的 python。找不到返回 None。"""
+    exe = shutil.which(str(mineru))
+    if not exe:
+        return None
+    exe = Path(exe).resolve()
+    found = re.findall(rb"#!([^\x00-\x1f#]*python[^\x00-\x1f#/\\]*)[\r\n]", exe.read_bytes() + b"\n")
+    candidates = [Path(os.fsdecode(p).strip().strip('"')) for p in reversed(found)]
+    candidates += [exe.parent / "python.exe", exe.parent / "python"]
+    return next((p for p in candidates if p.is_file()), None)
+
+
+def _start_reader(cfg):
+    """启动 mineru_reader.py。先确认本地服务在运行、是本地模式（解析有缓存的续跑不经过 _parse，服务可能已空闲退出）。
+    启动不了（找不到 MinerU 的 Python、内部接口变了）返回 None。"""
+    check_local_only(cfg.mineru)
+    python = mineru_python(cfg.mineru)
+    if python is None:
+        return None
+    try:
+        return subprocess.Popen([python, "-I", "-X", "utf8", Path(__file__).with_name("mineru_reader.py")],
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                text=True, encoding="utf-8", env=mineru_env())
+    except OSError:
+        return None
+
+
+class Reader:
+    """读 MinerU 文档库里的块（Markdown 或图片）。第一次读时才启动一个常驻进程，之后每块几十毫秒。
+    常驻进程起不来、中途退出，或某一块没读成时，这一块改用 `mineru read` 重做，错误信息以它为准。"""
+
+    def __init__(self, cfg):
+        self.cfg, self.proc, self.started = cfg, None, False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self._stop()
+
+    def _stop(self):
+        proc, self.proc = self.proc, None
+        if proc is not None:
+            proc.kill()
+            proc.wait()
+            for pipe in (proc.stdin, proc.stdout):
+                try:
+                    pipe.close()
+                except OSError:
+                    pass
+
+    def _reply(self, request=None, timeout=READ_TIMEOUT):
+        """发一条请求，等一行回复。超时、进程退出、回复读不懂时停掉常驻进程，返回 None。"""
+        timer = threading.Timer(timeout, self.proc.kill)
+        timer.start()
+        try:
+            if request is not None:
+                self.proc.stdin.write(json.dumps(request) + "\n")
+                self.proc.stdin.flush()
+            return json.loads(self.proc.stdout.readline())
+        except (OSError, ValueError):
+            self._stop()
+            return None
+        finally:
+            timer.cancel()
+
+    def read(self, locator, output=None):
+        """同 `mineru read`：返回带 returncode、stdout、stderr 的结果。给出 output 时把块的图片写成这个 PNG。"""
+        if not self.started:
+            self.started = True
+            self.proc = _start_reader(self.cfg)
+            if self.proc is not None:
+                self._reply(timeout=QUICK)  # 载入完成的回复
+        if self.proc is not None:
+            reply = self._reply({"locator": locator, "output": str(output) if output else None})
+            if reply and reply["ok"]:
+                return subprocess.CompletedProcess(locator, 0, stdout=reply["text"], stderr="")
+        if output:
+            return _run([self.cfg.mineru, "read", locator, "-f", "image", "-o", output], READ_TIMEOUT)
+        return _run([self.cfg.mineru, "read", locator, "--no-marker"], QUICK)
+
+
 PAGE = re.compile(r"^(<!-- page (\d+) of \d+ -->)$", re.M)
 FORMULA = re.compile(r"^\$\$\s*(.+?)\s*\$\$$", re.S)
 PLAIN_FORMULA = re.compile(r"^[\d\s.,:;()\-–—]+$")  # 只有数字和标点的「公式」：多是页码标签（「1 - 4」）
@@ -165,7 +253,7 @@ def _squash(text):
     return re.sub(r"\s+", "", text)
 
 
-def _doc_prefix(cfg, md):
+def _doc_prefix(cfg, md, reader):
     """MinerU 文档库里这份 PDF 的定位前缀（doc:短号/tier:档位）。先从图片引用里取；没有图片时按解析过的文件
     （原文件，或 MinerU 读不了原文件时重存的副本）的 SHA-256 推算，读一页试试对不对。找不到返回 None。"""
     m = re.search(r"\(doc:([0-9a-f]+)/tier:(\w+)/", md)
@@ -180,25 +268,30 @@ def _doc_prefix(cfg, md):
             continue
         digest = hashlib.sha256(Path(path).read_bytes()).hexdigest()[:7]
         prefix = f"doc:{digest}/tier:standard"
-        if not _run([cfg.mineru, "read", f"{prefix}/page:{page}", "--no-marker"], QUICK).returncode:
+        if not reader.read(f"{prefix}/page:{page}").returncode:
             return prefix
     return None
 
 
-def _formula_block(cfg, prefix, page, position, formula):
+def _formula_block(reader, prefix, page, position, formula):
     """在页上找这个公式对应的 MinerU 块：先看它在页里的位置，再看前后两块（页尾的零碎文字有时并进上一块）。"""
     want = _squash(formula)
     for n in (position, position + 1, position - 1, position + 2, position - 2):
         if n < 1:
             continue
         loc = f"{prefix}/page:{page}/block:{n}"
-        result = _run([cfg.mineru, "read", loc, "--no-marker"], QUICK)
+        result = reader.read(loc)
         if not result.returncode and _squash(result.stdout) == want:
             return loc
     return None
 
 
 def formula_images(cfg, md, log=None):
+    with Reader(cfg) as reader:
+        return _formula_images(cfg, md, log, reader)
+
+
+def _formula_images(cfg, md, log, reader):
     """PDF 里的行间公式（$$…$$）：WeasyPrint 不会排 LaTeX，改成从原书页面截的图（MinerU 按块导出），
     原书怎么印就怎么显示，也不经过模型。只有数字和标点的「公式」还原成文字。对不上块的公式保留原样。
     块号查过一次记在 formulas.json 里，续跑不再查。"""
@@ -219,8 +312,8 @@ def formula_images(cfg, md, log=None):
             key = f"{page}:{hashlib.sha1(block.encode()).hexdigest()[:16]}"
             if key not in cache:
                 if prefix is False:
-                    prefix = _doc_prefix(cfg, md)
-                cache[key] = _formula_block(cfg, prefix, page, position, m.group(0)) if prefix else None
+                    prefix = _doc_prefix(cfg, md, reader)
+                cache[key] = _formula_block(reader, prefix, page, position, m.group(0)) if prefix else None
             if cache[key]:
                 parts[i] = parts[i].replace(block, f"![formula]({cache[key]})", 1)
             else:
@@ -235,16 +328,19 @@ def formula_images(cfg, md, log=None):
 
 def parse_epub(cfg, log=None):
     """EPUB 整本解析一次（MinerU 对 EPUB 不接受 --pages，只有 flash 档：直接读 XHTML，不用模型）。
-    用 <br/>、每行一个元素排的代码清单 MinerU 会挤成一行，先改成带换行的 <pre>：解析的是改过的副本（解析完删掉），原文件不动。"""
+    用 <br/>、每行一个元素排的代码清单 MinerU 会挤成一行，先改成带换行的 <pre>；
+    正文里的缩略图换成它链接的高清图。解析的是改过的副本（解析完删掉），原文件不动。"""
     md_path = cfg.output / "source_all.md"
     if md_path.exists():
         return md_path.read_text(encoding="utf-8")
     copy = cfg.output / "source_code.epub"
     try:
-        changed = epub.normalized_copy(cfg.input, copy)
-        if log and changed:
-            log(f"[{cfg.name}] 代码清单改成按行排（{changed} 个正文文件），解析改过的副本")
-        return _parse(cfg, md_path, "EPUB", ["--tier", "flash"], copy if changed else None)
+        code, images = epub.normalized_copy(cfg.input, copy)
+        if log and code:
+            log(f"[{cfg.name}] 代码清单改成按行排（{code} 个正文文件），解析改过的副本")
+        if log and images:
+            log(f"[{cfg.name}] {images} 张缩略图换成书里链接的高清图，解析改过的副本")
+        return _parse(cfg, md_path, "EPUB", ["--tier", "flash"], copy if code or images else None)
     finally:
         copy.unlink(missing_ok=True)
 
@@ -271,6 +367,11 @@ UNREADABLE_IMAGE = "cannot identify image file"  # MinerU 解不开文档里内�
 
 
 def export_images(cfg, md, on_progress=None, skipped=None):
+    with Reader(cfg) as reader:
+        return _export_images(cfg, md, on_progress, skipped, reader)
+
+
+def _export_images(cfg, md, on_progress, skipped, reader):
     """把 MinerU 的 doc: 图片引用导出成 images/page_N_block_M.png。小于 1KB 的碎图（分隔线等）丢弃，
     文件保留以便续跑时知道已处理过。on_progress(done, total) 可报告导出进度。
     MinerU 解不开的内嵌图片略过（留一个空文件作记号，续跑不再重试），引用记进 skipped 列表；其它错误照常报错。"""
@@ -286,11 +387,14 @@ def export_images(cfg, md, on_progress=None, skipped=None):
         if m:
             name = re.sub(r"[^\w]+", "_", m.group(1).split("/", 2)[-1]) + ".png"
             if not (img_dir / name).exists():
-                result = _run([cfg.mineru, "read", m.group(1), "-f", "image", "-o", img_dir / name], 600)
+                part = img_dir / ".part.png"  # 写完再改名：中断时不会留下写了一半、续跑当成已完成的图
+                result = reader.read(m.group(1), part)
                 if result.returncode and UNREADABLE_IMAGE in (result.stderr or "") + (result.stdout or ""):
                     (img_dir / name).write_bytes(b"")
                 elif result.returncode:
                     raise RuntimeError(f"MinerU 导出图片 {m.group(1)} 失败: {(result.stderr or result.stdout).strip()[-300:]}")
+                else:
+                    os.replace(part, img_dir / name)
             size = (img_dir / name).stat().st_size
             if size == 0 and skipped is not None:
                 skipped.append(m.group(1))

@@ -317,7 +317,7 @@ C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64
 :: 2. MinerU（和 3.2 同一版本，依赖按锁定清单定版本、再按哈希重装），设成本地模式、关遥测
 ::    requirements-mineru.txt 在 doctrans 仓库根目录，也随 Release 发布
 uv tool install --force --python 3.12 -c C:\Users\你\doctrans\requirements-mineru.txt mineru==4.4.6
-for /f %d in ('uv tool dir') do uv pip install --python %d\mineru\Scripts\python.exe --require-hashes --reinstall -r C:\Users\你\doctrans\requirements-mineru.txt
+for /f %d in ('uv tool dir') do uv pip sync --python %d\mineru\Scripts\python.exe --require-hashes --reinstall C:\Users\你\doctrans\requirements-mineru.txt
 uv tool update-shell
 cd /d %USERPROFILE%\.mineru && mineru server start
 mineru config set parse_server.local.mode managed
@@ -376,7 +376,7 @@ EPUB 同样交给本机 MinerU 解析（`flash` 档：直接读书里的 XHTML�
 - **标题层级用书里原有的**（`headings = "markdown"`）：每个正文文件开头的标题最常用的那一级当作章（h1），更深的依次往下。不靠编号也不靠书签。
 - PDF 自动目录只列识别出的章节标题；如果书里没有可识别的章节标题，则退回列 h1，避免把所有小节铺成几十页目录。EPUB 的普通 h1 小节不再强制分页，只有识别出的章节另起一页。
 - **开本**：EPUB 没有页面尺寸，默认 6×9 英寸（432×648pt），在 `[render] page_size = [宽, 高]` 改。
-- **图片**用书里的原图（MinerU 转成 PNG），按 96dpi 换算尺寸，超过版心时缩到版心宽；EPUB 2/3 声明的 JPEG/PNG 封面会放入 PDF，若已在主阅读流中则不会重复插入。
+- **图片**用书里的原图（MinerU 转成 PNG），按 96dpi 换算尺寸，超过版心时缩到版心宽。有的书正文里放缩略图（常见 400 像素宽），点开才是附属页上的高清图：解析前换成高清图，成品只有高清图，不保留来回跳转的链接，日志里记一行换了多少张。只换同一张图（比例相同、尺寸更大）。以前译过的书要换成高清图：删掉输出目录里的 `source_all.md` 和 `images` 后重跑，译文缓存照用。EPUB 2/3 声明的 JPEG/PNG 封面会放入 PDF，若已在主阅读流中则不会重复插入。
 - 书内跳转链接去掉、只留文字；脚注号变成上标，脚注正文以小字留在原位置。
 - 不从书后索引生成术语表（EPUB 的索引是链接列表），术语表请手工准备或放在 `glossary/common/`。
 - 成品除了 `zh.pdf`、可选的 `bi.pdf` 和 `zh.md`，还有一份**中文 EPUB**（`zh.epub`），在手机和阅读器上读。它按译文重新生成：每章一个文件（第一章之前的内容合成「前言」），带 EPUB 3 目录和老阅读器用的 NCX 目录，原书有单独的封面图时带上；不嵌字体，原书的 CSS、分页和书内链接不保留。原 EPUB 保留在 `inbox/`。
@@ -491,6 +491,8 @@ doctrans glossary configs/mybook.toml 464-476 -o glossary/mybook/index.csv
 | 检查 | 级别 | 说明 |
 |---|---|---|
 | 图注格式没认出来 | stop | 正文里的图注一半以上在 PDF 里定位不到：截图换回原图会全部失效。核对 `figure_word` |
+| 没有可翻译的内容 | 总是停下 | 切段结果里没有文字（多半是 `pages` 只选中了封面）。`preflight = "warn"` 和 `--offline` 时也停 |
+| 选中的页太少 | stop | PDF 选中的页不到全书的 20%（`[qa] min_pages`），多半是页码范围算错了。EPUB、Word 整本翻译，不查 |
 | 标题缺失 | 缺超过一成为 stop，否则 warn | 和 PDF 书签里带编号的小节逐个对照 |
 | 截图可能保留为表格 | warn | 表格后紧跟图注，但找不到该图注 |
 | 标题截断段落 | warn | 标题后紧跟小写开头的段落，多半是页眉被当成了标题 |
@@ -499,7 +501,7 @@ doctrans glossary configs/mybook.toml 464-476 -o glossary/mybook/index.csv
 
 有 stop 级问题时 `run` 直接停下、不调模型（省下几个小时的无效翻译），日志会指向报告。确认无妨时，在配置里设 `[qa] preflight = "warn"` 后重跑。
 
-体检能抓住大部分结构问题，所以试跑一章不再是必须的。第一次处理某个出版社的书时仍建议试一章：把配置里的 `pages` 临时改成一章的范围，运行：
+体检能抓住大部分结构问题，所以试跑一章不再是必须的。第一次处理某个出版社的书时仍建议试一章：把配置里的 `pages` 临时改成一章的范围，并在 `[qa]` 里写 `min_pages = 0`（不然会因为「选中的页太少」停下），运行：
 
 ```bash
 doctrans run configs/mybook.toml
@@ -591,6 +593,7 @@ bilingual = true   # 是否另出对照版
 
 [qa]
 preflight = "stop" # 翻译前结构体检有严重问题时：stop 停下不调模型；warn 只记录
+min_pages = 0.2    # PDF 选中的页不到全书的这个比例时算严重问题；0 不检查
 ```
 
 **全机默认配置 `doctrans.toml`**：模型名、模型服务地址、并发、字体这些和机器有关的设置，每本书都一样，不用每本写一遍。写在工作区根目录的 `doctrans.toml`（默认 `~/doctrans-data/doctrans.toml`，Windows 上是 `C:\Users\你\doctrans-data\doctrans.toml`；设了 `DOCTRANS_HOME` 就在那个目录下），`dt setup` 第一次执行时会生成一份：
@@ -602,7 +605,7 @@ model = "qwen4"
 # parallel = 1
 ```
 
-- 只能写 `[llm]`（`url`、`model`、`batch`、`parallel`、`allow_remote`、`api_key_env`）、`[render]`（`bilingual`、`font_regular`、`font_bold`）、`[mineru]`（`bin`）、`[qa]`（`preflight`）。写了页码、语言这类每本书的设置，或者字段名拼错，会停下并指出来，不会悄悄不生效。
+- 只能写 `[llm]`（`url`、`model`、`batch`、`parallel`、`allow_remote`、`api_key_env`）、`[render]`（`bilingual`、`font_regular`、`font_bold`）、`[mineru]`（`bin`）、`[qa]`（`preflight`、`min_pages`）。写了页码、语言这类每本书的设置，或者字段名拼错，会停下并指出来，不会悄悄不生效。
 - 优先级从高到低：环境变量（`DOCTRANS_LLM_URL`、`DOCTRANS_MINERU_BIN`）、这本书的配置、`doctrans.toml`、程序默认值。书的配置里写了哪个字段，只覆盖那一个。
 - 自动生成的新书配置不再写 `model`，跟着 `doctrans.toml` 走。0.9.0 及以前生成的配置里写着 `model = "qwen3.8:27b"`，会继续用它；`dt setup` 会把这些书列出来，要跟默认走就删掉那一行。
 - Ollama 里不带标签的名字就是 `:latest`：写 `qwen4` 和 `qwen4:latest` 一样。
@@ -702,10 +705,10 @@ cd $DOCTRANS && uv tool install --force --python 3.12 -c requirements-mineru.txt
 ```
 
 ```bash
-cd $DOCTRANS && uv pip install --python "$(uv tool dir)/mineru/bin/python" --require-hashes --reinstall -r requirements-mineru.txt
+cd $DOCTRANS && uv pip sync --python "$(uv tool dir)/mineru/bin/python" --require-hashes --reinstall requirements-mineru.txt
 ```
 
-第一条按仓库里的锁定清单 `requirements-mineru.txt` 定好 MinerU 每个依赖的版本；`uv tool` 不校验其中的哈希，所以第二条按哈希重装一遍，对不上就报错。原生 Windows 上第二条的路径换成 `"$(uv tool dir)\mineru\Scripts\python.exe"`。按[依赖清单与升级流程](dependencies.md)验证新版本后，将命令中的 `4.4.6` 换成已验证版本（锁定清单随之重新生成）。不要用 `uv tool upgrade mineru`：安装时指定了版本号，工具就固定在该版本；升级请明确安装经过验证的版本。
+第一条按仓库里的锁定清单 `requirements-mineru.txt` 定好 MinerU 每个依赖的版本；`uv tool` 不校验其中的哈希，所以第二条按哈希重装一遍，对不上就报错，并删掉清单里没有的包（有漏洞的 `orjson`）。原生 Windows 上第二条的路径换成 `"$(uv tool dir)\mineru\Scripts\python.exe"`。按[依赖清单与升级流程](dependencies.md)验证新版本后，将命令中的 `4.4.6` 换成已验证版本（锁定清单随之重新生成）。不要用 `uv tool upgrade mineru`：安装时指定了版本号，工具就固定在该版本；升级请明确安装经过验证的版本。
 
 装在普通虚拟环境里的，把第二条换成 `uv pip install --python 虚拟环境/bin/python -U mineru==4.4.6`，并按上面的说明替换成已验证版本。
 
@@ -723,7 +726,7 @@ $MINERU_BIN/mineru-kit models verify
 
 注意事项：
 
-- MinerU 的命令行在大版本之间变化很大（本流程基于 4.x）。跨大版本升级前先看发布说明；doctrans 用到的命令只有 `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 和 Word 不带 `--pages`，`--tier flash`）、`read -f image`。
+- MinerU 的命令行在大版本之间变化很大（本流程基于 4.x）。跨大版本升级前先看发布说明；doctrans 用到的命令只有 `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 和 Word 不带 `--pages`，`--tier flash`）、`read`。另外，导出图片时直接用 MinerU 内部的读取服务（见 `docs/dependencies.md`），接口变了会自动改用 `read`，只是变慢。
 - 新版本的解析结果会和旧的略有不同。已有文档的 `source_*.md` 是缓存，不会自动重新解析；想用新版本重新解析，删掉这些文件（译文缓存按段落内容匹配，没变的段落不会重新翻译）。
 - 回退：`uv tool install --force --python 3.12 mineru==旧版本号`。
 - 小版本升级（如 4.1 → 4.2）实测：隐私设置保留、模型不用重新下载、解析结构不变，整个过程几分钟。

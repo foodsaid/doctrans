@@ -204,8 +204,9 @@ jobs:
         run: |
           v=$(grep -oP '当前已验证版本为 \K[0-9][0-9.]*[0-9]' docs/dependencies.md | head -1)
           [ -n "$v" ] || { echo "::error::docs/dependencies.md 里找不到「当前已验证版本为 X.Y.Z」"; exit 1; }
+          # orjson 有漏洞、没有修复版本，安装时已去掉（docs/dependencies.md 第 2 节）；出了修复版本就删掉这个参数
           echo "mineru==$v" > "$RUNNER_TEMP/mineru.in"
-          uv pip compile "$RUNNER_TEMP/mineru.in" --python-version 3.12 --python-platform x86_64-unknown-linux-gnu -o "$RUNNER_TEMP/mineru.txt"
+          uv pip compile "$RUNNER_TEMP/mineru.in" --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --no-emit-package orjson -o "$RUNNER_TEMP/mineru.txt"
       - name: 重新解析出的依赖
         run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/mineru.txt" --no-deps --disable-pip
       - name: 容器的锁定清单

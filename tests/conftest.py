@@ -38,6 +38,15 @@ def no_machine_defaults(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def no_mineru_reader(monkeypatch):
+    """开发机上装了 MinerU：测试里不启动读文档库的常驻进程，一律走（伪造的）mineru read。常驻进程在 test_reader 里单独测。"""
+    from doctrans import parse
+    real = parse._start_reader
+    monkeypatch.setattr(parse, "_start_reader", lambda cfg: None)
+    return real
+
+
+@pytest.fixture(autouse=True)
 def no_warmup(monkeypatch):
     """翻译前的模型预热会真的发请求：测试里用伪模型时跳过（预热本身在 test_reliability 里单独测）。"""
     from doctrans import llm

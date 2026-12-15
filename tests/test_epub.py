@@ -389,3 +389,42 @@ def test_code_listings_with_br_or_one_element_per_line_become_pre_with_newlines(
                  '<p class="codeine">Dr. Smith<br/>London</p>',
                  '<div class="sourceCode"><pre class="sourceCode">a = 1\nb = 2</pre></div>']:
         assert fix(same) == same, same
+
+
+def test_thumbnails_are_replaced_by_the_full_size_images_they_link_to(tmp_path):
+    png = lambda w, h: solid_png(w, h, (40, 90, 160)).tobytes("png")
+    linked = lambda href, src, extra="": f'<a href="{href}" id="f"><img alt="x" src="{src}"{extra}/></a>'
+    body = [linked("img-1.xhtml", "small/a%20b.png", ' width="40" height="20"'),   # 附属页上的高清图
+            linked("big/a%20b.png", "small/a%20b.png"),                           # 直接链接到图片
+            linked("img-1.xhtml", "small/other.png"),                             # 比例不同：不是同一张图
+            linked("big/a%20b.png", "big/a%20b.png"),                             # 已经是高清图
+            linked("long.xhtml", "small/a%20b.png"),                              # 附属页，但是正文
+            linked("c2.xhtml", "small/a%20b.png"),                                # 主阅读流里的页：图本来就会出现
+            linked("https://example.org/a.png", "small/a%20b.png"),
+            linked("missing.xhtml", "small/a%20b.png"),
+            '<img src="small/a%20b.png"/>']
+    full_page = '<div><a href="c1.xhtml#f"><img src="big/a%20b.png"/></a><p>Figure 1 Caption</p></div>'
+    pages = {"c1.xhtml": "\n".join(body), "c2.xhtml": full_page, "img-1.xhtml": full_page,
+             "long.xhtml": full_page + "<p>" + "word " * 100 + "</p>"}
+    aux = ("img-1.xhtml", "long.xhtml")
+    items = "".join(f'<item id="{n[:-6]}" href="{n}" media-type="application/xhtml+xml"/>' for n in pages)
+    spine = "".join(f'<itemref idref="{n[:-6]}"' + (' linear="no"' if n in aux else "") + "/>" for n in pages)
+    src, dst = tmp_path / "a.epub", tmp_path / "b.epub"
+    with zipfile.ZipFile(src, "w") as z:
+        z.writestr("mimetype", "application/epub+zip")
+        z.writestr("META-INF/container.xml", '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                   '<rootfiles><rootfile full-path="O/c.opf"/></rootfiles></container>')
+        z.writestr("O/c.opf", '<package xmlns="http://www.idpf.org/2007/opf"><metadata/>'
+                   f"<manifest>{items}</manifest><spine>{spine}</spine></package>")
+        for name, text in pages.items():
+            z.writestr(f"O/{name}", XHTML.format(text))
+        for name, data in {"small/a b.png": png(40, 20), "small/other.png": png(40, 40), "big/a b.png": png(120, 60)}.items():
+            z.writestr(f"O/{name}", data)
+    assert epub.normalized_copy(src, dst) == (0, 2)
+    with zipfile.ZipFile(dst) as z, zipfile.ZipFile(src) as before:
+        lines = z.read("O/c1.xhtml").decode().split("\n")
+        assert z.namelist() == before.namelist()
+        assert all(z.read(n) == before.read(n) for n in z.namelist() if n != "O/c1.xhtml")
+    assert lines[0].endswith('<a href="img-1.xhtml" id="f"><img alt="x" src="big/a%20b.png"/></a>')
+    assert lines[1] == '<a href="big/a%20b.png" id="f"><img alt="x" src="big/a%20b.png"/></a>'
+    assert lines[2:8] == body[2:8] and lines[8].startswith(body[8])

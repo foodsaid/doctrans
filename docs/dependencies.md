@@ -33,7 +33,7 @@ PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上�
 
 | 工具 | 用途 | 已验证版本 | doctrans 用到的接口 |
 |---|---|---|---|
-| MinerU | 本地解析 PDF、EPUB 和 Word | 4.1.3、4.2.2、4.3.0、4.4.0、4.4.4、4.4.6 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 和 Word 不带 `--pages`，`--tier flash`）、`read -f image` |
+| MinerU | 本地解析 PDF、EPUB 和 Word | 4.1.3、4.2.2、4.3.0、4.4.0、4.4.4、4.4.6 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 和 Word 不带 `--pages`，`--tier flash`）、`read`；内部接口 `ContentReadService.read_locator`（`doctrans/mineru_reader.py`，用 MinerU 自己的 Python 运行，导出图片用；升级 MinerU 后核对，接口变了会退回逐块执行 `read`，结果相同但慢十几倍） |
 | Ollama | 本地运行翻译模型（容器方式用镜像 `ollama/ollama:0.40.22`，按 digest 钉死） | 0.40.21、0.40.22 | OpenAI 兼容接口 `/v1/chat/completions`，参数 `reasoning_effort: "none"` |
 | 翻译模型 | 翻译 | qwen4（默认）、qwen3.8:27b、gemma4:12b | 能按要求输出 JSON 数组即可 |
 | 系统库 Pango | WeasyPrint 的排版引擎 | 发行版自带 | — |
@@ -48,7 +48,7 @@ uv tool install --force --python 3.12 -c requirements-mineru.txt mineru==4.4.6
 ```
 
 ```bash
-uv pip install --python "$(uv tool dir)/mineru/bin/python" --require-hashes --reinstall -r requirements-mineru.txt
+uv pip sync --python "$(uv tool dir)/mineru/bin/python" --require-hashes --reinstall requirements-mineru.txt
 ```
 
 原生 Windows 上第二条的路径是 `"$(uv tool dir)\mineru\Scripts\python.exe"`。在仓库目录外执行时，把 `requirements-mineru.txt` 换成它的完整路径（或从 Release 下载）。
@@ -56,8 +56,10 @@ uv pip install --python "$(uv tool dir)/mineru/bin/python" --require-hashes --re
 升级时按[操作手册第 7.4 节](manual.md)验证候选版本；确认通过后更新上表，重新生成锁定清单（把 `4.4.6` 换成新版本号），再按上面两条命令安装：
 
 ```bash
-echo "mineru==4.4.6" | uv pip compile - --universal --python-version 3.12 --generate-hashes --no-header -o requirements-mineru.txt
+echo "mineru==4.4.6" | uv pip compile - --universal --python-version 3.12 --generate-hashes --no-header --no-emit-package orjson -o requirements-mineru.txt
 ```
+
+两份锁定清单都去掉了 `orjson`（`--no-emit-package orjson`）：3.13.0 及以前都受已公开漏洞影响（PYSEC-2026-4403～4406），还没有修复版本。只有 gradio（MinerU 的网页界面 `mineru-webui`）要求它，doctrans 不用网页界面；2026-12-15 在没有它的环境里断网解析公版 PDF、EPUB、Word，结果逐字节相同。所以按哈希重装要用 `uv pip sync`（它会删掉清单里没有的包）。出了修复版本，就去掉 `--no-emit-package orjson`（CI 的 `mineru-audit` 里也有一处）重新生成。
 
 不要在常规安装流程中使用未固定版本的 `mineru` 或 `@latest`。
 
@@ -69,7 +71,7 @@ echo "mineru==4.4.6" | uv pip compile - --universal --python-version 3.12 --gene
 - doctrans 的依赖用 `requirements.txt`；MinerU 用单独的锁定清单 `docker/requirements-mineru.txt`，都带哈希、`--require-hashes` 安装。MinerU 换已验证版本时重新生成（把 `4.4.6` 换成新版本号）：
 
 ```bash
-echo "mineru==4.4.6" | uv pip compile - --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --generate-hashes --no-header -o docker/requirements-mineru.txt
+echo "mineru==4.4.6" | uv pip compile - --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --generate-hashes --no-header --no-emit-package orjson -o docker/requirements-mineru.txt
 ```
 
 测试会检查这份清单里的 MinerU 版本和本节的已验证版本一致。

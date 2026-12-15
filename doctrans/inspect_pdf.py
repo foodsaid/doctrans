@@ -81,6 +81,29 @@ def trailing_catalogue(doc, min_pages=2):
     return first if ads >= min_pages else None
 
 
+CONTENTS_LINE = re.compile(r"^\s*\d{1,2}(?:\.\d{1,2})*\.?\s{2,}\S|(?:^|\s|\.)\d{1,4}\s*$")  # 行首是章节编号，或行尾是页码
+
+
+def is_contents_page(page):
+    """像印刷目录的页：六成以上的行（至少两行）以章节编号开头或以页码结尾。按版面顺序取文字，标题和页码才在同一行。"""
+    lines = [line for line in page.get_text(sort=True).splitlines() if line.strip()]
+    hits = sum(bool(CONTENTS_LINE.search(line)) for line in lines)
+    return hits >= 2 and hits >= len(lines) * 0.6
+
+
+def contents_end(doc, first, last):
+    """目录书签的范围（第 first 到 last 页，从 1 起）可信时返回 last。后面没有别的书签（范围一直到书末），
+    或超过 30 页、全书 10%（短文档按 10 页算）的不可信：从 first 往后逐页看，遇到不像目录的页就停，最多 40 页或全书 10%。"""
+    count = doc.page_count
+    if last < count and last - first + 1 <= min(30, max(10, count / 10)):
+        return last
+    limit = min(last, first + max(3, min(40, count // 10)) - 1)
+    end = first
+    while end < limit and is_contents_page(doc[end - 1]) and is_contents_page(doc[end]):
+        end += 1
+    return end
+
+
 def suggest(doc):
     """返回 (页码范围, 索引页范围, 书签里出现的章节词, 标题定级方式)。没有书签时返回全书。"""
     toc_entries = doc.get_toc()
@@ -108,6 +131,8 @@ def suggest(doc):
         return top[k][1], (later[0] - 1) if later else doc.page_count
 
     toc = next((bounds(k) for k, (t, _) in enumerate(top) if t.lower() in TOC_TITLES), None)
+    if toc:
+        toc = (toc[0], contents_end(doc, *toc))
     index = next((bounds(k) for k, (t, _) in enumerate(top) if t.lower() in INDEX_TITLES), None)
     if index:  # 索引后面常跟版权、广告页：截到最后一页「行尾是页码」的行仍占三成以上的页
         last = index[0]
@@ -169,11 +194,17 @@ def inspect(pdf, configs_dir, name=None, domain="", ui_labels=None, extra_glossa
         print("  没有书签：按印刷目录定标题层级（headings = \"contents\"）；目录里没列的标题排成最低一级")
     if headings == "fonts":
         print("  没有书签、编号和印刷目录：按字号定标题层级（headings = \"fonts\"）；请抽查成品目录")
+    from .preflight import page_indices
+    chosen, warning = len(page_indices(pages, doc.page_count)), ""
+    if chosen < doc.page_count * 0.5:
+        warning = f"注意: 建议只翻 {chosen}/{doc.page_count} 页，请核对 pages"
+        print(f"  {warning}")
+        warning = f"# {warning}\n"
     index_note = f"{index[0]}-{index[1]}" if index else "未识别"
     return write_config(pdf, configs_dir, name, domain, ui_labels, extra_glossaries, lang=lang, words=words,
                         headings=headings, pages_block=f"""# 要翻译的页：已跳过原目录和索引（索引在 {index_note}，可用 doctrans glossary 生成术语表）。
 # 前置页里的「概览/简明目录」类页面也建议去掉，生成的中文目录会替代它们。
-pages = "{pages}"
+{warning}pages = "{pages}"
 """)
 
 

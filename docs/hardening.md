@@ -74,5 +74,5 @@
 - [x] 已核对、无需改动：XML 解析拦得住实体膨胀和外部实体（Python 自带 expat 2.9.0）；zip 成员按声明大小设上限，不解压到磁盘；EPUB 输出经同一套 HTML 白名单；图片导出的文件名只留字母数字
 - [x] 工作区和 `~/.mineru` 收紧到 700：`dt setup` 发现同组或其他账户有权限时改掉（只改这两个目录本身，里面的文件别人进不来就读不到），`doctor` 发现时提示。Windows 靠 ACL，不处理
 - [x] 一键安装脚本校验来源证明：装了 gh 并已登录时，用 `gh attestation verify --signer-workflow …/release.yml` 校验下载的每个文件确实由本仓库的发布流程构建，失败就停；没有 gh 时跳过并说明，`DOCTRANS_REQUIRE_ATTESTATION=1` 时停下
-- [x] 本机装 MinerU 也按锁定清单：仓库根目录的 `requirements-mineru.txt`（三平台通用、带哈希）随 Release 发布并进来源证明。`uv tool install` 不校验约束文件里的哈希（实测），所以先 `-c` 定版本装上，再 `uv pip install --require-hashes --reinstall` 按哈希重装，对不上就停。CI 每周对它跑 pip-audit
-- [ ] `orjson` 3.13.0 有 4 个已公开漏洞（PYSEC-2026-4403～4406，经 fastapi 进来），PyPI 上还没有修复版本。MinerU 只监听本机，影响有限；出了修复版就重新生成两个 MinerU 锁定清单
+- [x] 本机装 MinerU 也按锁定清单：仓库根目录的 `requirements-mineru.txt`（三平台通用、带哈希）随 Release 发布并进来源证明。`uv tool install` 不校验约束文件里的哈希（实测），所以先 `-c` 定版本装上，再 `uv pip sync --require-hashes --reinstall` 按哈希重装，对不上就停。CI 每周对它跑 pip-audit
+- [x] `orjson` 3.13.0 有 4 个已公开漏洞（PYSEC-2026-4403～4406，经 gradio 进来），PyPI 上还没有修复版本：两份 MinerU 锁定清单都去掉了它，doctrans 用到的功能不需要它（见 dependencies.md 第 2 节）

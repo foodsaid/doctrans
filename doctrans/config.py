@@ -30,6 +30,7 @@ class Config:
     mineru: str = field(default_factory=lambda: os.environ.get("DOCTRANS_MINERU_BIN", "mineru"))
     bilingual: bool = True
     preflight: str = "stop"  # 翻译前结构体检发现严重问题时：stop 停下（不调模型）；warn 只记录
+    min_pages: float = 0.2  # PDF 选中的页少于全书的这个比例时，体检报 stop（多半是页码范围算错了）；0 不检查
     font_regular: str = ""
     font_bold: str = ""
     page_size: list | None = None  # [宽, 高]（pt）。PDF 默认取原书开本，Word 取文档页面，EPUB 默认 6×9 英寸
@@ -52,7 +53,7 @@ MACHINE_KEYS = {
     "llm": ("url", "model", "batch", "parallel", "allow_remote", "api_key_env"),
     "render": ("bilingual", "font_regular", "font_bold"),
     "mineru": ("bin",),
-    "qa": ("preflight",),
+    "qa": ("preflight", "min_pages"),
 }
 
 
@@ -90,7 +91,7 @@ def _apply(cfg, raw, base):
     for section, keys in ((s, ("chapter_words", "figure_word", "headings")),
                           (llm, ("model", "batch", "parallel", "allow_remote", "api_key_env")),
                           (render, ("bilingual", "font_regular", "font_bold", "page_size")),
-                          (qa, ("preflight",))):
+                          (qa, ("preflight", "min_pages"))):
         for key in keys:
             if key in section:
                 setattr(cfg, key, section[key])
@@ -157,4 +158,6 @@ def _validate(cfg, path):
         raise SystemExit(f"{path}: [render] page_size 写成 [宽, 高]（单位 pt，如 [432, 648]），现在是 {cfg.page_size!r}")
     if cfg.preflight not in ("stop", "warn"):
         raise SystemExit(f"{path}: [qa] preflight 只能是 stop 或 warn，现在是 {cfg.preflight!r}")
+    if isinstance(cfg.min_pages, bool) or not isinstance(cfg.min_pages, (int, float)) or not 0 <= cfg.min_pages <= 1:
+        raise SystemExit(f"{path}: [qa] min_pages 是 0 到 1 之间的比例（如 0.2），现在是 {cfg.min_pages!r}")
     return cfg

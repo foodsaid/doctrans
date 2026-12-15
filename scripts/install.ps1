@@ -121,10 +121,11 @@ if ($current -eq $MineruVersion) {
     Write-Host "MinerU $current 已安装 ✓"
 } else {
     if ($MineruLock) {
-        # uv tool 不校验约束文件里的哈希：先按锁定清单定好每个依赖的版本装上，再按哈希重装一遍（对不上就停）
+        # uv tool 不校验约束文件里的哈希：先按锁定清单定好每个依赖的版本装上，再按哈希重装一遍（对不上就停），
+        # 并删掉清单里没有的包（去掉了有漏洞的 orjson，见 docs/dependencies.md）
         uv tool install --quiet --force --python 3.12 -c $MineruLock "mineru==$MineruVersion"
         $ToolPy = Join-Path (uv tool dir) "mineru\Scripts\python.exe"
-        uv pip install --quiet --python $ToolPy --require-hashes --reinstall -r $MineruLock
+        uv pip sync --quiet --python $ToolPy --require-hashes --reinstall $MineruLock
         if ($LASTEXITCODE -ne 0) { Fail "MinerU 的依赖和锁定清单的哈希对不上，已停止" }
     } else {
         uv tool install --quiet --force --python 3.12 "mineru==$MineruVersion"
