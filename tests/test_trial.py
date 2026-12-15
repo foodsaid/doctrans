@@ -26,6 +26,9 @@ def test_epub_trial_takes_the_first_real_chapter():
     assert trial.CHARS * 0.9 < len(out) < trial.CHARS * 1.1
     split = f"# Preface\n\n{chapter}\n\n# 1 Basics\n\nShort intro.\n\n# 1.1 Scope\n\n{chapter}\n"   # 每个小节一个文件
     assert "# 1.1 Scope" in trial.first_chapter(split, 1) and len(trial.first_chapter(split, 1)) > trial.CHARS * 0.9
+    toc = "# 1 Basics\n\n## [1.1 Scope](#a)\n\n## [1.2 More](#b)"                    # 目录页；章标题比前言高一级
+    out = trial.first_chapter(f"{toc}\n\n## Preface\n\n{chapter}\n\n# 1 Basics\n\n{chapter}\n", 2)
+    assert out.startswith("# 1 Basics\n\nSome text")
     assert trial.first_chapter("Just text.\n", 1) == "Just text.\n"
 
 

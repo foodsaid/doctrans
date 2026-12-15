@@ -32,13 +32,18 @@ def pdf_pages(toc, pages, page_count):
     return ",".join(f"{a}-{b}" if a != b else str(a) for a, b in ranges)
 
 
+def _has_prose(text):
+    """标题下面不远处有成段的正文。书里的目录页也列着「1 章名」，后面只有一串标题和链接。"""
+    return any(len(b) >= 120 and not b.startswith(("#", "[", "- [", "![", "<", "|")) for b in split_blocks(text)[:-1])
+
+
 def first_chapter(md, level):
     """EPUB、Word：从第一个带编号的章（没有就从第一个够长的章）起，取 CHARS 个字符，在段落之间截断。level 是章标题的层级。
     不在下一个标题处停：有的书每个小节一个文件，章标题下面只有几段。"""
-    starts = [m.start() for m in re.finditer(rf"(?m)^#{{{level}}} \S", md)]
-    ends = [*starts[1:], len(md)]
-    numbered = [a for a in starts if NUMBERED.match(md[a + level + 1:a + 100].lstrip("*_ "))]
-    long = [a for a, b in zip(starts, ends) if b - a >= MIN_CHARS]
+    heads = [m.start() for m in re.finditer(rf"(?m)^#{{1,{level}}} \S", md)]  # 有的书「1 章名」比别的标题高一级
+    ends = [*heads[1:], len(md)]
+    numbered = [a for a in heads if NUMBERED.match(md[a:a + 100].lstrip("#*_ ")) and _has_prose(md[a:a + 3000])]
+    long = [a for a, b in zip(heads, ends) if b - a >= MIN_CHARS]
     text = md[next(iter(numbered or long), 0):]
     out, size = [], 0
     for block in split_blocks(text):
