@@ -2,7 +2,7 @@
 # doctrans 一键安装（macOS / Linux / WSL2）。在终端执行：sh install.sh [--yes]
 #
 # 做的事（每一步都能重复执行）：
-#   1. 检查 uv；macOS 上没有 Pango 时用 Homebrew 安装（先问）
+#   1. 检查 uv 和 Pango；没有时用 Homebrew 安装（先问）
 #   2. 从 GitHub Release 下载 doctrans 安装包和锁定清单，按 SHA256SUMS 校验；装了 gh 并已登录时再校验来源证明
 #      （证明这些文件由本仓库的发布流程构建），装进独立环境（依赖按哈希安装，--require-hashes），把 dt、doctrans 放到 ~/.local/bin
 #   3. 安装已验证版本的 MinerU，它的依赖按 Release 里的锁定清单 requirements-mineru.txt 定版本、按哈希装；下载它的模型（约 2 GB，先问）
@@ -33,6 +33,9 @@ ask() {
 }
 
 say "1/4 检查工具"
+if ! command -v uv >/dev/null 2>&1 && command -v brew >/dev/null 2>&1 && ask "需要 uv（管理 Python 和依赖），现在执行 brew install uv？"; then
+    brew install uv
+fi
 command -v uv >/dev/null 2>&1 || fail "需要 uv（管理 Python 和依赖）。macOS：brew install uv；其他系统见 https://docs.astral.sh/uv/getting-started/installation/ ，装好后重新执行本脚本"
 command -v curl >/dev/null 2>&1 || fail "需要 curl"
 case "$(uname -s)" in
