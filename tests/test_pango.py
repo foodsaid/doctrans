@@ -11,7 +11,7 @@ def test_homebrew_libraries_only_during_import_on_macos(tmp_path, monkeypatch):
     with pango.homebrew_libraries("linux"):
         assert pango.VARIABLE not in os.environ
     with pango.homebrew_libraries("darwin"):
-        assert os.environ[pango.VARIABLE].split(":")[0] == str(tmp_path / "lib")
+        assert os.environ[pango.VARIABLE].startswith(f"{tmp_path / 'lib'}:")
     assert pango.VARIABLE not in os.environ
     monkeypatch.setenv(pango.VARIABLE, "/own")
     with pango.homebrew_libraries("darwin"):
