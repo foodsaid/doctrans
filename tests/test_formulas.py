@@ -7,6 +7,7 @@ import pymupdf as fitz
 
 from doctrans import parse, qa, render, translate
 from doctrans.mathtext import inline_math, to_html
+from doctrans.structure import to_blocks
 
 from .test_guards import fake_mineru
 
@@ -156,3 +157,32 @@ def test_the_pdf_really_prints_the_continued_number(tmp_path):
     with fitz.open(tmp_path / "x.pdf") as pdf:
         text = "".join(page.get_text() for page in pdf)
     assert [n for n in re.findall(r"(\d+)\.", text)] == ["1", "7", "8"]
+
+
+def test_underlines_misread_from_a_screenshot_frame_are_dropped():
+    src = "Define the table, in this case <u>which elements are placed into the Columns. You can add Filter.</u>"
+    assert translate.finish(src, "定义表格，<u>哪些元素放在列中。可以添加过滤器。</u>") == "定义表格，哪些元素放在列中。可以添加过滤器。"
+    link = "The process is depicted in <u>Figure 1.8</u>."                        # 交叉引用的下划线是真的
+    assert translate.finish(link, "流程见<u>图 1.8</u>。") == "流程见<u>图 1.8</u>。"
+
+
+def test_half_a_tag_does_not_leak_into_the_rest_of_the_book():
+    assert translate.finish("See <b>A</b> and H<sub>2</sub>O", "见 <b>甲，H<sub>2</sub>O") == "见 甲，H<sub>2</sub>O"
+    assert translate.finish("Use `<b>` here", "这里用 `<b>`") == "这里用 `<b>`"                  # 行内代码是正文
+    assert translate.finish("```\n<b>\n```", "```\n<b>\n```") == "```\n<b>\n```"
+
+
+def test_chapter_names_listed_in_the_preface_are_not_the_chapters():
+    toc = [(1, "Preface", 2), (1, "1 Basics", 4), (1, "2 Planning", 6)]
+    md = ("<!-- page 2 of 9 -->\n\n## Preface\n\n## 1 Basics\n\nAbout basics.\n\n## 2 Planning\n\nAbout planning.\n\n"
+          "<!-- page 4 of 9 -->\n\n## Chapter 1 Basics\n\nText.\n\n<!-- page 6 of 9 -->\n\n## 2 Planning\n\nText.")
+    blocks = to_blocks(md, [], toc, outline_pages=True)
+    assert [b for b in blocks if b.startswith("# ")] == ["# Preface", "# 1 Basics", "# 2 Planning"]
+    assert blocks.index("# 1 Basics") > blocks.index("About planning.")
+
+
+def test_bookmarks_nested_under_contents_move_up_one_level():
+    toc = [(1, "Cover", 1), (1, "Contents", 2), (2, "1 Basics", 4), (3, "1.1 Scope", 4)]
+    assert to_blocks("## 1 Basics\n\n## 1.1 Scope\n\nText.", [], toc) == ["# 1 Basics", "## 1.1 Scope", "Text."]
+    normal = [(1, "Cover", 1), (1, "1 Basics", 4), (2, "1.1 Scope", 4)]
+    assert to_blocks("## 1 Basics\n\n## 1.1 Scope\n\nText.", [], normal) == ["# 1 Basics", "## 1.1 Scope", "Text."]

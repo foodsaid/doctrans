@@ -12,7 +12,7 @@ from .parse import export_images, export_pdf_images, parse_docx, parse_epub, par
 from .lock import Lock
 from .render import render
 from .structure import chapter_pattern, listify, printed_contents, to_blocks
-from .translate import load_glossary, translate
+from .translate import balance_tags, drop_frame_underline, load_glossary, translate
 
 
 @contextlib.contextmanager
@@ -83,7 +83,8 @@ def _run(cfg, log, offline, status):
             if not outline:
                 log(f"[{cfg.name}] 认不出比正文大的标题字号，改按编号定标题层级")
         furniture = layout.furniture(doc, preflight.page_indices(pages, doc.page_count)) if pages else None
-        blocks = to_blocks(md, cfg.chapter_words, outline or None, furniture=furniture)
+        blocks = to_blocks(md, cfg.chapter_words, outline or None, furniture=furniture,
+                           outline_pages=cfg.headings == "bookmarks")
     status.stage("体检")
     issues = preflight.check(cfg, doc, blocks)
     if skipped:
@@ -117,7 +118,7 @@ def _run(cfg, log, offline, status):
             if fig:
                 src = cn = fig
         pairs.append((src, cn))
-    blocks, zh = listify([p[0] for p in pairs]), listify([p[1] for p in pairs])
+    blocks, zh = listify([balance_tags(drop_frame_underline(p[0], p[0])) for p in pairs]), listify([p[1] for p in pairs])
     (cfg.output / "zh.md").write_text("\n\n".join(zh) + "\n", encoding="utf-8")
 
     status.stage("排版", total=(2 if cfg.bilingual else 1) + (book is not None))
