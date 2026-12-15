@@ -37,10 +37,11 @@ PDF、EPUB、Word 进，排好版的中文 PDF 出：带中文目录、多级书
 3. **翻译**：把文件放进 `~/doctrans-data/inbox/`，然后执行
 
    ```bash
-   dt "书名.pdf"
+   dt trial "书名.pdf"   # 先试译第一章的开头，几分钟看到成品的样子
+   dt "书名.pdf"         # 满意了再译整本
    ```
 
-   它会自动生成配置和术语表，然后转到后台运行。成品在 `~/doctrans-data/work/书名/zh.pdf`。
+   译整本时，它会自动生成配置和术语表，然后转到后台运行。成品在 `~/doctrans-data/work/书名/zh.pdf`。
 
 `dt setup` 随时可以重复执行：建好工作区和 `doctrans.toml`，把 MinerU 锁成本地模式、关掉遥测，检查字体和模型服务，还差什么就给出要执行的命令。
 
@@ -102,6 +103,7 @@ model = "qwen4"
 ## 使用
 
 ```bash
+dt trial "书名.pdf"   # 先试译第一章的开头（约 20 页），几分钟看到成品的样子
 dt "书名.pdf"         # 翻译一本：到 inbox/ 里找（写书名的一部分也行），后台运行
 dt "书名.epub"        # EPUB 用法相同（整本翻译，标题层级沿用书里的）
 dt "手册.docx"        # Word 也一样（标题层级按 Word 的标题样式）

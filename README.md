@@ -37,10 +37,11 @@ The output language is Simplified Chinese only, and it is a command-line tool. G
 3. **Translate**: put the file into `~/doctrans-data/inbox/` and run
 
    ```bash
-   dt "Some Book.pdf"
+   dt trial "Some Book.pdf"   # about 20 pages from chapter 1, in a few minutes
+   dt "Some Book.pdf"         # happy with it? translate the whole book
    ```
 
-   It writes the config and glossary, then runs in the background. The result is in `~/doctrans-data/work/Some Book/zh.pdf`.
+   For the whole book it writes the config and glossary, then runs in the background. The result is in `~/doctrans-data/work/Some Book/zh.pdf`.
 
 `dt setup` can be run any time. It creates the workspace and `doctrans.toml`, locks MinerU to local mode with telemetry off, checks fonts and the model server, and prints the exact command for anything still missing.
 
@@ -102,6 +103,7 @@ A book's own config can still override any of these fields. Precedence: environm
 ## Usage
 
 ```bash
+dt trial "Some Book.pdf"                # try it first: about 20 pages from chapter 1, in a few minutes
 dt "Some Book (2020, Publisher).pdf"   # one book: finds it in inbox/ (part of the name is enough), runs in the background
 dt "Another Book.epub"                 # EPUBs work the same way (translated whole, headings kept as in the book)
 dt "Manual.docx"                       # so do Word files (headings from the Word heading styles)
