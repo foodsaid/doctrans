@@ -35,6 +35,7 @@
 
 ### 修复
 
+- 一键安装脚本在 macOS 上装完 doctrans 就中止，没装 MinerU，也没报失败：系统自带的 bash 3.2 把变量名后面的全角括号当成了变量名的一部分。现在变量名都加了花括号，中途中止一律返回失败。
 - 新装的 Apple 芯片 Mac 上，Pango 已经用 Homebrew 装好，排版仍报 `cannot load library 'libgobject-2.0-0'`：uv 装的 Python 不查 `/opt/homebrew/lib`，现在自动补上。
 - 没有下载苹方的 Mac 上找不到中文字体：备用字体加上系统自带的冬青黑体和黑体-简。
 - EPUB 的图注不再出现两遍：图片的 alt 文字和带编号的图注是同一句时只留图注；行内小图标的「inline image」字样也去掉。

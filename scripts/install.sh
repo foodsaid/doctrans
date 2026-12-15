@@ -55,7 +55,9 @@ esac
 
 say "2/4 安装 doctrans $VERSION"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+DONE=0
+# macOS 自带的 bash 3.2 出错中止时，退出码会被 trap 里最后一条命令盖掉：没走到结尾就一律算失败
+trap 'rm -rf "$TMP"; [ "$DONE" = 1 ] || exit 1' EXIT
 WHEEL="doctrans-$VERSION-py3-none-any.whl"
 for f in "$WHEEL" requirements.txt SHA256SUMS; do
     curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$TMP/$f" "$RELEASE/$f" || fail "下载 $RELEASE/$f 失败"
@@ -95,7 +97,7 @@ ln -sf "$PREFIX/venv/bin/doctrans" "$BIN/doctrans"
 ln -sf "$PREFIX/venv/bin/dt" "$BIN/dt"
 echo "doctrans $VERSION → $BIN/dt ✓"
 
-say "3/4 MinerU $MINERU_VERSION（本地解析）"
+say "3/4 MinerU ${MINERU_VERSION}（本地解析）"
 current="$(mineru --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
 if [ "$current" = "$MINERU_VERSION" ]; then
     echo "MinerU $current 已安装 ✓"
@@ -136,3 +138,4 @@ case ":$ORIGINAL_PATH:" in
     *) printf '\n提示：%s 不在 PATH 里。把这一行加进 ~/.zshrc 或 ~/.bashrc，再开一个新终端：\n  export PATH="%s:$PATH"\n' "$BIN" "$BIN" ;;
 esac
 printf '\n完成。把书放进 %s/inbox，然后执行：dt "书名.pdf"\n' "${DOCTRANS_HOME:-$HOME/doctrans-data}"
+DONE=1
