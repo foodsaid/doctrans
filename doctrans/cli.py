@@ -1,5 +1,6 @@
 """命令行入口（doctrans 与 dt 等价）。日常只需要：
   dt <PDF/EPUB/Word 文件名或路径>             翻译一本（找不到时到工作区 inbox/ 里找），后台运行
+  dt trial <书>                               先试译第一章的开头，几分钟看到成品的样子
   dt inbox                                   按顺序翻译 inbox 里所有没完成的书
   dt status / dt stop                        看进度 / 停止（已翻译的段落有缓存，重跑即续上）
   dt purge <书> [--all] / dt purge --mineru   删除书稿留在本机的副本（中间文件 / 整本 / MinerU 的副本）
@@ -141,12 +142,15 @@ def main():
     from . import auto
     prog = Path(sys.argv[0]).stem if Path(sys.argv[0]).stem in ("dt", "doctrans") else "doctrans"
     p = argparse.ArgumentParser(prog=prog, description="本地批量翻译长篇 PDF / EPUB / Word 为中文并重排成书",
-                                epilog=f"常用：{prog} \"书名.pdf\"    {prog} inbox    {prog} status    {prog} stop")
+                                epilog=f"常用：{prog} trial \"书名.pdf\"    {prog} \"书名.pdf\"    {prog} inbox    {prog} status    {prog} stop")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("translate", help="翻译 PDF/EPUB/Word 或目录里的所有 PDF/EPUB/Word（默认动作，可省略这个词）")
     s.add_argument("target", nargs="+", help="PDF/EPUB/Word 文件名或路径，或目录（如 inbox）")
     s.add_argument("--fg", action="store_true", help="在前台运行（默认转到后台）")
     s.set_defaults(func=lambda a: auto.start(a.target, foreground=a.fg))
+    s = sub.add_parser("trial", help="试译第一章的开头（约 20 页），几分钟看到成品的样子")
+    s.add_argument("book", help="PDF/EPUB/Word 文件名或路径")
+    s.set_defaults(func=lambda a: __import__("doctrans.trial", fromlist=["start"]).start(a.book))
     s = sub.add_parser("status", help="查看后台任务进度和 inbox 里各本书的状态")
     s.set_defaults(func=lambda a: auto.status())
     s = sub.add_parser("stop", help="停止后台任务")

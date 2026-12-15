@@ -31,13 +31,14 @@ class Config:
     bilingual: bool = True
     preflight: str = "stop"  # 翻译前结构体检发现严重问题时：stop 停下（不调模型）；warn 只记录
     min_pages: float = 0.2  # PDF 选中的页少于全书的这个比例时，体检报 stop（多半是页码范围算错了）；0 不检查
+    trial: bool = False  # 试译（见 trial.py），由程序设置，不写在配置里
     font_regular: str = ""
     font_bold: str = ""
     page_size: list | None = None  # [宽, 高]（pt）。PDF 默认取原书开本，Word 取文档页面，EPUB 默认 6×9 英寸
 
     @property
     def name(self):
-        return self.output.name
+        return self.output.parent.name if self.trial else self.output.name  # 试译放在「书名/trial」里
 
     @property
     def is_epub(self):

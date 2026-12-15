@@ -7,7 +7,7 @@ import time
 
 import pymupdf as fitz
 
-from . import epub, epub_out, figures, fonts, labels, layout, llm, office, preflight, progress, qa
+from . import epub, epub_out, figures, fonts, labels, layout, llm, office, preflight, progress, qa, trial
 from .parse import export_images, export_pdf_images, parse_docx, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
@@ -56,16 +56,18 @@ def _run(cfg, log, offline, status):
         log(f"[{cfg.name}] 解析 EPUB")
         raw = epub.filter_linear_pages(parse_epub(cfg, log), book)
         raw = epub.join_inline_images(epub.clean_markdown(raw))
-        md = export_with_progress(raw)
-        blocks = to_blocks(md, cfg.chapter_words, chapter_level=epub.chapter_level(raw))
+        level = epub.chapter_level(raw)
+        md = export_with_progress(trial.first_chapter(raw, level) if cfg.trial else raw)
+        blocks = to_blocks(md, cfg.chapter_words, chapter_level=level)
     elif cfg.is_docx:
         doc, cover = None, ""
         document = office.Document(cfg.input)
         status.stage("解析")
         log(f"[{cfg.name}] 解析 Word")
         raw = office.clean_markdown(parse_docx(cfg, log), document)
-        md = export_with_progress(raw)
-        blocks = to_blocks(md, cfg.chapter_words, chapter_level=office.chapter_level(raw))
+        level = office.chapter_level(raw)
+        md = export_with_progress(trial.first_chapter(raw, level) if cfg.trial else raw)
+        blocks = to_blocks(md, cfg.chapter_words, chapter_level=level)
     else:
         doc = fitz.open(cfg.input)
         pages = cfg.pages if cfg.pages != "all" else f"1-{doc.page_count}"

@@ -154,7 +154,7 @@ class OutlineNormalizer:
     def __init__(self, toc, chapter_words):
         prefixes = list(dict.fromkeys([*chapter_words, "Chapter"]))
         prefix_pattern = "|".join(map(re.escape, prefixes))
-        chapter = re.compile(rf"^(?:(?P<prefix>{prefix_pattern})\s+)?(?P<number>\d+|[A-Z]|[IVXLC]{{2,7}}(?=\.))"
+        chapter = re.compile(rf"^(?:(?P<prefix>{prefix_pattern})\s+)?(?P<number>\d+|[A-Z]|[IVXLC]{{2,7}}(?=[.:]))"
                              r"(?:\s*[:—–-]\s*|\.\s+|\s+)(?P<title>.+)$", re.I)
         self.queue, self.labels = [], set()
         toc = list(toc)
