@@ -33,8 +33,16 @@ def pdf_pages(toc, pages, page_count):
 
 
 def _has_prose(text):
-    """标题下面不远处有成段的正文。书里的目录页也列着「1 章名」，后面只有一串标题和链接。"""
-    return any(len(b) >= 120 and not b.startswith(("#", "[", "- [", "![", "<", "|")) for b in split_blocks(text)[:-1])
+    """标题后面很快就有成段的正文（中间最多隔两个小标题）。书里的目录页也列着「1 章名」，后面是一长串标题和链接。"""
+    heads = 0
+    for block in split_blocks(text)[1:]:
+        if block.startswith("#"):
+            heads += 1
+            if heads > 2:
+                return False
+        elif len(block) >= 80 and not block.startswith(("[", "- [", "![", "<", "|")):
+            return True
+    return False
 
 
 def first_chapter(md, level):
@@ -42,9 +50,10 @@ def first_chapter(md, level):
     不在下一个标题处停：有的书每个小节一个文件，章标题下面只有几段。"""
     heads = [m.start() for m in re.finditer(rf"(?m)^#{{1,{level}}} \S", md)]  # 有的书「1 章名」比别的标题高一级
     ends = [*heads[1:], len(md)]
-    numbered = [a for a in heads if NUMBERED.match(md[a:a + 100].lstrip("#*_ ")) and _has_prose(md[a:a + 3000])]
+    numbered = [(int(re.search(r"\d+", m.group()).group()), a) for a in heads
+                if (m := NUMBERED.match(md[a:a + 100].lstrip("#*_ "))) and _has_prose(md[a:a + 3000])]
     long = [a for a, b in zip(heads, ends) if b - a >= MIN_CHARS]
-    text = md[next(iter(numbered or long), 0):]
+    text = md[min(numbered)[1] if numbered else next(iter(long), 0):]
     out, size = [], 0
     for block in split_blocks(text):
         if out and size + len(block) > CHARS:
