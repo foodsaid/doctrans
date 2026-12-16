@@ -61,7 +61,7 @@ def setup(home, mineru="mineru", log=print, run=subprocess.run, which=shutil.whi
         mineru_home = mineru_home or Path.home() / ".mineru"
         mineru_home.mkdir(mode=perms.PRIVATE, exist_ok=True)
         try:  # 设置写在 MinerU 自己的配置里，本地服务要在运行；从 ~/.mineru 启动，文档副本不落到别处
-            parse._run([mineru, "server", "start"], parse.QUICK, cwd=mineru_home)
+            parse.start_server(mineru, mineru_home)
             parse._run([mineru, "config", "set", "parse_server.local.mode", "managed"], parse.QUICK, check=True)
             parse._run([mineru, "telemetry", "disable"], parse.QUICK, check=True)
             listen_checked = parse.check_local_only(mineru)

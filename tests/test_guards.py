@@ -2,7 +2,11 @@
 改这个文件需要代码负责人批准（见 .github/CODEOWNERS）。"""
 import ast
 import http.client
+import os
+import select
+import signal
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -77,6 +81,51 @@ def test_mineru_server_is_started_from_its_own_home(monkeypatch):
     monkeypatch.setattr(parse.subprocess, "run", run)
     parse.check_local_only("mineru")
     assert started == [Path.home() / ".mineru"]
+
+
+def test_mineru_server_does_not_hold_the_users_terminal(monkeypatch):
+    """Windows 上常驻的 MinerU 服务和用户的终端共用控制台时，用户执行 exit 后窗口关不掉。启动它要用 CREATE_NO_WINDOW。"""
+    started = []
+
+    def run(cmd, **kwargs):
+        if cmd[1:3] == ["server", "status"]:
+            return subprocess.CompletedProcess(cmd, 0, stdout="Server is not running.", stderr="")
+        if cmd[1:3] == ["server", "start"]:
+            started.append(kwargs.get("creationflags"))
+        return fake_mineru("managed", "disabled")(cmd, **kwargs)
+
+    monkeypatch.setattr(parse.subprocess, "run", run)
+    monkeypatch.setattr(parse.subprocess, "CREATE_NO_WINDOW", 0x08000000, raising=False)
+    parse.check_local_only("mineru")
+    assert started == [0x08000000]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="伪终端只有 Linux、macOS 有")
+def test_mineru_server_releases_the_terminal_when_the_shell_exits(tmp_path):
+    """在伪终端里启动常驻服务，启动它的程序退出后，终端要马上收到结束信号，不能等到服务退出。"""
+    import pty
+    mineru, pid_file = tmp_path / "mineru", tmp_path / "pid"
+    mineru.write_text(f"""#!{sys.executable}
+import subprocess, sys
+p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+open({str(pid_file)!r}, "w").write(str(p.pid))
+""", encoding="utf-8")
+    mineru.chmod(0o755)
+    code = f"from doctrans import parse; parse.start_server({str(mineru)!r}, {str(tmp_path)!r}, check=True)"
+    master, slave = pty.openpty()
+    try:
+        subprocess.run([sys.executable, "-c", code], stdin=slave, stdout=slave, stderr=slave, check=True, timeout=60)
+        os.close(slave)
+        ready, _, _ = select.select([master], [], [], 10)
+        assert ready, "服务还占着终端"
+        try:
+            assert os.read(master, 1024) == b""  # macOS 返回空，Linux 报 EIO
+        except OSError:
+            pass
+    finally:
+        os.close(master)
+        os.kill(int(pid_file.read_text()), signal.SIGKILL)
 
 
 def test_privacy_check_passes_when_local_and_silent(monkeypatch):
