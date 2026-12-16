@@ -52,6 +52,14 @@ def setting(text, key):
     return m.group(1).lower() if m else None
 
 
+def start_server(mineru, home, **kw):
+    """启动 MinerU 的本地服务。服务会一直留在后台：Windows 上它跟着启动它的命令用同一个控制台，用户在那个终端里
+    执行 exit 后窗口关不掉（终端要等里面的程序全部退出）。给启动命令一个看不见的控制台，服务就不占用户的终端。
+    标准输入也要断开：Linux、macOS 上服务会继承它，等于一直开着用户的终端设备。"""
+    return _run([mineru, "server", "start"], QUICK, cwd=home, stdin=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **kw)
+
+
 def check_local_only(mineru):
     """MinerU 支持远程解析和遥测。书稿不能外传：本地模式未设成 managed、遥测未关、或本地服务监听在非本机地址时拒绝运行。
     设置按键名精确比较；输出格式变了、读不出来时同样拒绝（宁可停下，不能误放行）。
@@ -63,7 +71,7 @@ def check_local_only(mineru):
         if "not running" in status.stdout + status.stderr:
             home = Path.home() / ".mineru"
             home.mkdir(exist_ok=True)
-            _run([mineru, "server", "start"], QUICK, check=True, cwd=home)
+            start_server(mineru, home, check=True)
         mode = setting(_run([mineru, "config", "get", "parse_server.local.mode"], QUICK).stdout,
                        "parse_server.local.mode")
         tele = setting(_run([mineru, "telemetry", "status"], QUICK).stdout, "state")
