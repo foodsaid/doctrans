@@ -6,8 +6,9 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
-    # docker/requirements-mineru.txt 是 MinerU 实测过的整套锁定版本，只随 MinerU 升级按 docs/dependencies.md 重新生成
-    exclude-paths: ["docker/**"]
+    # 两份 requirements-mineru.txt 是 MinerU 实测过的整套锁定版本，只随 MinerU 升级按 docs/dependencies.md 重新生成：
+    # 单独升其中的包会超出 MinerU 允许的范围，而 CI 不安装它们，测试全绿也发现不了
+    exclude-paths: ["docker/**", "requirements-mineru.txt"]
     ignore:
       # 2.x 是大改版，要按 docs/dependencies.md 第 4 节人工验证后再放开；安全更新不受此限制
       - dependency-name: pymupdf
