@@ -23,10 +23,6 @@
 - 开发依赖 ruff 升到 0.17.8。
 - Dependabot 不再单独升级 `requirements-mineru.txt` 里的包：这份清单只随 MinerU 升级整套重新生成，单独升会超出 MinerU 允许的版本范围。
 
-### 安全
-
-- CI 漏洞检查暂时豁免 Pillow 的 CVE-2026-137940：还没有修复版本，只影响 `ImageMath` 的整数除法和取模，doctrans、MinerU 和它们的依赖都不调用。出了修复版本就升级并撤掉豁免（见 `docs/dependencies.md` 第 5 节）。
-
 ## [1.1.2] - 2026-12-16
 
 ### 修复

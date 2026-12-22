@@ -108,9 +108,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      # 暂时豁免 CVE-2026-137940（Pillow ≤13.0.0，还没有修复版本）：只影响 ImageMath 的整数除法和取模，doctrans、MinerU
-      # 和它们的依赖都不调用。出了修复版本就升级 Pillow，并删掉本文件里的全部 --ignore-vuln（docs/dependencies.md 第 5 节）
-      - run: uvx pip-audit@2.10.1 -r requirements.txt --ignore-vuln CVE-2026-137940
+      - run: uvx pip-audit@2.10.1 -r requirements.txt
 
   test:
     name: 测试 Linux / Python ${{ matrix.python }}
@@ -210,8 +208,8 @@ jobs:
           echo "mineru==$v" > "$RUNNER_TEMP/mineru.in"
           uv pip compile "$RUNNER_TEMP/mineru.in" --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --no-emit-package orjson -o "$RUNNER_TEMP/mineru.txt"
       - name: 重新解析出的依赖
-        run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/mineru.txt" --no-deps --disable-pip --ignore-vuln CVE-2026-137940
+        run: uvx pip-audit@2.10.1 -r "$RUNNER_TEMP/mineru.txt" --no-deps --disable-pip
       - name: 容器的锁定清单
-        run: uvx pip-audit@2.10.1 -r docker/requirements-mineru.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940
+        run: uvx pip-audit@2.10.1 -r docker/requirements-mineru.txt --no-deps --disable-pip
       - name: 本机安装用的锁定清单（随 Release 发布，一键安装脚本按它装 MinerU）
-        run: uvx pip-audit@2.10.1 -r requirements-mineru.txt --no-deps --disable-pip --ignore-vuln CVE-2026-137940
+        run: uvx pip-audit@2.10.1 -r requirements-mineru.txt --no-deps --disable-pip
