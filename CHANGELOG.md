@@ -17,6 +17,12 @@
 
 ## [未发布]
 
+### 依赖
+
+- 容器方式的 Ollama 镜像升到 `ollama/ollama:0.40.23`（按 digest 钉死）。
+- 开发依赖 ruff 升到 0.17.8。
+- Dependabot 不再单独升级 `requirements-mineru.txt` 里的包：这份清单只随 MinerU 升级整套重新生成，单独升会超出 MinerU 允许的版本范围。
+
 ## [1.1.2] - 2026-12-16
 
 ### 修复
