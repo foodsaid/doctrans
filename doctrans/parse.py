@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pymupdf as fitz
 
-from . import epub, metafile, office, sysinfo
+from . import epub, metafile, office, parse_progress, sysinfo
 
 PARSE_WAIT = 14400  # 秒：单个页范围的解析最多等这么久
 IMAGE = re.compile(r"^!\[[^\]]*\]\((doc:[^)]+)\)$")
@@ -126,15 +126,24 @@ def repaired_pdf(src, dst):
     return dst
 
 
-def parse_pdf(cfg, pages, log=None):
+def parse_pdf(cfg, pages, log=None, on_progress=None):
     """pages 可写多个范围（如 2-4,6,19-1034），每个范围单独解析并缓存，追加范围时不必重解析已有部分。
     MinerU 读不了原 PDF（多半是文件结构不规范）时，用 PyMuPDF 重存的副本再试一次，原文件不动。
-    副本要留到图片导出完（MinerU 导出图片时还要读它），由 export_pdf_images 删掉。"""
+    副本要留到图片导出完（MinerU 导出图片时还要读它），由 export_pdf_images 删掉。
+    on_progress(已完成页数, 总页数, 说明) 可报告解析进度。"""
     copy, source, parts = cfg.output / REPAIRED, None, []
+    total, before = parse_progress.page_count(pages), 0
+
+    def parse(rng, md_path, options):
+        if md_path.exists() or not on_progress:
+            return _parse(cfg, md_path, rng, options, source)
+        with parse_progress.Watch(parse_progress.page_count(rng), lambda done, note: on_progress(before + done, total, note)):
+            return _parse(cfg, md_path, rng, options, source)
+
     for rng in pages.split(","):
         md_path, options = cfg.output / f"source_{rng}.md", ["--pages", rng, "--tier", "standard"]
         try:
-            parts.append(_parse(cfg, md_path, rng, options, source))
+            parts.append(parse(rng, md_path, options))
         except ParseFailed as e:
             if source is not None or not repaired_pdf(cfg.input, copy):
                 copy.unlink(missing_ok=True)
@@ -144,10 +153,11 @@ def parse_pdf(cfg, pages, log=None):
                 log(f"[{cfg.name}] MinerU 读不了原 PDF（{str(e).splitlines()[-1][-120:]}），"
                     "改用 PyMuPDF 重存的副本解析")
             try:
-                parts.append(_parse(cfg, md_path, rng, options, source))
+                parts.append(parse(rng, md_path, options))
             except ParseFailed:
                 copy.unlink(missing_ok=True)
                 raise
+        before += parse_progress.page_count(rng)
     return drop_image_numbers("\n\n".join(parts))
 
 
