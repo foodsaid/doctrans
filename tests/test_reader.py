@@ -130,6 +130,18 @@ def test_other_errors_still_stop_the_export_and_leave_no_file(library):
     assert not (library.cfg.output / "images" / "page_1_block_bad_broken.png").exists()
 
 
+def test_mineru_image_numbers_do_not_reach_the_text():
+    """MinerU 4.5 的真实输出：段落里的小图有编号链接，图上方多一段编号。"""
+    md = ("Click the button[\\[IMG-1\\]](#mineru-inline-p5-img-1) to save, then press[\\[IMG-2\\]](#mineru-inline-p5-img-2) to close.\n\n"
+          "[IMG-1]\n\n![Image block](doc:abc1234/tier:standard/page:5/block:2)\n\n"
+          "[IMG-2]\n\n![Image block](doc:abc1234/tier:standard/page:5/block:3)\n\nNext paragraph.")
+    assert parse.drop_image_numbers(md) == (
+        "Click the button to save, then press to close.\n\n![Image block](doc:abc1234/tier:standard/page:5/block:2)\n\n"
+        "![Image block](doc:abc1234/tier:standard/page:5/block:3)\n\nNext paragraph.")
+    own = "[IMG-1]\n\n![Image block](doc:abc1234/tier:standard/page:5/block:2)\n\nSee [IMG-1] and [x](#a)."
+    assert parse.drop_image_numbers(own) == own                                  # 原书自己写的编号不动
+
+
 def test_blocks_are_read_as_text(library):
     with parse.Reader(library.cfg) as reader:
         assert reader.read("doc:abc/page:1").stdout == "块 doc:abc/page:1"

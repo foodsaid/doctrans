@@ -15,7 +15,7 @@ param([switch]$Yes)
 $ErrorActionPreference = "Stop"
 
 $Version = if ($env:DOCTRANS_VERSION) { $env:DOCTRANS_VERSION } else { "1.1.2" }
-$MineruVersion = "4.4.6"
+$MineruVersion = "4.5.0"
 $Repo = "foodsaid/doctrans"
 $Release = "https://github.com/$Repo/releases/download/v$Version"
 $Prefix = if ($env:DOCTRANS_PREFIX) { $env:DOCTRANS_PREFIX } else { Join-Path $env:LOCALAPPDATA "doctrans" }
@@ -118,6 +118,11 @@ foreach ($cmd in @("dt", "doctrans")) {  # 小启动脚本：设好编码和 Pan
 }
 Write-Host "doctrans $Version → $Bin\dt.cmd ✓"
 
+# 锁定清单跟着 doctrans 的版本走：装别的版本（DOCTRANS_VERSION）或脚本比 Release 新时，MinerU 以清单里的版本为准
+if ($MineruLock) {
+    $Locked = Select-String -Path $MineruLock -Pattern '^mineru==([0-9.]+)' | Select-Object -First 1
+    if ($Locked) { $MineruVersion = $Locked.Matches[0].Groups[1].Value }
+}
 Say "3/4 MinerU $MineruVersion（本地解析，DirectML 用显卡）"
 $current = ""
 if (Get-Command mineru -ErrorAction SilentlyContinue) {
@@ -128,7 +133,7 @@ if ($current -eq $MineruVersion) {
 } else {
     if ($MineruLock) {
         # uv tool 不校验约束文件里的哈希：先按锁定清单定好每个依赖的版本装上，再按哈希重装一遍（对不上就停），
-        # 并删掉清单里没有的包（去掉了有漏洞的 orjson，见 docs/dependencies.md）
+        # 并删掉清单里没有的包（如旧版本带进来的 gradio、orjson，见 docs/dependencies.md）
         uv tool install --quiet --force --python 3.12 -c $MineruLock "mineru==$MineruVersion"
         if ($LASTEXITCODE -ne 0) { Fail "MinerU 没装上" }
         $ToolPy = Join-Path (uv tool dir) "mineru\Scripts\python.exe"
@@ -141,10 +146,12 @@ if ($current -eq $MineruVersion) {
 }
 $ToolBin = (uv tool dir --bin)
 $env:PATH = "$Bin;$ToolBin;$env:PATH"
-$Models = Join-Path $env:USERPROFILE ".mineru\models"
-if ((Test-Path $Models) -and (Get-ChildItem $Models | Select-Object -First 1)) {
+# 升级 MinerU 后可能要换一套模型：看当前版本要用的齐不齐，不看目录是不是空的
+# （经过 cmd 执行：Windows PowerShell 5.1 会把命令写到 stderr 的内容当成错误，直接中止脚本）
+cmd /c "mineru-kit models verify --tier standard >nul 2>nul"
+if ($LASTEXITCODE -eq 0) {
     Write-Host "MinerU 的模型已下载 ✓"
-} elseif (Ask "下载 MinerU 的模型（约 2 GB）？不下载的话第一次解析时自动下载") {
+} elseif (Ask "下载 MinerU 的模型（全新约 2 GB，升级只补缺的）？不下载的话第一次解析时自动下载") {
     mineru-kit models download --tier standard
 }
 

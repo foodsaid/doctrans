@@ -5,7 +5,7 @@ name: 全新安装
 
 on:
   pull_request:
-    paths: [doctrans/pango.py, doctrans/setup_env.py, "scripts/install.*", scripts/fresh_install_check.py, .github/workflows/fresh-install.yml]
+    paths: [doctrans/pango.py, doctrans/setup_env.py, "scripts/install.*", scripts/fresh_install_check.py, requirements-mineru.txt, .github/workflows/fresh-install.yml]
   schedule:
     - cron: "0 4 1 * *"
   workflow_dispatch:
@@ -34,7 +34,14 @@ jobs:
           fc-list :lang=zh-cn family | sort -u
       - name: PR 里换成本次提交的 doctrans（安装脚本装的是已发布的版本）
         if: github.event_name == 'pull_request'
-        run: uv pip install --python ~/.local/share/doctrans/venv/bin/python --no-deps --reinstall-package doctrans .
+        run: |
+          uv pip install --python ~/.local/share/doctrans/venv/bin/python --no-deps --reinstall-package doctrans .
+          # MinerU 也换成本次提交锁定的版本：安装脚本按已发布的 Release 里的清单装
+          mineru server stop || true
+          uv tool install --force --python 3.12 -c requirements-mineru.txt "$(grep -oE '^mineru==[0-9.]+' requirements-mineru.txt)"
+          uv pip sync --python "$(uv tool dir)/mineru/bin/python" --require-hashes --reinstall requirements-mineru.txt
+          mineru-kit models download --tier standard
+          mineru-kit models verify --tier standard
       - name: 合成 PDF 全流程
         run: ~/.local/share/doctrans/venv/bin/python scripts/fresh_install_check.py ~/.local/bin/dt
 
@@ -61,7 +68,14 @@ jobs:
           [IO.File]::AppendAllLines($env:GITHUB_PATH, [string[]](@("$env:USERPROFILE\.local\bin") + $path))   # 不带 BOM
       - name: PR 里换成本次提交的 doctrans（安装脚本装的是已发布的版本）
         if: github.event_name == 'pull_request'
-        run: uv pip install --python "$env:LOCALAPPDATA\doctrans\venv\Scripts\python.exe" --no-deps --reinstall-package doctrans .
+        shell: bash   # 和 macOS 那步同样的命令；PowerShell 5.1 会把 uv 写到 stderr 的进度当成错误
+        run: |
+          uv pip install --python "$(cygpath -u "$LOCALAPPDATA")/doctrans/venv/Scripts/python.exe" --no-deps --reinstall-package doctrans .
+          mineru server stop || true
+          uv tool install --force --python 3.12 -c requirements-mineru.txt "$(grep -oE '^mineru==[0-9.]+' requirements-mineru.txt)"
+          uv pip sync --python "$(cygpath -u "$(uv tool dir)")/mineru/Scripts/python.exe" --require-hashes --reinstall requirements-mineru.txt
+          mineru-kit models download --tier standard
+          mineru-kit models verify --tier standard
       - name: 合成 PDF 全流程
         run: |
           $env:PYTHONUTF8 = "1"

@@ -57,13 +57,14 @@ def test_release_ships_the_mineru_lockfile_the_install_scripts_use():
     workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
     assert re.search(r"cp requirements\.txt requirements-mineru\.txt scripts/install\.sh scripts/install\.ps1 dist/", workflow)
     lock = (ROOT / "requirements-mineru.txt").read_text(encoding="utf-8")
-    assert "--hash=sha256:" in lock and "onnxruntime-directml" in lock and "sys_platform == 'darwin'" in lock  # 三个平台都在
+    assert "--hash=sha256:" in lock and "onnxruntime-windowsml" in lock and "sys_platform == 'darwin'" in lock  # 三个平台都在
     for script in ("scripts/install.sh", "scripts/install.ps1"):
         text = (ROOT / script).read_text(encoding="utf-8-sig")
         assert "requirements-mineru.txt" in text and "--require-hashes --reinstall" in text
         assert "uv pip sync" in text                                              # 删掉清单里没有的包，见下
-    for name in ("requirements-mineru.txt", "docker/requirements-mineru.txt"):    # 有漏洞、没有修复版本，doctrans 用不到
-        assert "\norjson==" not in (ROOT / name).read_text(encoding="utf-8")
+    for name in ("requirements-mineru.txt", "docker/requirements-mineru.txt"):    # 有漏洞的包和只有网页界面才要的包，doctrans 用不到
+        packages = set(re.findall(r"^([\w.-]+)==", (ROOT / name).read_text(encoding="utf-8"), re.M))
+        assert not packages & {"orjson", "gradio", "mineru-webui"}, name
         assert "gh attestation verify" in text and "release.yml" in text
 
 

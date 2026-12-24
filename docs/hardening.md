@@ -51,7 +51,7 @@
 - [x] 可用性：心跳与卡死检测、磁盘预检、模型预热、完成通知、status.json
 - [x] 可选 API key（`api_key_env`）
 - [x] MinerU 本地服务监听地址检查（4.3.0 实测：主服务走 Unix 套接字、TCP 关闭，解析端监听 127.0.0.1:16580；可把这一项加进隐私检查）
-- [x] 文档按已验证版本安装 MinerU（当前为 4.4.6），并与 `docs/dependencies.md` 的验证流程挂钩
+- [x] 文档按已验证版本安装 MinerU（当前为 4.5.0），并与 `docs/dependencies.md` 的验证流程挂钩
 - [x] doctor 提示 Ollama 的 `OLLAMA_NUM_PARALLEL` 与配置 `parallel` 的匹配（只能对本机 Ollama 做）
 
 ### 第二轮留给维护者的事
@@ -75,4 +75,4 @@
 - [x] 工作区和 `~/.mineru` 收紧到 700：`dt setup` 发现同组或其他账户有权限时改掉（只改这两个目录本身，里面的文件别人进不来就读不到），`doctor` 发现时提示。Windows 靠 ACL，不处理
 - [x] 一键安装脚本校验来源证明：装了 gh 并已登录时，用 `gh attestation verify --signer-workflow …/release.yml` 校验下载的每个文件确实由本仓库的发布流程构建，失败就停；没有 gh 时跳过并说明，`DOCTRANS_REQUIRE_ATTESTATION=1` 时停下
 - [x] 本机装 MinerU 也按锁定清单：仓库根目录的 `requirements-mineru.txt`（三平台通用、带哈希）随 Release 发布并进来源证明。`uv tool install` 不校验约束文件里的哈希（实测），所以先 `-c` 定版本装上，再 `uv pip sync --require-hashes --reinstall` 按哈希重装，对不上就停。CI 每周对它跑 pip-audit
-- [x] `orjson` 3.13.0 有 4 个已公开漏洞（PYSEC-2026-4403～4406，经 gradio 进来），PyPI 上还没有修复版本：两份 MinerU 锁定清单都去掉了它，doctrans 用到的功能不需要它（见 dependencies.md 第 2 节）
+- [x] `orjson` 3.13.0 有 4 个已公开漏洞（PYSEC-2026-4403～4406，经 gradio 进来），PyPI 上还没有修复版本：两份 MinerU 锁定清单都去掉了它，doctrans 用到的功能不需要它。MinerU 4.5.0 起基础包不再依赖 gradio，清单里自然没有它了（见 dependencies.md 第 2 节）
