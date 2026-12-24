@@ -14,7 +14,7 @@
 set -eu
 
 VERSION="${DOCTRANS_VERSION:-1.1.2}"
-MINERU_VERSION="4.4.6"
+MINERU_VERSION="4.5.0"
 REPO="foodsaid/doctrans"
 RELEASE="https://github.com/$REPO/releases/download/v$VERSION"
 PREFIX="${DOCTRANS_PREFIX:-$HOME/.local/share/doctrans}"
@@ -100,6 +100,11 @@ ln -sf "$PREFIX/venv/bin/doctrans" "$BIN/doctrans"
 ln -sf "$PREFIX/venv/bin/dt" "$BIN/dt"
 echo "doctrans $VERSION → $BIN/dt ✓"
 
+# 锁定清单跟着 doctrans 的版本走：装别的版本（DOCTRANS_VERSION）或脚本比 Release 新时，MinerU 以清单里的版本为准
+if [ -f "$TMP/requirements-mineru.txt" ]; then
+    locked="$(sed -n 's/^mineru==\([0-9.]*\).*/\1/p' "$TMP/requirements-mineru.txt")"
+    MINERU_VERSION="${locked:-$MINERU_VERSION}"
+fi
 say "3/4 MinerU ${MINERU_VERSION}（本地解析）"
 current="$(mineru --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n 1 || true)"
 if [ "$current" = "$MINERU_VERSION" ]; then
@@ -107,7 +112,7 @@ if [ "$current" = "$MINERU_VERSION" ]; then
 else
     if [ -f "$TMP/requirements-mineru.txt" ]; then
         # uv tool 不校验约束文件里的哈希：先按锁定清单定好每个依赖的版本装上，再按哈希重装一遍（对不上就停），
-        # 并删掉清单里没有的包（去掉了有漏洞的 orjson，见 docs/dependencies.md）
+        # 并删掉清单里没有的包（如旧版本带进来的 gradio、orjson，见 docs/dependencies.md）
         uv tool install --quiet --force --python 3.12 -c "$TMP/requirements-mineru.txt" "mineru==$MINERU_VERSION"
         uv pip sync --quiet --python "$(uv tool dir)/mineru/bin/python" --require-hashes --reinstall \
             "$TMP/requirements-mineru.txt" || fail "MinerU 的依赖和锁定清单的哈希对不上，已停止"
@@ -118,9 +123,10 @@ fi
 TOOL_BIN="$(uv tool dir --bin 2>/dev/null || echo "$HOME/.local/bin")"
 PATH="$BIN:$TOOL_BIN:$PATH"
 export PATH
-if [ -n "$(ls -A "$HOME/.mineru/models" 2>/dev/null)" ]; then
+# 升级 MinerU 后可能要换一套模型：看当前版本要用的齐不齐，不看目录是不是空的
+if mineru-kit models verify --tier standard >/dev/null 2>&1; then
     echo "MinerU 的模型已下载 ✓"
-elif ask "下载 MinerU 的模型（约 2 GB）？不下载的话第一次解析时自动下载"; then
+elif ask "下载 MinerU 的模型（全新约 2 GB，升级只补缺的）？不下载的话第一次解析时自动下载"; then
     mineru-kit models download --tier standard
 fi
 

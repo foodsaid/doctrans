@@ -17,11 +17,28 @@
 
 ## [未发布]
 
+### 修改
+
+- `dt setup` 和一键安装脚本用 `mineru-kit models verify` 检查 MinerU 的模型齐不齐（不联网）。以前只看模型目录是不是空的，升级后目录里只有旧版本的模型也会显示「已下载」。
+- 一键安装脚本装的 MinerU 版本以 Release 里的锁定清单为准。以前脚本里写死的版本和清单对不上时（脚本比 Release 新，或用 `DOCTRANS_VERSION` 装别的版本）装不上。
+
+### 修复
+
+- MinerU 4.5 会给 PDF 段落里的小图编号，在正文里插入 `[IMG-1]` 链接、在图上方多写一段编号。解析后去掉，不会混进译文，也不影响公式按块定位。
+
 ### 依赖
 
+- MinerU 的已验证版本升到 4.5.0（安装脚本、`dt setup`、两份锁定清单、文档）。基础包不再依赖 gradio，锁定清单少了十几个包，有漏洞的 `orjson` 也不再需要单独排除；Windows 上的 `onnxruntime-directml` 换成 `onnxruntime-windowsml`。
 - 容器方式的 Ollama 镜像升到 `ollama/ollama:0.40.23`（按 digest 钉死）。
 - 开发依赖 ruff 升到 0.17.8。
 - Dependabot 不再单独升级 `requirements-mineru.txt` 里的包：这份清单只随 MinerU 升级整套重新生成，单独升会超出 MinerU 允许的版本范围。
+
+### 升级须知
+
+- 本机 MinerU 按手册 7.4 节升级，或重新执行一键安装脚本。4.5.0 的小模型换了一套，要联网补下约 410 MB：`mineru-kit models download --tier standard`。
+- 容器方式：解析的容器没有外网，重新构建镜像后先执行一次 `docker compose --profile setup run --rm setup` 下载新模型。
+- 已解析过的书照常续跑，不会重新解析。用旧版本的文档库实测，4.5.0 导出的图片逐字节相同；退回 4.4.6 也能继续用升级后的文档库。
+- 新解析的 PDF 和 4.4.6 的结果不同（换了版面模型）：标题级别、段落分合、截图和表格的划分会有变化，个别相邻段落会并成一段。Word、EPUB 的解析结果逐字节相同。
 
 ## [1.1.2] - 2026-12-16
 

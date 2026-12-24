@@ -10,7 +10,7 @@ from pathlib import Path
 from . import parse, perms
 from .pango import homebrew_libraries
 
-MINERU_VERSION = "4.4.6"  # 已验证的 MinerU 版本，和 docs/dependencies.md 第 2 节一致
+MINERU_VERSION = "4.5.0"  # 已验证的 MinerU 版本，和 docs/dependencies.md 第 2 节一致
 WORKSPACE = ("inbox", "configs", "glossary/common", "work")
 
 
@@ -37,6 +37,18 @@ def mineru_version(mineru, run=subprocess.run):
         return None
     words = (out.stdout + out.stderr).replace(",", " ").split()
     return next((w.lstrip("v") for w in words if w.lstrip("v")[:1].isdigit() and "." in w), None)
+
+
+def models_ready(mineru, models, run=subprocess.run):
+    """MinerU 当前版本要用的模型齐不齐（mineru-kit models verify，不联网）。升级后可能要换一套模型，
+    目录里有旧版本的不算数。命令跑不起来时退回看目录是不是空的。"""
+    if not (models.is_dir() and any(models.iterdir())):
+        return False
+    try:
+        return run([str(Path(mineru).with_stem("mineru-kit")), "models", "verify", "--tier", "standard"],
+                   capture_output=True, text=True, timeout=parse.QUICK, env=parse.mineru_env()).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return True
 
 
 def setup(home, mineru="mineru", log=print, run=subprocess.run, which=shutil.which, mineru_home=None):
@@ -70,10 +82,10 @@ def setup(home, mineru="mineru", log=print, run=subprocess.run, which=shutil.whi
             log(f"MinerU   ✗ 没能锁定为本地模式：{e}")
             todo.append("手动执行 mineru config set parse_server.local.mode managed 和 mineru telemetry disable")
         models = mineru_home / "models"
-        if models.is_dir() and any(models.iterdir()):
+        if models_ready(mineru, models, run):
             log(f"模型文件 MinerU 的模型已在 {models} ✓")
         else:
-            log("模型文件 MinerU 的模型还没下载（约 2 GB）")
+            log("模型文件 MinerU 的模型没下载，或缺当前版本要用的（全新下载约 2 GB，升级只补缺的）")
             todo.append("下载 MinerU 的模型：mineru-kit models download --tier standard（或第一次解析时自动下载）")
 
     try:

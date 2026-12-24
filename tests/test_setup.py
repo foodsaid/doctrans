@@ -12,14 +12,14 @@ from doctrans import parse, setup_env
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def fake_mineru(calls, version="4.4.0", mode="managed"):
+def fake_mineru(calls, version="4.4.0", mode="managed", models_ok=True):
     def run(cmd, timeout=None, **kw):
         calls.append(cmd[1:])
         out = {"--version": f"mineru, version {version}", "status": "running", "get": f"parse_server.local.mode = {mode}"}
         text = next((v for k, v in out.items() if k in cmd), "")
         if cmd[1:3] == ["telemetry", "status"]:
             text = "state: disabled"
-        return subprocess.CompletedProcess(cmd, 0, text, "")
+        return subprocess.CompletedProcess(cmd, int("verify" in cmd and not models_ok), text, "")
     return run
 
 
@@ -44,9 +44,36 @@ def test_setup_locks_mineru_to_local_mode_and_checks_models_without_downloading(
     ok, todo = setup_env.setup(tmp_path / "data", log=lambda m: None, run=fake_mineru(calls),
                                which=lambda _: "/bin/mineru", mineru_home=home)
     assert not any("models download" in t for t in todo)
-    _, todo = setup_env.setup(tmp_path / "data", log=lambda m: None, run=fake_mineru(calls, version="4.5.1"),
+    _, todo = setup_env.setup(tmp_path / "data", log=lambda m: None, run=fake_mineru(calls, models_ok=False),
+                              which=lambda _: "/bin/mineru", mineru_home=home)
+    assert any("models download" in t for t in todo)                           # 目录里只有旧版本的模型：不算齐
+    _, todo = setup_env.setup(tmp_path / "data", log=lambda m: None, run=fake_mineru(calls, version="4.99.1"),
                               which=lambda _: "/bin/mineru", mineru_home=home)
     assert any("--force" in t and setup_env.MINERU_VERSION in t for t in todo)   # 版本不是已验证的：提示换回
+
+
+def test_model_check_runs_the_kit_next_to_mineru(tmp_path):
+    calls = []
+    (tmp_path / "old").mkdir()
+    run = lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", "")
+    assert setup_env.models_ready("mineru", tmp_path, run)
+    assert setup_env.models_ready(str(Path("/opt/bin/mineru.exe")), tmp_path, run)
+    assert calls[0][0] == "mineru-kit" and Path(calls[1][0]) == Path("/opt/bin/mineru-kit.exe")
+
+    def missing(cmd, **kw):
+        raise FileNotFoundError(cmd[0])
+    assert setup_env.models_ready("mineru", tmp_path, missing)                 # 没有 mineru-kit：退回看目录
+    assert not setup_env.models_ready("mineru", tmp_path / "none", missing)
+
+
+def test_install_scripts_take_the_mineru_version_from_the_release_lockfile():
+    """脚本比 Release 新（MinerU 已升级、doctrans 还没发版）时，脚本里写的版本和清单锁的不一样，约束会互相矛盾装不上。"""
+    script = (ROOT / "scripts" / "install.sh").read_text(encoding="utf-8")
+    pattern = re.search(r"sed -n '(s/\^mineru==.*?/p)'", script).group(1)
+    lock = (ROOT / "requirements-mineru.txt").read_text(encoding="utf-8")
+    assert re.findall(r"^mineru==([0-9.]*)", lock, re.M) == [setup_env.MINERU_VERSION]
+    assert pattern == r"s/^mineru==\([0-9.]*\).*/\1/p"
+    assert "'^mineru==([0-9.]+)'" in (ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8-sig")
 
 
 def test_install_scripts_pin_the_verified_mineru_and_the_released_version():

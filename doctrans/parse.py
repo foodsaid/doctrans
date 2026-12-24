@@ -148,7 +148,7 @@ def parse_pdf(cfg, pages, log=None):
             except ParseFailed:
                 copy.unlink(missing_ok=True)
                 raise
-    return "\n\n".join(parts)
+    return drop_image_numbers("\n\n".join(parts))
 
 
 def export_pdf_images(cfg, md, on_progress=None, skipped=None):
@@ -251,6 +251,18 @@ class Reader:
         if output:
             return _run([self.cfg.mineru, "read", locator, "-f", "image", "-o", output], READ_TIMEOUT)
         return _run([self.cfg.mineru, "read", locator, "--no-marker"], QUICK)
+
+
+# MinerU 4.5 给 PDF 段落里的小图编号：正文里插一个指向图注的链接 [\\[IMG-1\\]](#mineru-inline-p5-img-1)，图上方多一段 [IMG-1]
+IMAGE_LINK = re.compile(r"\[\\?\[IMG-\d+\\?\]\]\(#mineru-inline-p\d+-img-\d+\)")
+IMAGE_LABEL = re.compile(r"^\\?\[IMG-\d+\\?\]\n+(?=!\[[^\]\n]*\]\(doc:)", re.M)
+
+
+def drop_image_numbers(md):
+    """去掉 MinerU 加的小图编号：原书里没有，会被当成正文翻译，多出来的那一段还会让公式按块号对不上。
+    没有编号链接时一个字不动（正文里自己写的 [IMG-1] 不算）。"""
+    md, found = IMAGE_LINK.subn("", md)
+    return IMAGE_LABEL.sub("", md) if found else md
 
 
 PAGE = re.compile(r"^(<!-- page (\d+) of \d+ -->)$", re.M)
