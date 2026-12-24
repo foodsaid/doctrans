@@ -82,7 +82,7 @@ echo "mineru==4.4.6" | uv pip compile - --python-version 3.12 --python-platform 
 |---|---|---|
 | Dependabot 安全更新 | 依赖出现已知漏洞时自动开修复 PR | 漏洞公布后 |
 | Dependabot 版本更新 | Python 依赖和 GitHub Actions 有新版本时开 PR（同类合并成一个） | 每周 |
-| CI `audit` 任务 | 用 pip-audit 按锁定清单查已知漏洞 | 每次推送 + 每周 |
+| CI `audit` 任务 | 用 pip-audit 按锁定清单查已知漏洞。确认不受影响、又没有修复版本的，写明理由登记在 `scripts/audit_deps.py` 里豁免；有了修复版本豁免自动失效 | 每次推送 + 每周 |
 | CI `latest-deps` 任务 | 不用锁定清单、装最新版跑测试，提前发现即将到来的不兼容 | 每周 |
 | CI `mineru-audit` 任务 | 按本文件第 2 节的已验证版本解析 MinerU 的全部依赖，连同本机安装用的 `requirements-mineru.txt` 和容器用的 `docker/requirements-mineru.txt`，用 pip-audit 查已知漏洞（不作门禁，失败时评估是否升级 MinerU） | 每周 |
 | CI `Container` 工作流 | 构建镜像，确认排版和 MinerU 可用、doctrans 容器连不上公网只连得上 Ollama | 改了容器相关文件时 + 每周 |
