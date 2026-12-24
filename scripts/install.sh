@@ -13,7 +13,7 @@
 #   DOCTRANS_REQUIRE_ATTESTATION=1（没法校验来源证明时停下，不跳过）。
 set -eu
 
-VERSION="${DOCTRANS_VERSION:-1.1.2}"
+VERSION="${DOCTRANS_VERSION:-1.1.3}"
 MINERU_VERSION="4.5.0"
 REPO="foodsaid/doctrans"
 RELEASE="https://github.com/$REPO/releases/download/v$VERSION"

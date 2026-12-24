@@ -14,7 +14,7 @@
 param([switch]$Yes)
 $ErrorActionPreference = "Stop"
 
-$Version = if ($env:DOCTRANS_VERSION) { $env:DOCTRANS_VERSION } else { "1.1.2" }
+$Version = if ($env:DOCTRANS_VERSION) { $env:DOCTRANS_VERSION } else { "1.1.3" }
 $MineruVersion = "4.5.0"
 $Repo = "foodsaid/doctrans"
 $Release = "https://github.com/$Repo/releases/download/v$Version"

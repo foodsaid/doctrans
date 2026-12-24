@@ -5,6 +5,7 @@
 """
 import html
 import re
+import unicodedata
 
 SYMBOLS = {
     "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε", "zeta": "ζ",
@@ -15,7 +16,7 @@ SYMBOLS = {
     "cdot": "·", "times": "×", "div": "÷", "pm": "±", "mp": "∓", "leq": "≤", "le": "≤", "geq": "≥", "ge": "≥",
     "neq": "≠", "ne": "≠", "approx": "≈", "equiv": "≡", "sim": "∼", "simeq": "≃", "propto": "∝", "infty": "∞",
     "partial": "∂", "nabla": "∇", "sum": "∑", "prod": "∏", "int": "∫", "oint": "∮", "rightarrow": "→",
-    "to": "→", "leftarrow": "←", "Rightarrow": "⇒", "leftrightarrow": "↔", "circ": "°", "degree": "°",
+    "to": "→", "leftarrow": "←", "Rightarrow": "⇒", "leftrightarrow": "↔", "circ": "∘", "degree": "°",
     "prime": "′", "ldots": "…", "cdots": "⋯", "dots": "…", "in": "∈", "notin": "∉", "subset": "⊂",
     "cup": "∪", "cap": "∩", "forall": "∀", "exists": "∃", "angle": "∠", "perp": "⊥", "parallel": "∥",
     "subseteq": "⊆", "supseteq": "⊇", "supset": "⊃", "emptyset": "∅", "varnothing": "∅", "setminus": "∖",
@@ -23,17 +24,26 @@ SYMBOLS = {
     "ast": "∗", "star": "⋆", "oplus": "⊕", "otimes": "⊗", "langle": "⟨", "rangle": "⟩", "hbar": "ℏ", "ell": "ℓ",
     "leftrightarrows": "⇄", "mapsto": "↦", "uparrow": "↑", "downarrow": "↓", "Leftrightarrow": "⇔",
     "lfloor": "⌊", "rfloor": "⌋", "lceil": "⌈", "rceil": "⌉", "vert": "|", "Vert": "‖", "|": "‖", "colon": ":",
-    "%": "%", "$": "$", "{": "{", "}": "}", "_": "_", "&": "&", ",": " ", ";": " ", "quad": " ", "qquad": " ",
+    "square": "□", "Box": "□", "blacksquare": "■", "triangleleft": "◁", "triangleright": "▷", "trianglelefteq": "⊴",
+    "trianglerighteq": "⊵", "prec": "≺", "succ": "≻", "preceq": "⪯", "succeq": "⪰", "hookrightarrow": "↪",
+    "twoheadrightarrow": "↠", "longrightarrow": "⟶", "nmid": "∤", "subsetneq": "⊊", "cong": "≅", "bigvee": "⋁",
+    "bigwedge": "⋀", "bigcup": "⋃", "bigcap": "⋂", "bigoplus": "⨁", "bigotimes": "⨂", "aleph": "ℵ", "bmod": "mod",
+    "mod": "mod", "%": "%", "$": "$", "{": "{", "}": "}", "_": "_", "&": "&", ",": " ", ";": " ", "quad": " ", "qquad": " ",
 }
 # 运算符和关系符：两边留空格（2 × 3、E ⊆ V）
 BINARY = {"cdot", "times", "div", "pm", "mp", "leq", "le", "geq", "ge", "neq", "ne", "approx", "equiv", "sim", "simeq",
           "propto", "rightarrow", "to", "leftarrow", "Rightarrow", "leftrightarrow", "Leftrightarrow", "mapsto", "in",
           "notin", "subset", "subseteq", "supset", "supseteq", "cup", "cap", "setminus", "wedge", "land", "vee", "lor",
-          "ll", "gg", "oplus", "otimes", "perp", "parallel", "mid"}
+          "ll", "gg", "oplus", "otimes", "perp", "parallel", "mid", "circ", "triangleleft", "triangleright", "trianglelefteq",
+          "trianglerighteq", "prec", "succ", "preceq", "succeq", "hookrightarrow", "twoheadrightarrow", "longrightarrow",
+          "nmid", "subsetneq", "cong", "bmod", "mod"}
 FUNCTIONS = {"sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh",
-             "log", "ln", "exp", "lim", "max", "min", "det", "sup", "inf"}
+             "log", "ln", "exp", "lim", "max", "min", "det", "sup", "inf", "deg", "dim", "ker", "gcd", "hom", "arg", "Pr"}
 STYLES = {"mathrm", "mathbf", "mathit", "mathsf", "mathtt", "boldsymbol", "bm", "text", "textrm", "textbf",
-          "operatorname", "mathcal", "mathbb", "vec", "hat", "bar", "overline", "tilde", "dot", "ddot"}
+          "operatorname", "mathcal", "mathbb", "mathfrak", "mathscr"}
+# 字母上的记号：上横线用样式画（组合字符在不少字体里会偏到旁边），其余用组合字符。丢掉会改变意思（F 的代数闭包 F̅ 和 F 不是一回事）
+ACCENTS = {"overline": "", "bar": "", "hat": "\u0302", "widehat": "\u0302", "tilde": "\u0303",
+           "widetilde": "\u0303", "vec": "\u20d7", "dot": "\u0307", "ddot": "\u0308"}
 # 前后不能紧挨英文字母或数字（中文可以：译文里「坐标$(r,\theta)$」常不留空格）
 INLINE = re.compile(r"(?<![\\$A-Za-z0-9])\$(?![\s$])([^$\n]{1,300}?)(?<![\s\\])\$(?![A-Za-z0-9$])")
 CODE = re.compile(r"(```.*?```|`[^`\n]+`)", re.S)
@@ -59,6 +69,15 @@ def _group(tex, i):
     return tex[i], i + 1
 
 
+def _accent(name, text):
+    """text 是转换好的 HTML。上横线盖住全部；别的记号加在一个字上，有几个字时用括号括起来。"""
+    if name in ("overline", "bar"):
+        return f'<span class="over">{text.strip()}</span>'
+    if len(re.sub(r"<[^>]+>", "", text)) > 1:
+        return f"({text}){ACCENTS[name]}"
+    return unicodedata.normalize("NFC", text + ACCENTS[name])
+
+
 def _convert(tex):
     out, i = [], 0
     while i < len(tex):
@@ -75,6 +94,17 @@ def _convert(tex):
             elif name == "sqrt":
                 a, i = _group(tex, i)
                 out.append(f"√({_convert(a)})")
+            elif name in ACCENTS:
+                a, i = _group(tex, i)
+                out.append(_accent(name, _convert(a)))
+            elif name == "binom":
+                a, i = _group(tex, i)
+                b, i = _group(tex, i)
+                out.append(f"C({_convert(a)}, {_convert(b)})")
+            elif name == "not":  # 否定：和下一个符号合成一个字（≺ → ⊀），合不成时斜线叠在上面
+                a, i = _group(tex, i)
+                negated = unicodedata.normalize("NFC", html.unescape(_convert(a)).strip() + "\u0338")
+                out.append(f" {html.escape(negated)} ")
             elif name in STYLES:
                 a, i = _group(tex, i)
                 out.append(_convert(a))
@@ -90,7 +120,7 @@ def _convert(tex):
         elif c in "_^":
             a, i = _group(tex, i + 1)
             tag = "sub" if c == "_" else "sup"
-            out.append(f"<{tag}>{_convert(a)}</{tag}>")
+            out.append("°" if tag == "sup" and a.strip() == r"\circ" else f"<{tag}>{_convert(a)}</{tag}>")
         elif c in "{}":
             i += 1
         elif c == "~":

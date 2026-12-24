@@ -16,6 +16,14 @@ def test_inline_formulas_become_html_but_code_and_prices_do_not():
     assert to_html(r"a _ {\theta} = \frac {1}{r} (r ^ {2})") == "a<sub>θ</sub> = 1/r (r<sup>2</sup>)"
     assert to_html(r"\sqrt{x^2 + y^2} \leq \mathbf{V}_{1} \cos \gamma") == "√(x<sup>2</sup> + y<sup>2</sup>) ≤ V<sub>1</sub> cos γ"
     assert to_html(r"\frac{a+b}{c}") == "(a+b)/c"
+    assert to_html(r"H \triangleleft G") == "H ◁ G" and to_html(r"\square") == "□"
+    assert to_html(r"F \hookrightarrow \overline{F}") == 'F ↪ <span class="over">F</span>'
+    assert '<span class="over">ab<sub>1</sub></span>' in render.to_html(r"设 $\overline{ab_1}$ 为")        # 排版白名单放行
+    assert "class" not in render.sanitize('<span class="other">x</span>')
+    assert to_html(r"\widehat{\alpha}_{k}") == "α\u0302<sub>k</sub>"
+    assert to_html(r"\tau \circ t") == "τ ∘ t" and to_html(r"90^{\circ}") == "90°"
+    assert to_html(r"s \not\prec S") == "s ⊀ S" and to_html(r"\binom{p}{k}") == "C(p, k)"
+    assert to_html(r"a \equiv b \bmod n") == "a ≡ b mod n" and to_html(r"\deg(f)") == "deg(f)"
     assert inline_math("坐标$(r,\\theta)$与 $F_x$。") == "坐标<var>(r,θ)</var>与 <var>F<sub>x</sub></var>。"   # 中文紧挨着也认
     for text in ["costs $5 and $10", "`echo $HOME$x`", "```\nA=$a_b$\n```", "$$x$$"]:
         assert inline_math(text) == text, text                                           # 价格、代码、行间公式不动

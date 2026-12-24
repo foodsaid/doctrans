@@ -102,3 +102,51 @@ def test_parse_pdf_reports_the_original_error_when_repair_does_not_help(tmp_path
     with pytest.raises(parse.ParseFailed, match="something else"):
         parse.parse_pdf(cfg, "1")
     assert not (cfg.output / "source_repaired.pdf").exists()                            # 失败时不留副本
+
+
+def test_long_ranges_are_split_at_chapters():
+    assert parse.split_range("12-75", {40}) == ["12-75"]                                # 不长：不切
+    assert parse.split_range("12-180", {12, 33, 50, 70, 150}) == ["12-69", "70-133", "134-180"]
+    assert parse.split_range("1-65", set()) == ["1-64", "65"]
+
+
+def test_long_books_are_parsed_in_parts_but_old_results_are_reused(tmp_path, monkeypatch):
+    doc = fitz.open()
+    for _ in range(100):
+        doc.new_page()
+    doc.set_toc([[1, "Chapter 1", 1], [1, "Chapter 2", 41]])
+    doc.save(tmp_path / "long.pdf")
+    calls = []
+    cfg = cfg_for(tmp_path, tmp_path / "long.pdf")
+    cfg.output.mkdir()
+    monkeypatch.setattr(parse.subprocess, "run", picky_mineru(calls, cfg.output / "source_repaired.pdf"))
+    assert parse.parse_pdf(cfg, "1-100") == "pages 1-40\n\npages 41-100"
+    parse.parse_pdf(cfg, "1-100", prepare=lambda: pytest.fail("都有缓存时不该动模型"))
+    assert len(calls) == 2                                                               # 每段各有缓存
+    (cfg.output / "source_1-100.md").write_text("以前整段解析的", encoding="utf-8")
+    assert parse.parse_pdf(cfg, "1-100") == "以前整段解析的" and len(calls) == 2
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+def test_timeout_is_retried_with_the_original_file(tmp_path, monkeypatch, failures):
+    doc = fitz.open()
+    doc.new_page()
+    doc.save(tmp_path / "good.pdf")
+    calls, logs = [], []
+    cfg = cfg_for(tmp_path, tmp_path / "good.pdf")
+    cfg.output.mkdir()
+    works = picky_mineru(calls, cfg.output / "source_repaired.pdf")
+
+    def run(cmd, **kwargs):
+        if cmd[1] == "parse" and len(calls) < failures:
+            calls.append(Path(cmd[2]).name)
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="Error: Task execution timed out")
+        return works(cmd, **kwargs)
+
+    monkeypatch.setattr(parse.subprocess, "run", run)
+    if failures == 1:
+        assert parse.parse_pdf(cfg, "1", log=logs.append) == "pages 1"
+    else:
+        with pytest.raises(parse.ParseFailed, match="两次都没解析完"):
+            parse.parse_pdf(cfg, "1", log=logs.append)
+    assert calls == ["good.pdf"] * 2 and "上限" in logs[0] and "PyMuPDF" not in logs[0]   # 不是文件的问题，不换副本

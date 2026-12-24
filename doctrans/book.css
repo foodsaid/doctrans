@@ -35,3 +35,4 @@ nav.toc .l2 { margin-left: 16pt; font-size: 9pt; }
 pre { font-family: Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace, DocFont; font-size: 7.5pt; line-height: 1.4;
       white-space: pre-wrap; overflow-wrap: anywhere; background: #f6f6f6; border-left: 2px solid #ccc; padding: 4pt 6pt; margin: 4pt 0 8pt; }
 pre code { font-family: inherit; }
+span.over { text-decoration: overline; }  /* 公式的上横线 */

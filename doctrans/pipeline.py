@@ -16,6 +16,9 @@ from .structure import (chapter_pattern, chapter_test, front_matter, listify, mi
 from .translate import balance_tags, drop_frame_underline, load_glossary, translate
 
 
+PARSE_LOG_EVERY = 60  # 秒
+
+
 @contextlib.contextmanager
 def make_logger(cfg):
     with open(cfg.output / "run.log", "a", encoding="utf-8") as log_file:
@@ -59,6 +62,20 @@ def _run(cfg, log, offline, status):
             log(f"[{cfg.name}] {len(skipped)} 张图片 MinerU 无法导出，已略过（见 qa/preflight.md）")
         return md
 
+    logged = time.monotonic()
+
+    def parse_progress(done, total, note):
+        """状态文件随时更新；日志最多一分钟写一行，几分钟就解析完的书不刷屏。"""
+        nonlocal logged
+        status.update(done=done, total=total)
+        if time.monotonic() - logged >= PARSE_LOG_EVERY:
+            logged = time.monotonic()
+            log(f"解析 {done}/{total} 页" + (f"（{note}）" if note else ""))
+
+    def free_vram():
+        if llm.release(cfg.llm_url, cfg.model, cfg.allow_remote, llm.api_key(cfg.api_key_env)):
+            log(f"解析前先让 Ollama 释放 {cfg.model}，把显存留给 MinerU")
+
     book = document = outline = None
     native = cfg.is_epub or cfg.is_docx  # 按原标题层级排版的格式（没有版面）
     if cfg.is_epub:
@@ -86,7 +103,7 @@ def _run(cfg, log, offline, status):
         cover, pages = figures.cover(doc, pages, cfg.output)
         status.stage("解析")
         log(f"[{cfg.name}] 解析 {pages}")
-        md = export_with_progress(parse_pdf(cfg, pages, log), export_pdf_images) if pages else ""
+        md = export_with_progress(parse_pdf(cfg, pages, log, parse_progress, free_vram), export_pdf_images) if pages else ""
         outline = doc.get_toc() if cfg.headings == "bookmarks" else None
         if cfg.headings == "contents":  # 没有书签：用印刷目录定标题层级
             outline, md = printed_contents(md)
@@ -132,7 +149,7 @@ def _run(cfg, log, offline, status):
     for i, (src, cn) in enumerate(zip(blocks, zh)):
         if re.match(r"^#+ \[.{1,3}\]$", src):
             continue
-        nxt = re.match(r"图 (\d+\.\d+)", zh[i + 1]) if i + 1 < len(zh) else None
+        nxt = re.match(rf"图 ({figures.NUMBER})", zh[i + 1]) if i + 1 < len(zh) else None
         if doc is not None and src.lstrip().startswith("<table") and nxt:
             fig = figures.screenshot_for_caption(doc, captions, cfg.figure_word, nxt.group(1), cfg.output)
             if fig:

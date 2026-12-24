@@ -407,6 +407,24 @@ def test_captions_without_colon_are_found_but_text_references_are_not():
     assert found[0][1].y0 > 250                                            # 定位到图注行，不是正文里的引用
 
 
+def test_captions_numbered_by_section(tmp_path):
+    """按小节编号的书：「Figure 2.2.1」单独一行，或后面是破折号和标题。"""
+    from doctrans import figures, preflight
+    doc = fitz.open()
+    for n in range(1, 13):
+        page = doc.new_page()
+        page.insert_text((72, 100), f"Figures 2.{n}.1–2.{n}.3 show this, and Figure 2.{n}.1 is the first.")
+        page.insert_text((72, 300), f"Figure 2.{n}.1" + (": Demo" if n % 2 else ""))
+    page.insert_text((72, 400), "Figure 3.1.1\u2013Demo Lattice", fontname="china-s")
+    page.insert_text((72, 500), "Figure 3.1.1\u20133.1.4 show the rest.", fontname="china-s")
+    assert [n for n, _ in figures.caption_lines(page, "Figure")] == ["2.12.1", "3.1.1"]
+    cfg = config.Config(input=tmp_path / "x.pdf", output=tmp_path, figure_word="Figure")
+    issues = preflight.check(cfg, doc, [f"Figure 2.{n}.1 Demo" for n in range(1, 13)])
+    assert "图注格式没认出来" not in {name for _, name, *_ in issues}
+    assert "cap" in to_html("图 2.2.1") and "cap" in to_html("图 6.2.1–示例")
+    assert "cap" not in to_html("图 2.2.1 说明了这一点。\n\n图 2.1–2.3 如下。")
+
+
 def test_preflight_flags_structure_problems_before_translation(tmp_path):
     from doctrans import preflight
     doc = fitz.open()

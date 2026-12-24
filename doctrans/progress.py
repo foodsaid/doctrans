@@ -2,7 +2,7 @@
 
 字段：
 - stage：解析 / 导出图片 / 体检 / 翻译 / 排版 / 质检 / 完成 / 失败
-- done、total：当前阶段的进度（翻译阶段是批次数），没有时为 null
+- done、total：当前阶段的进度（解析 PDF 时是页数，翻译时是批次数），没有时为 null
 - started：本次运行开始时间；updated：最近一次有进展的时间；heartbeat：进程最近一次报到的时间（每 30 秒）
 - pid、error（失败时）
 判断卡死：heartbeat 停了 → 进程不在了或被挂起（电脑睡眠）；heartbeat 正常但 updated 很久没变 → 卡在某一步。

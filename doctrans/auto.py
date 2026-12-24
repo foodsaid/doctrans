@@ -240,6 +240,9 @@ def start(args, foreground=False):
     print(f"共 {len(pdfs)} 本，按顺序处理：")
     for k, pdf in enumerate(pdfs, 1):
         print(f"  {k}. {pdf.name}{'' if find_config(pdf) else '（新书：自动生成配置和术语表）'}")
+    new = next((pdf for pdf in pdfs if not find_config(pdf)), None)
+    if new:
+        print(f"  想先看样例：dt stop 停下，再执行 dt trial \"{new.name}\"，只译约 20 页")
     logs = home() / "logs"
     logs.mkdir(parents=True, exist_ok=True)
     log_path = logs / time.strftime("dt-%Y%m%d-%H%M%S.log")
