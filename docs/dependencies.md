@@ -34,7 +34,7 @@ PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上�
 | 工具 | 用途 | 已验证版本 | doctrans 用到的接口 |
 |---|---|---|---|
 | MinerU | 本地解析 PDF、EPUB 和 Word | 4.1.3、4.2.2、4.3.0、4.4.0、4.4.4、4.4.6、4.5.0 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 和 Word 不带 `--pages`，`--tier flash`）、`read`；内部接口 `ContentReadService.read_locator`（`doctrans/mineru_reader.py`，用 MinerU 自己的 Python 运行，导出图片用；升级 MinerU 后核对，接口变了会退回逐块执行 `read`，结果相同但慢十几倍） |
-| Ollama | 本地运行翻译模型（容器方式用镜像 `ollama/ollama:0.40.23`，按 digest 钉死） | 0.40.21、0.40.22 | OpenAI 兼容接口 `/v1/chat/completions`，参数 `reasoning_effort: "none"` |
+| Ollama | 本地运行翻译模型（容器方式用镜像 `ollama/ollama:0.40.24`，按 digest 钉死） | 0.40.21、0.40.22 | OpenAI 兼容接口 `/v1/chat/completions`，参数 `reasoning_effort: "none"` |
 | 翻译模型 | 翻译 | qwen4（默认）、qwen3.8:27b、gemma4:12b | 能按要求输出 JSON 数组即可 |
 | 系统库 Pango | WeasyPrint 的排版引擎 | 发行版自带 | — |
 | 中文字体 | 排版 | 微软雅黑 / Noto Sans CJK / 苹方 | 常规体 + 粗体 |
@@ -82,7 +82,7 @@ echo "mineru==4.5.0" | uv pip compile - --python-version 3.12 --python-platform 
 |---|---|---|
 | Dependabot 安全更新 | 依赖出现已知漏洞时自动开修复 PR | 漏洞公布后 |
 | Dependabot 版本更新 | Python 依赖和 GitHub Actions 有新版本时开 PR（同类合并成一个） | 每周 |
-| CI `audit` 任务 | 用 pip-audit 按锁定清单查已知漏洞 | 每次推送 + 每周 |
+| CI `audit` 任务 | 用 pip-audit 按锁定清单查已知漏洞。确认不受影响、又没有修复版本的，写明理由登记在 `scripts/audit_deps.py` 里豁免；有了修复版本豁免自动失效 | 每次推送 + 每周 |
 | CI `latest-deps` 任务 | 不用锁定清单、装最新版跑测试，提前发现即将到来的不兼容 | 每周 |
 | CI `mineru-audit` 任务 | 按本文件第 2 节的已验证版本解析 MinerU 的全部依赖，连同本机安装用的 `requirements-mineru.txt` 和容器用的 `docker/requirements-mineru.txt`，用 pip-audit 查已知漏洞（不作门禁，失败时评估是否升级 MinerU） | 每周 |
 | CI `Container` 工作流 | 构建镜像，确认排版和 MinerU 可用、doctrans 容器连不上公网只连得上 Ollama | 改了容器相关文件时 + 每周 |

@@ -29,9 +29,13 @@
 ### 依赖
 
 - MinerU 的已验证版本升到 4.5.0（安装脚本、`dt setup`、两份锁定清单、文档）。基础包不再依赖 gradio，锁定清单少了十几个包，有漏洞的 `orjson` 也不再需要单独排除；Windows 上的 `onnxruntime-directml` 换成 `onnxruntime-windowsml`。
-- 容器方式的 Ollama 镜像升到 `ollama/ollama:0.40.23`（按 digest 钉死）。
+- 容器方式的 Ollama 镜像升到 `ollama/ollama:0.40.24`（按 digest 钉死）。
 - 开发依赖 ruff 升到 0.17.8。
 - Dependabot 不再单独升级 `requirements-mineru.txt` 里的包：这份清单只随 MinerU 升级整套重新生成，单独升会超出 MinerU 允许的版本范围。
+
+### 安全
+
+- CI 的漏洞检查暂时豁免 Pillow 的 CVE-2026-137940：还没有修复版本，只影响 ImageMath 的整数除法和取模，doctrans、MinerU 和它们的依赖都不调用。漏洞库登记了修复版本后豁免自动失效，检查重新失败，提醒升级。其他漏洞照常拦下。
 
 ### 升级须知
 
