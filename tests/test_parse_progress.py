@@ -34,22 +34,22 @@ def test_pages_are_counted_from_ranges():
 def test_window_and_formula_counts_become_pages(tmp_path):
     write = watcher(tmp_path, window(4, 193, 256) + blocks(5, 10))                # 上一本书留下的：不算
     assert write("\rLayout Predict: 100%|███| 64/64 [00:09<00:00,  7.06it/s]") == []
-    assert write(window(1, 1, 64)) == [(0, "第 1/5 段")]
-    assert write(blocks(1138, 1138) + "\n" + window(2, 65, 128))[1:] == [(64, "第 2/5 段")]
-    assert write(blocks(1, 1126) + blocks(563, 1126))[2:] == [(96, "第 2/5 段，公式和表格 563/1126")]
+    assert write(window(1, 1, 64)) == [(0, "第 1/5 批")]
+    assert write(blocks(1138, 1138) + "\n" + window(2, 65, 128))[1:] == [(64, "第 2/5 批")]
+    assert write(blocks(1, 1126) + blocks(563, 1126))[2:] == [(96, "第 2/5 批，公式和表格 563/1126")]
     assert len(write("\rOCR-det: 100%|███| 843/843 [00:13<00:00]")) == 3          # 没有新的识别进度：不重复报
 
 
 def test_a_line_cut_in_half_is_read_next_time(tmp_path):
     write, line = watcher(tmp_path), window(2, 65, 128)
     assert write(line[:-30]) == []
-    assert write(line[-30:]) == [(64, "第 2/5 段")]
+    assert write(line[-30:]) == [(64, "第 2/5 批")]
 
 
 def test_other_jobs_and_new_or_missing_logs(tmp_path):
     write = watcher(tmp_path, "x" * 5000)
     assert write(window(1, 1, 64, pages=280) + blocks(1, 2)) == []                # 别的程序在解析另一份文档
-    assert write(window(3, 129, 192), mode="w") == [(128, "第 3/5 段")]            # 日志换了新文件
+    assert write(window(3, 129, 192), mode="w") == [(128, "第 3/5 批")]            # 日志换了新文件
     seen = []
     parse_progress.Watch(3, seen.append, tmp_path / "none").check()
     assert seen == []
@@ -78,4 +78,4 @@ def test_parse_reports_pages_across_ranges_and_skips_cached_ones(tmp_path, monke
     (tmp_path / "source_2-7.md").write_text("有缓存的", encoding="utf-8")
     cfg = type("Cfg", (), {"output": tmp_path, "mineru": "mineru", "input": "x.pdf"})()
     assert parse.parse_pdf(cfg, "2-7,12-21", on_progress=lambda *a: seen.append(a)) == "有缓存的\n\n新解析的"
-    assert seen == [(11, 16, "第 1/1 段，公式和表格 5/10")]
+    assert seen == [(11, 16, "公式和表格 5/10")]

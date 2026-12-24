@@ -14,6 +14,8 @@ import pymupdf as fitz
 from . import epub, metafile, office, parse_progress, sysinfo
 
 PARSE_WAIT = 14400  # 秒：单个页范围的解析最多等这么久
+PART_PAGES = 64     # 长书分段解析，每段最多这么多页（MinerU 自己也按 64 页一批处理）
+TIMED_OUT = "timed out"  # MinerU 单个任务最多跑 1 小时，超过就中止，这次解析的全部作废
 IMAGE = re.compile(r"^!\[[^\]]*\]\((doc:[^)]+)\)$")
 INLINE_IMAGE = re.compile(r"!\[[^\]]*\]\((doc:[^)]+)\)")
 ICON_HEIGHT = 64  # 像素：句子里的图不超过这个高度才算图标、按钮
@@ -114,6 +116,27 @@ def _parse(cfg, md_path, what, options, source=None):
     return md_path.read_text(encoding="utf-8")
 
 
+def split_range(rng, chapters):
+    """长的页码范围切成几段，每段单独解析、单独缓存：MinerU 单个任务最多跑 1 小时，公式多的书、慢的机器会超时；
+    中途断了也只重做那一段。尽量在章的第一页（chapters）切，段落不会被切断；没有合适的章才在满 PART_PAGES 页处切。"""
+    first, last = (int(n) for n in (rng.split("-") * 2)[:2])
+    parts = []
+    while last - first + 1 > PART_PAGES:
+        cut = max((p for p in chapters if first + PART_PAGES // 2 <= p <= first + PART_PAGES), default=first + PART_PAGES)
+        parts.append(f"{first}-{cut - 1}")
+        first = cut
+    return [*parts, f"{first}-{last}" if last > first else str(first)]
+
+
+def chapter_pages(pdf):
+    """书签里各章的起始页。读不了时返回空：照页数切。"""
+    try:
+        with fitz.open(pdf) as doc:
+            return {page for level, _, page in doc.get_toc() if level == 1}
+    except (RuntimeError, ValueError):
+        return set()
+
+
 def repaired_pdf(src, dst):
     """用 PyMuPDF 整份重存一份：它能容忍的结构错误（如字典里重复的键、坏掉的交叉引用表）写出来就规整了。
     页数和页序不变。PyMuPDF 也打不开时返回 None。"""
@@ -126,11 +149,12 @@ def repaired_pdf(src, dst):
     return dst
 
 
-def parse_pdf(cfg, pages, log=None, on_progress=None):
+def parse_pdf(cfg, pages, log=None, on_progress=None, prepare=None):
     """pages 可写多个范围（如 2-4,6,19-1034），每个范围单独解析并缓存，追加范围时不必重解析已有部分。
+    长的范围再切成几段（见 split_range）；以前整段解析过的，照旧用它的缓存。
     MinerU 读不了原 PDF（多半是文件结构不规范）时，用 PyMuPDF 重存的副本再试一次，原文件不动。
     副本要留到图片导出完（MinerU 导出图片时还要读它），由 export_pdf_images 删掉。
-    on_progress(已完成页数, 总页数, 说明) 可报告解析进度。"""
+    on_progress(已完成页数, 总页数, 说明) 可报告解析进度；prepare() 在真的要解析时先调用一次（都有缓存就不调用）。"""
     copy, source, parts = cfg.output / REPAIRED, None, []
     total, before = parse_progress.page_count(pages), 0
 
@@ -140,11 +164,32 @@ def parse_pdf(cfg, pages, log=None, on_progress=None):
         with parse_progress.Watch(parse_progress.page_count(rng), lambda done, note: on_progress(before + done, total, note)):
             return _parse(cfg, md_path, rng, options, source)
 
+    ranges, chapters = [], None
     for rng in pages.split(","):
+        if (cfg.output / f"source_{rng}.md").exists() or parse_progress.page_count(rng) <= PART_PAGES:
+            ranges.append(rng)
+        else:
+            chapters = chapter_pages(cfg.input) if chapters is None else chapters
+            ranges += split_range(rng, chapters)
+
+    if prepare and any(not (cfg.output / f"source_{rng}.md").exists() for rng in ranges):
+        prepare()
+    for rng in ranges:
         md_path, options = cfg.output / f"source_{rng}.md", ["--pages", rng, "--tier", "standard"]
         try:
             parts.append(parse(rng, md_path, options))
         except ParseFailed as e:
+            if TIMED_OUT in str(e):  # 不是文件的问题。MinerU 中止后会重启解析服务，常常就恢复正常速度了：再试一次
+                if log:
+                    log(f"[{cfg.name}] 第 {rng} 页解析超过 MinerU 的 1 小时上限，被它中止，再试一次")
+                try:
+                    parts.append(parse(rng, md_path, options))
+                except ParseFailed as again:
+                    copy.unlink(missing_ok=True)
+                    raise ParseFailed(f"{again}\n第 {rng} 页两次都没解析完。前面解析好的页已保存，重跑会接着做；"
+                                      "先看显存是不是被别的程序占着，再执行 mineru server stop 后重跑") from again
+                before += parse_progress.page_count(rng)
+                continue
             if source is not None or not repaired_pdf(cfg.input, copy):
                 copy.unlink(missing_ok=True)
                 raise

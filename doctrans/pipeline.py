@@ -70,7 +70,11 @@ def _run(cfg, log, offline, status):
         status.update(done=done, total=total)
         if time.monotonic() - logged >= PARSE_LOG_EVERY:
             logged = time.monotonic()
-            log(f"解析 {done}/{total} 页（{note}）")
+            log(f"解析 {done}/{total} 页" + (f"（{note}）" if note else ""))
+
+    def free_vram():
+        if llm.release(cfg.llm_url, cfg.model, cfg.allow_remote, llm.api_key(cfg.api_key_env)):
+            log(f"解析前先让 Ollama 释放 {cfg.model}，把显存留给 MinerU")
 
     book = document = outline = None
     native = cfg.is_epub or cfg.is_docx  # 按原标题层级排版的格式（没有版面）
@@ -99,7 +103,7 @@ def _run(cfg, log, offline, status):
         cover, pages = figures.cover(doc, pages, cfg.output)
         status.stage("解析")
         log(f"[{cfg.name}] 解析 {pages}")
-        md = export_with_progress(parse_pdf(cfg, pages, log, parse_progress), export_pdf_images) if pages else ""
+        md = export_with_progress(parse_pdf(cfg, pages, log, parse_progress, free_vram), export_pdf_images) if pages else ""
         outline = doc.get_toc() if cfg.headings == "bookmarks" else None
         if cfg.headings == "contents":  # 没有书签：用印刷目录定标题层级
             outline, md = printed_contents(md)
@@ -145,7 +149,7 @@ def _run(cfg, log, offline, status):
     for i, (src, cn) in enumerate(zip(blocks, zh)):
         if re.match(r"^#+ \[.{1,3}\]$", src):
             continue
-        nxt = re.match(r"图 (\d+\.\d+)", zh[i + 1]) if i + 1 < len(zh) else None
+        nxt = re.match(rf"图 ({figures.NUMBER})", zh[i + 1]) if i + 1 < len(zh) else None
         if doc is not None and src.lstrip().startswith("<table") and nxt:
             fig = figures.screenshot_for_caption(doc, captions, cfg.figure_word, nxt.group(1), cfg.output)
             if fig:

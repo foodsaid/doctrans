@@ -6,6 +6,7 @@ from pathlib import Path
 import pymupdf as fitz
 
 MINERU_DPI = 200
+NUMBER = r"\d+(?:\.\d+)+"  # 图号：「6.44」，按小节编号的书是「2.2.1」
 
 
 def fig_tag(path, width):
@@ -88,8 +89,9 @@ def scaled_html(md, out_dir, max_width):
 
 
 def caption_lines(page, figure_word):
-    """页上的图注行 [(图号, 行框)]：「Abbildung 6.44:」或「Figure 8.21␣␣标题」（图号后是冒号或两个以上空格；单个空格的是正文引用）。"""
-    pattern = re.compile(rf"^{re.escape(figure_word)} (\d+\.\d+)(?::|\s{{2,}}|$)")
+    """页上的图注行 [(图号, 行框)]：「Abbildung 6.44:」或「Figure 8.21␣␣标题」「Figure 6.2.1–标题」
+    （图号后是冒号、破折号或两个以上空格；单个空格的是正文引用，破折号后是数字的是「Figure 2.1–2.3」这样的范围）。"""
+    pattern = re.compile(rf"^{re.escape(figure_word)} ({NUMBER})(?::|\s*[–—](?!\s*\d)|\s{{2,}}|\s*$)")
     found = []
     for block in page.get_text("dict")["blocks"]:
         for line in block.get("lines", []):

@@ -115,7 +115,7 @@ def check(cfg, doc, blocks):
 def pdf_checks(cfg, doc, blocks, selected):
     issues = []
     # 1. 图注：切段结果里的图注数和 PDF 里能定位到的图注行数（换回原图、排版都依赖后者）
-    caption = re.compile(rf"^{re.escape(cfg.figure_word)} (\d+\.\d+)\b")
+    caption = re.compile(rf"^{re.escape(cfg.figure_word)} ({figures.NUMBER})\b")
     in_blocks = {m.group(1) for b in blocks if (m := caption.match(b))}
     in_pdf = {n for n, i in figures.caption_pages(doc, cfg.figure_word).items() if i in selected}
     if len(in_blocks) >= 10 and len(in_blocks & in_pdf) < len(in_blocks) / 2:

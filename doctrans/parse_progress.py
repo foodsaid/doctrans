@@ -1,5 +1,5 @@
-"""解析进度：MinerU 没有进度接口，从它解析端的日志里读「第几段、哪些页」和「公式和表格识别了多少块」。
-公式多的书、扫描件一段要几十分钟，没有进度看起来像卡死。只取日志里的数字；日志读不到、格式变了就不报进度，不影响解析。"""
+"""解析进度：MinerU 没有进度接口，从它解析端的日志里读「第几批、哪些页」和「公式和表格识别了多少块」。
+公式多的书、扫描件一批要几十分钟，没有进度看起来像卡死。只取日志里的数字；日志读不到、格式变了就不报进度，不影响解析。"""
 import re
 import threading
 from pathlib import Path
@@ -19,7 +19,7 @@ def page_count(pages):
 
 class Watch:
     """with Watch(页数, report)：解析这几页期间，有进展时调用 report(已完成页数, 说明)。
-    别的程序同时用这个 MinerU 时，总页数对不上的段不算。"""
+    别的程序同时用这个 MinerU 时，总页数对不上的不算。"""
 
     def __init__(self, pages, report, path=None, poll=POLL):
         self.pages, self.report, self.poll = pages, report, poll
@@ -62,12 +62,12 @@ class Watch:
         if self.window is None:
             return
         index, count, first, end, _ = self.window
-        done, note = first - 1, f"第 {index}/{count} 段"
+        done, note = first - 1, f"第 {index}/{count} 批" if count > 1 else ""
         if blocks and blocks[1]:
             done += (end - first + 1) * blocks[0] // blocks[1]
-            note += f"，公式和表格 {blocks[0]}/{blocks[1]}"
-        elif self.last and self.last[1].startswith(note):
-            return  # 同一段里没有新的识别进度
+            note += "，" * bool(note) + f"公式和表格 {blocks[0]}/{blocks[1]}"
+        elif self.last and self.last[0] >= done:
+            return  # 同一批里没有新的识别进度
         if (done, note) != self.last:
             self.last = done, note
             self.report(done, note)

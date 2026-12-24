@@ -161,6 +161,35 @@ def list_models(chat_url, timeout=5, key=None, allow_remote=False):
         raise OSError(f"{models_url} 连接中断：{e!r}") from e
 
 
+def release(chat_url, model, allow_remote=False, key=None, wait=30):
+    """让本机的 Ollama 把模型移出显存，返回有没有移。解析 PDF 前调用：翻译模型还占着显存时开始解析，MinerU 的识别模型
+    会被挤到慢得多的共享内存，之后显存空出来也不搬回来，整本书慢近十倍。
+    只在确实载入了这个模型时做；不是 Ollama、连不上时什么都不做，不影响解析。"""
+    host = urlsplit(chat_url).hostname or ""
+    if host != "localhost" and not re.fullmatch(r"127\.[\d.]+|::1", host):
+        return False  # 模型在别的机器上，不占本机显存
+    base = chat_url.split("/v1/")[0]
+
+    def loaded():
+        with urlopen(_request(f"{base}/api/ps", allow_remote, headers=_headers(key)), timeout=5) as r:
+            return has_model(model, [m["name"] for m in json.load(r)["models"]])
+
+    try:
+        if not loaded():
+            return False
+        body = json.dumps({"model": model, "keep_alive": 0}).encode()
+        with urlopen(_request(f"{base}/api/generate", allow_remote, data=body, headers=_headers(key, True)), timeout=wait) as r:
+            r.read()
+        for _ in range(wait):
+            if not loaded():
+                break
+            _sleep(1)
+        _sleep(2)  # 进程退出后显存才真正空出来
+        return True
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        return False
+
+
 def has_model(name, names):
     """模型服务上有没有这个模型。Ollama 不写标签时就是 :latest（qwen4 即 qwen4:latest）。"""
     return name in names or (":" not in name and f"{name}:latest" in names)

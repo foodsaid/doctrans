@@ -71,6 +71,7 @@ ALLOWED = {  # 标签: 允许的属性
     **{f"h{n}": {"id"} for n in range(1, 7)},
     "ol": {"start"},
     "code": {"class"},
+    "span": {"class"},
     "div": {"class"},
     "table": set(),
     "th": {"colspan", "rowspan", "align", "style"},
@@ -92,6 +93,8 @@ def allowed_value(tag, name, value):
         return True
     if name in ("colspan", "rowspan", "start"):
         return value.isdigit()
+    if name == "class" and tag == "span":
+        return value == "over"  # 公式的上横线（见 mathtext）
     if name == "class":
         return (value in DIV_CLASSES) if tag == "div" else bool(CLASS.fullmatch(value))
     if name == "style":
@@ -234,7 +237,7 @@ def to_html(text):
     # 排版引擎不看 start 属性，用计数器写明（值只会是数字，白名单已过滤）
     html_text = re.sub(r'<ol start="(\d+)">', lambda m: f'<ol start="{int(m.group(1))}" style="counter-reset: list-item {int(m.group(1)) - 1}">', html_text)
     html_text = ICON.sub(lambda m: f'{"<p>" if m.group(2) else ""}<img class="icon" {m.group(1) or m.group(2)}>', html_text)
-    return re.sub(r"<p>((?:图|表) \d+\.\d+\s*[：:])", r'<p class="cap">\1', html_text)
+    return re.sub(r"<p>((?:图|表) \d+(?:\.\d+)+\s*(?:[：:]|[–—](?!\s*\d)|</p>))", r'<p class="cap">\1', html_text)
 
 
 def render(front_md, body_md, out_path, title, page_size, fonts, toc_headings=None, is_epub=False):
