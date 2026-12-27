@@ -139,10 +139,11 @@ def chapter_pages(pdf):
 
 def repaired_pdf(src, dst):
     """用 PyMuPDF 整份重存一份：它能容忍的结构错误（如字典里重复的键、坏掉的交叉引用表）写出来就规整了。
-    页数和页序不变。PyMuPDF 也打不开时返回 None。"""
+    页数和页序不变。PyMuPDF 也打不开时返回 None。
+    不写新的随机文件编号（no_new_id）：每次重存的内容要完全相同，续跑时才能按副本的 SHA-256 在 MinerU 文档库里找到它。"""
     try:
         with fitz.open(src) as doc:
-            doc.save(dst, garbage=1)
+            doc.save(dst, garbage=1, no_new_id=1)
     except (RuntimeError, ValueError):
         Path(dst).unlink(missing_ok=True)
         return None
@@ -203,7 +204,7 @@ def parse_pdf(cfg, pages, log=None, on_progress=None, prepare=None):
                 copy.unlink(missing_ok=True)
                 raise
         before += parse_progress.page_count(rng)
-    return drop_image_numbers("\n\n".join(parts))
+    return drop_image_text(drop_image_numbers("\n\n".join(parts)))
 
 
 def export_pdf_images(cfg, md, on_progress=None, skipped=None):
@@ -318,6 +319,15 @@ def drop_image_numbers(md):
     没有编号链接时一个字不动（正文里自己写的 [IMG-1] 不算）。"""
     md, found = IMAGE_LINK.subn("", md)
     return IMAGE_LABEL.sub("", md) if found else md
+
+
+# 印章等图片后面附的一段折叠文字（<details><summary>seal</summary>章上的字</details>），总是紧跟在图片引用后面
+IMAGE_TEXT = re.compile(r"^(!\[[^\]\n]*\]\(doc:[^)\s]+\))\n\n<details>\n<summary>[^\n]*</summary>\n.*?\n</details>[ \t]*$", re.S | re.M)
+
+
+def drop_image_text(md):
+    """去掉 MinerU 附在图片后面的识别文字：图已经原样排进成品，留着会露出 HTML 标签，章上的字还会被拿去翻译。"""
+    return IMAGE_TEXT.sub(r"\1", md)
 
 
 PAGE = re.compile(r"^(<!-- page (\d+) of \d+ -->)$", re.M)

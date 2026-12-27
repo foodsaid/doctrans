@@ -15,7 +15,7 @@ param([switch]$Yes)
 $ErrorActionPreference = "Stop"
 
 $Version = if ($env:DOCTRANS_VERSION) { $env:DOCTRANS_VERSION } else { "1.1.3" }
-$MineruVersion = "4.5.0"
+$MineruVersion = "4.5.6"
 $Repo = "foodsaid/doctrans"
 $Release = "https://github.com/$Repo/releases/download/v$Version"
 $Prefix = if ($env:DOCTRANS_PREFIX) { $env:DOCTRANS_PREFIX } else { Join-Path $env:LOCALAPPDATA "doctrans" }

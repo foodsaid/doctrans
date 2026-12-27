@@ -10,7 +10,7 @@ from pathlib import Path
 from . import parse, perms
 from .pango import homebrew_libraries
 
-MINERU_VERSION = "4.5.0"  # 已验证的 MinerU 版本，和 docs/dependencies.md 第 2 节一致
+MINERU_VERSION = "4.5.6"  # 已验证的 MinerU 版本，和 docs/dependencies.md 第 2 节一致
 WORKSPACE = ("inbox", "configs", "glossary/common", "work")
 
 

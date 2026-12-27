@@ -127,10 +127,10 @@ uv tool install --python 3.12 --editable ~/doctrans
 ### 3.2 MinerU（装成独立工具，多个项目可以共用）
 
 ```bash
-uv tool install --python 3.12 mineru==4.5.0
+uv tool install --python 3.12 mineru==4.5.6
 ```
 
-当前已验证版本是 4.5.0（见[依赖清单与升级流程](dependencies.md)）。它有自己的隔离环境，命令出现在 `~/.local/bin`（`mineru`、`mineru-kit` 等），模型和配置在 `~/.mineru`。
+当前已验证版本是 4.5.6（见[依赖清单与升级流程](dependencies.md)）。它有自己的隔离环境，命令出现在 `~/.local/bin`（`mineru`、`mineru-kit` 等），模型和配置在 `~/.mineru`。
 
 锁定本地模式、关闭遥测、下载模型（约 2 GB）：
 
@@ -316,7 +316,7 @@ C:\msys64\usr\bin\bash.exe -lc "pacman -Sy --noconfirm --needed mingw-w64-x86_64
 
 :: 2. MinerU（和 3.2 同一版本，依赖按锁定清单定版本、再按哈希重装），设成本地模式、关遥测
 ::    requirements-mineru.txt 在 doctrans 仓库根目录，也随 Release 发布
-uv tool install --force --python 3.12 -c C:\Users\你\doctrans\requirements-mineru.txt mineru==4.5.0
+uv tool install --force --python 3.12 -c C:\Users\你\doctrans\requirements-mineru.txt mineru==4.5.6
 for /f %d in ('uv tool dir') do uv pip sync --python %d\mineru\Scripts\python.exe --require-hashes --reinstall C:\Users\你\doctrans\requirements-mineru.txt
 uv tool update-shell
 cd /d %USERPROFILE%\.mineru && mineru server start
@@ -714,7 +714,7 @@ $MINERU_BIN/mineru server stop
 ```
 
 ```bash
-cd $DOCTRANS && uv tool install --force --python 3.12 -c requirements-mineru.txt mineru==4.5.0
+cd $DOCTRANS && uv tool install --force --python 3.12 -c requirements-mineru.txt mineru==4.5.6
 ```
 
 ```bash
@@ -723,7 +723,7 @@ cd $DOCTRANS && uv pip sync --python "$(uv tool dir)/mineru/bin/python" --requir
 
 第一条按仓库里的锁定清单 `requirements-mineru.txt` 定好 MinerU 每个依赖的版本；`uv tool` 不校验其中的哈希，所以第二条按哈希重装一遍，对不上就报错，并删掉清单里没有的包（如 4.4 带进来的 gradio 和有漏洞的 `orjson`）。原生 Windows 上第二条的路径换成 `"$(uv tool dir)\mineru\Scripts\python.exe"`。按[依赖清单与升级流程](dependencies.md)验证新版本后，将命令中的 `4.5.0` 换成已验证版本（锁定清单随之重新生成）。不要用 `uv tool upgrade mineru`：安装时指定了版本号，工具就固定在该版本；升级请明确安装经过验证的版本。
 
-装在普通虚拟环境里的，把第二条换成 `uv pip install --python 虚拟环境/bin/python -U mineru==4.5.0`，并按上面的说明替换成已验证版本。
+装在普通虚拟环境里的，把第二条换成 `uv pip install --python 虚拟环境/bin/python -U mineru==4.5.6`，并按上面的说明替换成已验证版本。
 
 升级后必须重新确认三件事（新版本可能改默认值或需要新模型）：
 
@@ -743,6 +743,7 @@ $MINERU_BIN/mineru-kit models verify
 - 新版本的解析结果会和旧的略有不同。已有文档的 `source_*.md` 是缓存，不会自动重新解析；MinerU 自己的文档库也留着旧结果，光删 `source_*.md` 重跑，拿回来的还是旧版本的解析。想用新版本重新解析一本 PDF：删掉它输出目录里的 `source_*.md`、`images/` 和 `formulas.json`，执行一次 `mineru parse 原书.pdf --pages 页码范围 --tier standard --force --wait 86400 -o 输出目录/source_页码范围.md`（页码范围和书的配置里一致），再照常跑 `dt`。`images/` 要一起删：图片按「页号＋块号」命名，块号变了，留着旧图会配错。译文缓存按段落内容匹配，没变的段落不会重新翻译。
 - 回退：`uv tool install --force --python 3.12 mineru==旧版本号`。4.5.0 会升级文档库 `~/.mineru/doclib.db` 的结构，实测 4.4.6 仍能读升级后的库。
 - 小版本升级（如 4.1 → 4.2）实测：隐私设置保留、模型不用重新下载、解析结构不变，整个过程几分钟。
+- 4.5.0 → 4.5.6 实测：隐私设置和模型都不变。EPUB、文字版和扫描 PDF 的正文解析结果相同，扫描公式偶有一两处写法不同，同一版本重跑也会这样；Word、PDF 表格里的 `*`、`_` 多了转义，排版后和原文一致；盖章表格不再丢字。旧文档库照常可用，导出的图片逐字节相同。一定先停掉旧服务再升级：4.5.6 连到旧版本的解析端会报 `Expected docvortex.middle schema version 2.1`，执行 `mineru server stop` 后重跑即可。
 - 4.4 → 4.5.0 实测：隐私设置保留；小模型换了一套，要重新下载约 410 MB（`mineru-kit models download --tier standard`），4.4 的那套（`~/.mineru/models/MinerU-4_models_onnx`，约 820 MB）不会自动删除，确定不回退后可以自己删。Word、EPUB 的解析结果逐字节相同；PDF 换了版面模型，标题级别、段落分合、截图和表格的划分都会有变化。已解析过的书（有 `source_*.md`）照常续跑，导出的图片逐字节相同。
 
 ### 7.5 升级 Ollama 和翻译模型

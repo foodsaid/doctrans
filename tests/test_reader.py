@@ -142,6 +142,16 @@ def test_mineru_image_numbers_do_not_reach_the_text():
     assert parse.drop_image_numbers(own) == own                                  # 原书自己写的编号不动
 
 
+def test_text_read_off_a_seal_does_not_reach_the_text():
+    """MinerU 4.5 的真实输出：印章单独成图，后面附一段折叠的章文。"""
+    seal = "![Image block](doc:d6641ab/tier:standard/page:2/block:3)"
+    details = "<details>\n<summary>seal</summary>\n\nAPPROVED\n\nACME CO\n</details>"
+    assert parse.drop_image_text(f"Before.\n\n{seal}\n\n{details}\n\nAfter.\n\n{seal}\n\n{details}") == (
+        f"Before.\n\n{seal}\n\nAfter.\n\n{seal}")
+    own = f"{seal}\n\nText.\n\n{details}"
+    assert parse.drop_image_text(own) == own                                     # 不是紧跟在图片后面的不动
+
+
 def test_blocks_are_read_as_text(library):
     with parse.Reader(library.cfg) as reader:
         assert reader.read("doc:abc/page:1").stdout == "块 doc:abc/page:1"
