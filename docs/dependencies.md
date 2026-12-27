@@ -33,18 +33,18 @@ PyMuPDF 2.x 是大改版（多出一批重依赖），尚未验证，所以上�
 
 | 工具 | 用途 | 已验证版本 | doctrans 用到的接口 |
 |---|---|---|---|
-| MinerU | 本地解析 PDF、EPUB 和 Word | 4.1.3、4.2.2、4.3.0、4.4.0、4.4.4、4.4.6、4.5.0 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 和 Word 不带 `--pages`，`--tier flash`）、`read`；内部接口 `ContentReadService.read_locator`（`doctrans/mineru_reader.py`，用 MinerU 自己的 Python 运行，导出图片用；升级 MinerU 后核对，接口变了会退回逐块执行 `read`，结果相同但慢十几倍） |
+| MinerU | 本地解析 PDF、EPUB 和 Word | 4.1.3、4.2.2、4.3.0、4.4.0、4.4.4、4.4.6、4.5.0、4.5.6 | `server start/status`、`config get`、`telemetry status`、`parse --pages --tier --wait -o`（EPUB 和 Word 不带 `--pages`，`--tier flash`）、`read`；内部接口 `ContentReadService.read_locator`（`doctrans/mineru_reader.py`，用 MinerU 自己的 Python 运行，导出图片用；升级 MinerU 后核对，接口变了会退回逐块执行 `read`，结果相同但慢十几倍） |
 | Ollama | 本地运行翻译模型（容器方式用镜像 `ollama/ollama:0.40.24`，按 digest 钉死） | 0.40.21、0.40.22 | OpenAI 兼容接口 `/v1/chat/completions`，参数 `reasoning_effort: "none"` |
 | 翻译模型 | 翻译 | qwen4（默认）、qwen3.8:27b、gemma4:12b | 能按要求输出 JSON 数组即可 |
 | 系统库 Pango | WeasyPrint 的排版引擎 | 发行版自带 | — |
 | 中文字体 | 排版 | 微软雅黑 / Noto Sans CJK / 苹方 | 常规体 + 粗体 |
 
-推荐把 MinerU 装成独立工具，方便多个项目共用，并固定到已验证版本。当前已验证版本为 4.5.0。
+推荐把 MinerU 装成独立工具，方便多个项目共用，并固定到已验证版本。当前已验证版本为 4.5.6。
 
 MinerU 的全部依赖锁在仓库根目录的 `requirements-mineru.txt` 里（三个平台通用，每个包带哈希，随 Release 发布，一键安装脚本按它装）。`uv tool install` 不校验约束文件里的哈希，所以分两步：先按锁定清单定好每个包的版本装上，再按哈希重装一遍，对不上就报错：
 
 ```bash
-uv tool install --force --python 3.12 -c requirements-mineru.txt mineru==4.5.0
+uv tool install --force --python 3.12 -c requirements-mineru.txt mineru==4.5.6
 ```
 
 ```bash
@@ -53,10 +53,10 @@ uv pip sync --python "$(uv tool dir)/mineru/bin/python" --require-hashes --reins
 
 原生 Windows 上第二条的路径是 `"$(uv tool dir)\mineru\Scripts\python.exe"`。在仓库目录外执行时，把 `requirements-mineru.txt` 换成它的完整路径（或从 Release 下载）。
 
-升级时按[操作手册第 7.4 节](manual.md)验证候选版本；确认通过后更新上表，重新生成锁定清单（把 `4.5.0` 换成新版本号），再按上面两条命令安装：
+升级时按[操作手册第 7.4 节](manual.md)验证候选版本；确认通过后更新上表，重新生成锁定清单（把 `4.5.6` 换成新版本号），再按上面两条命令安装：
 
 ```bash
-echo "mineru==4.5.0" | uv pip compile - --universal --python-version 3.12 --generate-hashes --no-header -o requirements-mineru.txt
+echo "mineru==4.5.6" | uv pip compile - --universal --python-version 3.12 --generate-hashes --no-header -o requirements-mineru.txt
 ```
 
 MinerU 4.5.0 起网页界面拆成了单独的 `mineru-webui`，基础包不再依赖 gradio，也就不再带进有漏洞的 `orjson`（PYSEC-2026-4403～4406）。doctrans 不用网页界面，不要装 `mineru[webui]` 或 `mineru[all]`。测试会检查两份清单里没有 `orjson`。按哈希重装仍用 `uv pip sync`：它会删掉清单里没有的包，从 4.4 升级时旧的 gradio 和 `orjson` 就是这样清掉的。
@@ -68,10 +68,10 @@ MinerU 4.5.0 起网页界面拆成了单独的 `mineru-webui`，基础包不再�
 容器方式（[container.md](container.md)）把同样的东西钉死在镜像里：
 
 - 基础镜像 `python:3.12-slim-bookworm`、`ollama/ollama`、`alpine/socat` 都按 digest 钉死在 `Dockerfile` 和 `compose.yaml` 里，Dependabot 每周检查（Ollama 只自动跟修订版）。
-- doctrans 的依赖用 `requirements.txt`；MinerU 用单独的锁定清单 `docker/requirements-mineru.txt`，都带哈希、`--require-hashes` 安装。MinerU 换已验证版本时重新生成（把 `4.5.0` 换成新版本号）：
+- doctrans 的依赖用 `requirements.txt`；MinerU 用单独的锁定清单 `docker/requirements-mineru.txt`，都带哈希、`--require-hashes` 安装。MinerU 换已验证版本时重新生成（把 `4.5.6` 换成新版本号）：
 
 ```bash
-echo "mineru==4.5.0" | uv pip compile - --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --generate-hashes --no-header -o docker/requirements-mineru.txt
+echo "mineru==4.5.6" | uv pip compile - --python-version 3.12 --python-platform x86_64-unknown-linux-gnu --generate-hashes --no-header -o docker/requirements-mineru.txt
 ```
 
 测试会检查这份清单里的 MinerU 版本和本节的已验证版本一致。

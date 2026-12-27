@@ -204,7 +204,7 @@ git clone <this repo> && cd doctrans
 git config core.hooksPath .githooks
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.txt && uv pip install --python .venv/bin/python --no-deps -e .
 uv tool install --python 3.12 --editable .    # puts dt and doctrans on PATH
-uv tool install --python 3.12 mineru==4.5.0   # the verified MinerU version, see docs/dependencies.md
+uv tool install --python 3.12 mineru==4.5.6   # the verified MinerU version, see docs/dependencies.md
 dt setup
 ```
 
