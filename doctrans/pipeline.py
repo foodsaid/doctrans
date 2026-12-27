@@ -146,7 +146,7 @@ def _run(cfg, log, offline, status, collect_terms=False):
     zh, accuracy = review.run(cfg, blocks, zh, load_glossary(cfg.glossaries), log, offline=offline,
                               progress=lambda done, total: status.update(done=done, total=total))
     if cfg.ui_labels != "auto":
-        zh = unify_labels(cfg, blocks, zh, log, offline)
+        zh = unify_labels(cfg, blocks, labels.tidy(blocks, zh, cfg.ui_labels), log, offline)
     if collect_terms:
         # 自动提取的术语（可能手改过）也算定好的译法，排在术语表后面
         glossary, key = [*keyterms.read(cfg.output / keyterms.FILE), *load_glossary(cfg.glossaries)], llm.api_key(cfg.api_key_env)

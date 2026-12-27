@@ -374,3 +374,38 @@ def test_book_names_cannot_break_out_of_the_powershell_notification():
         body = lit[1:-1]
         assert lit[0] == lit[-1] == "'" and body.count(q) == 2 and q + q in body
     assert notify._ps_quote("a’b") == "'a’’b'"
+
+
+def test_item_labels_copied_wrong_are_restored():
+    from doctrans.translate import finish
+    assert finish("a) Choose New.", "b) 选择新建。") == "a) 选择新建。"
+    assert finish("12. Next step", "13. 下一步") == "12. 下一步"
+    assert finish("(c) Third", "(d) 第三") == "(c) 第三"
+    for src, zh in (("a) Choose New.", "1) 选择新建。"), ("a) New", "a. 新建"), ("2.5 bar is enough", "3.5 巴足够"), ("I. Intro", "引言"), ("a) x", "新建")):
+        assert finish(src, zh) == zh
+
+
+def test_models_without_system_prompt_get_the_rules_in_the_user_message(monkeypatch, book):
+    import json
+
+    from doctrans import config, llm, translate
+    assert llm.user_prompt_only("hy-mt3:30b-a3b-q4_K_M") and llm.user_prompt_only("hf.co/tencent/Hy-MT3-7B-GGUF:Q8_0")
+    assert not llm.user_prompt_only("qwen4") and not llm.user_prompt_only("gemma4:12b")
+    sent = []
+    monkeypatch.setattr(llm, "check_endpoint", lambda *a, **k: None)
+    monkeypatch.setattr(llm, "_post", lambda url, model, req, *a, **k: sent.append(json.loads(req.data)["messages"]) or "[]")
+    llm.chat("http://localhost:1/v1/chat/completions", "hy-mt3", "RULES", "TEXT")
+    llm.chat("http://localhost:1/v1/chat/completions", "qwen4", "RULES", "TEXT")
+    assert [m["role"] for m in sent[0]] == ["user"] and "RULES" in sent[0][0]["content"] and "TEXT" in sent[0][0]["content"]
+    assert [m["content"] for m in sent[1]] == ["RULES", "TEXT"]
+
+    users = []
+    monkeypatch.setattr(translate, "ask_json", lambda url, model, system, user, **k: users.append(user) or [{"i": 0, "zh": "选择新建。"}])
+    monkeypatch.setattr(llm, "warmup", lambda *a, **k: 0)
+    for i, model in enumerate(("hy-mt3", "qwen4")):
+        cfg = config.load(book)
+        cfg.model, cfg.ui_labels = model, "both"
+        cfg.output = cfg.output / str(i)
+        cfg.output.mkdir(parents=True)
+        translate.translate(cfg, ["Choose New."], [], lambda m: None)
+    assert translate.REMINDERS["both"] in users[-2] and users[-1].startswith("[") and "Remember" not in users[-1]

@@ -26,6 +26,37 @@ def wanted(zh, glossary):
     return [label for label, _ in latin_labels(zh, glossary) if not CODE_LIKE.search(label) and "「" not in label]
 
 
+SOURCE_QUOTE = re.compile(r"[\"“”„«»]")
+# 模型写成 “新建”(New)、“新建 (New)”、“新建” 的界面名称；带句读的是引文，不算
+QUOTED = re.compile(r"“([^“”，。！？；：、()（）]{1,40}?)(?: ?[(（]([^()（）“”\n]{1,60})[)）])?”(?: ?[(（]([^()（）“”\n]{1,60})[)）])?")
+
+
+def tidy(blocks, zh, mode):
+    """界面名称统一写成「中文 (Original)」（both）或「中文」（translate）：有的模型用 “…”，或把原文写在引号外面。
+    有依据才动，免得碰到普通引号（项目名、强调、引文）：
+    - 带着原文的：原文在这段里找得到，而且首字母大写（「“机器学习”(machine learning)」是术语注释，不是界面名称）；
+    - 只有中文的：本书别处有这个译法，它的原文名称也在这段里出现，而且原文段落里没有引号。其余原样保留。
+    只在输出时改，缓存不变。"""
+    def fix(src, cn, known):
+        if cn == src or cn.startswith(("```", "![", "<")):
+            return cn
+
+        def swap(m):
+            name, original = m.group(1).strip(), (m.group(2) or m.group(3) or "").strip()
+            if not original and not SOURCE_QUOTE.search(src):
+                original = next((s for s in known.get(name, ()) if re.search(rf"(?<!\w){re.escape(s)}(?!\w)", src)), "")
+            if not CJK.search(name) or not original[:1].isupper() or original not in src:
+                return m.group()
+            return f"「{name} ({original})」" if mode == "both" else f"「{name}」"
+        return QUOTED.sub(swap, cn)
+
+    out = [fix(s, z, {}) for s, z in zip(blocks, zh)]
+    known = collections.defaultdict(list)
+    for source, target in in_book(out).items():
+        known[target].append(source)
+    return [fix(s, z, known) for s, z in zip(blocks, zh)]
+
+
 def in_book(zh):
     """本书译文里已有的译法 {原文: 最常用的译法}。"""
     seen = collections.defaultdict(collections.Counter)

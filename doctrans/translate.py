@@ -34,6 +34,15 @@ UI_RULES = {
             'the Chinese product UI, followed by the original in parentheses, and rendered as 「中文 (Original)」, '
             'e.g. 「常规设置 (General Settings)」. Product names stay untranslated.',
 }
+# 只对不看系统提示词的模型（llm.user_prompt_only）：放在正文后面再提醒一次最容易漏的规则
+REMINDERS = {
+    "auto": 'Remember: copy item labels such as "a)" or "3." exactly.',
+    "translate": 'Remember: every UI label (button, tab, field, screen, menu entry) is written in Chinese inside 「…」, never “…”: '
+                 '"choose New" → 选择「新建」; bold stays bold: **New** → **新建**. Copy item labels such as "a)" or "3." exactly.',
+    "both": 'Remember: every UI label (button, tab, field, screen, menu entry) is written as 「中文 (Original)」, never “中文”: '
+            '"choose New" → 选择「新建 (New)」; "in the Order Currency field" → 在「订单货币 (Order Currency)」字段中; '
+            'bold stays bold: **New** → **新建 (New)**. Copy item labels such as "a)" or "3." exactly.',
+}
 LATIN_LABEL = re.compile(r"「[^」一-鿿]*[A-Za-z]{3,}[^」一-鿿]*」")  # 还留着纯外文的界面名称
 MODEL_META = (
     re.compile(r"\b(?:let me (?:re)?check|let's (?:double )?check|the (?:rule|instruction|glossary) says|corrected version)\b", re.I),
@@ -250,9 +259,21 @@ def balance_tags(text):
     return "".join(parts)
 
 
+# 段首的编号：「a) 」「12. 」「(b) 」。后面要有空白，免得碰到小数和缩写
+ITEM = re.compile(r"(\s*\(?)([a-z]|\d{1,3})([.)])(?=\s)")
+
+
+def restore_item(source, zh):
+    """段首编号抄错的改回来（「a)」写成了「b)」：模型在批量回复里把下一段的编号提前了）。写法一样、只是字母或数字不同才改。"""
+    a, b = ITEM.match(source), ITEM.match(zh)
+    if a and b and a.group(2) != b.group(2) and a.group(3) == b.group(3) and a.group(2).isdigit() == b.group(2).isdigit():
+        return zh[:b.start(2)] + a.group(2) + zh[b.end(2):]
+    return zh
+
+
 def finish(source, zh):
-    """输出时的修正：链接地址、漏掉的图标、误认的下划线、不成对的标签、引号。缓存里存的是模型的原话。"""
-    zh = restore_icons(source, restore_links(source, zh))
+    """输出时的修正：段首编号、链接地址、漏掉的图标、误认的下划线、不成对的标签、引号。缓存里存的是模型的原话。"""
+    zh = restore_icons(source, restore_links(source, restore_item(source, zh)))
     return normalize_quotes(source, balance_tags(drop_frame_underline(source, zh)))
 
 
@@ -339,6 +360,8 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
         sent = texts
         for attempt in range(3):
             user = json.dumps([{"i": k, "src": t} for k, t in enumerate(sent)], ensure_ascii=False)
+            if llm.user_prompt_only(cfg.model):
+                user += "\n\n" + REMINDERS[cfg.ui_labels]
             try:
                 out = {int(x["i"]): x["zh"] for x in ask_json(cfg.llm_url, cfg.model, system, user,
                                                                  allow_remote=cfg.allow_remote, key=key, log=log,

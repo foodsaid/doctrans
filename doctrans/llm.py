@@ -231,6 +231,11 @@ def _post(url, model, req, timeout, strict_length=False):
         raise
 
 
+def user_prompt_only(model):
+    """腾讯 HY-MT 系列翻译模型没有默认的系统提示词，写在里面的规则常被忽略（界面名称的写法、编号照抄）：规则要并进用户消息。"""
+    return bool(re.search(r"hy-?mt|hunyuan-?mt", model, re.I))
+
+
 def chat(url, model, system, user, timeout=900, allow_remote=False, key=None, log=print, limit=None, **extra):
     """发一次对话请求，返回回复文字。瞬时故障按退避重试，持续失败抛 ModelUnavailable。
     给了 limit 时回复最多 limit 个 token，写满被截断时抛 Truncated。"""
@@ -241,7 +246,8 @@ def chat(url, model, system, user, timeout=900, allow_remote=False, key=None, lo
         "model": model,
         "temperature": 0,
         "reasoning_effort": "none",
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "messages": [{"role": "user", "content": f"{system}\n\nInput:\n{user}"}] if user_prompt_only(model)
+                    else [{"role": "system", "content": system}, {"role": "user", "content": user}],
         **extra,
     }
     data = json.dumps(body).encode()
