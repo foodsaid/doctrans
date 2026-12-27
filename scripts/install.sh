@@ -14,7 +14,7 @@
 set -eu
 
 VERSION="${DOCTRANS_VERSION:-1.1.3}"
-MINERU_VERSION="4.5.0"
+MINERU_VERSION="4.5.6"
 REPO="foodsaid/doctrans"
 RELEASE="https://github.com/$REPO/releases/download/v$VERSION"
 PREFIX="${DOCTRANS_PREFIX:-$HOME/.local/share/doctrans}"

@@ -55,6 +55,13 @@ def test_repaired_copy_keeps_pages_and_drops_duplicate_keys(tmp_path):
     out = parse.repaired_pdf(src, tmp_path / "fixed.pdf")
     assert out and fitz.open(out).page_count == 3
     assert not re.search(rb"/Length \d+ /Length", out.read_bytes())
+    # 续跑时重新生成的副本要和当初解析的一模一样：公式按它的 SHA-256 找 MinerU 的解析结果（有没有文件编号都一样）
+    assert parse.repaired_pdf(src, tmp_path / "again.pdf").read_bytes() == out.read_bytes()
+    with fitz.open(src) as doc:
+        doc.save(tmp_path / "with-id.pdf")
+    assert b"/ID" in (tmp_path / "with-id.pdf").read_bytes()
+    copies = [parse.repaired_pdf(tmp_path / "with-id.pdf", tmp_path / f"copy-{n}.pdf").read_bytes() for n in range(2)]
+    assert copies[0] == copies[1]
     junk = tmp_path / "junk.pdf"
     junk.write_bytes(b"not a pdf")
     assert parse.repaired_pdf(junk, tmp_path / "junk-fixed.pdf") is None               # PyMuPDF 也打不开：放弃
