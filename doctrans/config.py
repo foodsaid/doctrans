@@ -31,6 +31,8 @@ class Config:
     bilingual: bool = True
     preflight: str = "stop"  # 翻译前结构体检发现严重问题时：stop 停下（不调模型）；warn 只记录
     min_pages: float = 0.2  # PDF 选中的页少于全书的这个比例时，体检报 stop（多半是页码范围算错了）；0 不检查
+    accuracy: str = "rules"  # 译文准确性检查：rules 只用规则；review 再让模型复核可疑段和关键段；fix 查出的错带着原因重译，复查通过才替换
+    review_model: str = ""  # 复核用的模型，空着就用翻译的模型
     trial: bool = False  # 试译（见 trial.py），由程序设置，不写在配置里
     font_regular: str = ""
     font_bold: str = ""
@@ -54,7 +56,7 @@ MACHINE_KEYS = {
     "llm": ("url", "model", "batch", "parallel", "allow_remote", "api_key_env"),
     "render": ("bilingual", "font_regular", "font_bold"),
     "mineru": ("bin",),
-    "qa": ("preflight", "min_pages"),
+    "qa": ("preflight", "min_pages", "accuracy", "review_model"),
 }
 
 
@@ -92,7 +94,7 @@ def _apply(cfg, raw, base):
     for section, keys in ((s, ("chapter_words", "figure_word", "headings")),
                           (llm, ("model", "batch", "parallel", "allow_remote", "api_key_env")),
                           (render, ("bilingual", "font_regular", "font_bold", "page_size")),
-                          (qa, ("preflight", "min_pages"))):
+                          (qa, ("preflight", "min_pages", "accuracy", "review_model"))):
         for key in keys:
             if key in section:
                 setattr(cfg, key, section[key])
@@ -159,6 +161,10 @@ def _validate(cfg, path):
         raise SystemExit(f"{path}: [render] page_size 写成 [宽, 高]（单位 pt，如 [432, 648]），现在是 {cfg.page_size!r}")
     if cfg.preflight not in ("stop", "warn"):
         raise SystemExit(f"{path}: [qa] preflight 只能是 stop 或 warn，现在是 {cfg.preflight!r}")
+    if cfg.accuracy not in ("rules", "review", "fix"):
+        raise SystemExit(f"{path}: [qa] accuracy 只能是 rules、review 或 fix，现在是 {cfg.accuracy!r}")
+    if not isinstance(cfg.review_model, str):
+        raise SystemExit(f"{path}: [qa] review_model 写模型名（字符串），现在是 {cfg.review_model!r}")
     if isinstance(cfg.min_pages, bool) or not isinstance(cfg.min_pages, (int, float)) or not 0 <= cfg.min_pages <= 1:
         raise SystemExit(f"{path}: [qa] min_pages 是 0 到 1 之间的比例（如 0.2），现在是 {cfg.min_pages!r}")
     return cfg

@@ -7,7 +7,7 @@ import time
 
 import pymupdf as fitz
 
-from . import epub, epub_out, figures, fonts, labels, layout, llm, office, preflight, progress, qa, trial
+from . import epub, epub_out, figures, fonts, labels, layout, llm, office, preflight, progress, qa, review, trial
 from .parse import export_images, export_pdf_images, parse_docx, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
@@ -140,6 +140,9 @@ def _run(cfg, log, offline, status):
     status.stage("翻译")
     zh = translate(cfg, blocks, load_glossary(cfg.glossaries), log, offline=offline,
                    progress=lambda done, total: status.update(done=done, total=total))
+    status.stage("核对")
+    zh, accuracy = review.run(cfg, blocks, zh, load_glossary(cfg.glossaries), log, offline=offline,
+                              progress=lambda done, total: status.update(done=done, total=total))
     if cfg.ui_labels != "auto":
         zh = unify_labels(cfg, blocks, zh, log, offline)
 
@@ -210,8 +213,8 @@ def _run(cfg, log, offline, status):
         status.advance()
 
     status.stage("质检")
-    report = qa.report(cfg, blocks, zh, load_glossary(cfg.glossaries))
-    log(f"[{cfg.name}] 完成: {cfg.output}（质检: {report}）")
+    report = qa.report(cfg, blocks, zh, load_glossary(cfg.glossaries), accuracy)
+    log(f"[{cfg.name}] 完成: {cfg.output}（质检: {report}；准确性: {accuracy}，见 qa/accuracy.md）")
 
 
 def unify_labels(cfg, blocks, zh, log, offline):

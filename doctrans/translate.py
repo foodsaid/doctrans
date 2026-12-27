@@ -19,6 +19,7 @@ Rules:
 - Do not translate product names, release numbers, abbreviations or code.
 - {ui_rule}
 - Figure and table captions "{figure_word} N.N: …" become "图 N.N：…"; table captions become "表 N.N：…".
+- Copy every number and numbering exactly as printed: "{figure_word} 5" becomes "图 5", never "图 5.1".
 - Glossary terms and names are mandatory.
 Reply ONLY with a JSON array: [{{"i": <index>, "zh": "..."}}]"""
 
@@ -108,6 +109,23 @@ def shape(text):
     marker = re.match(r"\s*(?:[-–◾▪•■●] |\d+\. |[a-z]\. )?", text).group()
     marker = re.sub(r"\d+", "1", marker)
     return (len(re.match(r"#*", text).group()), text.count("<tr"), text.count("<td") + text.count("<th"), marker)
+
+
+def cut_short(source, translation):
+    """译文写到一半断了：原文以句末标点收尾，译文没有。多半是译文里的直引号提前结束了 JSON 字符串（「…称为」就没了）。"""
+    source, translation = source.rstrip(" *_"), translation.rstrip(" *_")
+    if re.search(r"https?://\S+$", translation):
+        return False  # 以网址结尾，不加句号是对的
+    return (len(source.split()) >= 8 and bool(re.search(r"[.!?][)\"”“’»\]]*$", source))
+            and bool(re.search(r"[\w「“‘（(，、,$]$", translation)) and bool(re.search(r"[一-鿿]", translation)))
+
+
+PAIRED_QUOTES = re.compile(r"„([^„“”\"]{1,200})[“”\"]|“([^“”\"]{1,200})”|»([^»«]{1,200})«|«([^»«]{1,200})»|(?<![\w=])\"([^\"<>=]{1,200})\"(?![\w>])")
+
+
+def corner_quotes(text):
+    """把成对的引号换成「…」再送模型：JSON 字符串里没有直引号，译文就不会在引号处断掉。HTML 不动（属性要用引号）。"""
+    return text if "<" in text else PAIRED_QUOTES.sub(lambda m: f"「{next(g for g in m.groups() if g is not None)}」", text)
 
 
 def block_key(text):
@@ -237,6 +255,22 @@ def finish(source, zh):
     return normalize_quotes(source, balance_tags(drop_frame_underline(source, zh)))
 
 
+def base_prompt(cfg):
+    return SYSTEM.format(source_lang=cfg.source_lang, figure_word=cfg.figure_word, ui_rule=UI_RULES[cfg.ui_labels],
+                         domain=f" about {cfg.domain}" if cfg.domain else "")
+
+
+def terms_prompt(text, glossary, proper):
+    """这段文字命中的术语和专名，接在提示词后面。"""
+    terms = [f"{s} = {t}" for s, t in glossary if s != t and term_pattern(s).search(text)]
+    terms += [f"{s} = {t}" for s, t in proper if s != t and re.search(rf"\b{re.escape(s)}\b", text)]
+    return "\nGlossary:\n" + "\n".join(terms) if terms else ""
+
+
+def cache_record(cfg, block, zh, glossary):
+    return json.dumps({"k": block_key(block), "zh": zh, "ui": cfg.ui_labels, "g": terms_key(block, glossary)}, ensure_ascii=False) + "\n"
+
+
 def translate(cfg, blocks, glossary, log, offline=False, progress=None):
     """返回与 blocks 一一对应的译文。offline=True 时不调模型，缺译文的段保留原文（只重排版用）。
     progress(已完成批数, 总批数) 在每批写进缓存后调用（写 status.json 用）。"""
@@ -283,20 +317,17 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
         except (ValueError, KeyError, TypeError) as e:
             log(f"  专名表没生成（{e}），这次不带专名表翻译")
 
-    system_base = SYSTEM.format(source_lang=cfg.source_lang, figure_word=cfg.figure_word, ui_rule=UI_RULES[cfg.ui_labels],
-                                domain=f" about {cfg.domain}" if cfg.domain else "")
+    system_base = base_prompt(cfg)
 
     def run(ids):
         # 整段方括号批注：小模型会把正文的「]」和 JSON 的括号弄混。拆掉外层方括号再送，译完包回去
         wrapped = [bracketed(blocks[i]) for i in ids]
         texts = [w if w is not None else table_header(blocks[i]) or blocks[i] for w, i in zip(wrapped, ids)]
         rewrap = lambda k, v: f"[{v}]" if wrapped[k] is not None else v
-        joined = "\n".join(texts)
-        terms = [f"{s} = {t}" for s, t in glossary if s != t and term_pattern(s).search(joined)]
-        terms += [f"{s} = {t}" for s, t in proper if s != t and re.search(rf"\b{re.escape(s)}\b", joined)]
-        system = system_base + ("\nGlossary:\n" + "\n".join(terms) if terms else "")
-        user = json.dumps([{"i": k, "src": t} for k, t in enumerate(texts)], ensure_ascii=False)
+        system = system_base + terms_prompt("\n".join(texts), glossary, proper)
+        sent = texts
         for attempt in range(3):
+            user = json.dumps([{"i": k, "src": t} for k, t in enumerate(sent)], ensure_ascii=False)
             try:
                 out = {int(x["i"]): x["zh"] for x in ask_json(cfg.llm_url, cfg.model, system, user,
                                                                  allow_remote=cfg.allow_remote, key=key, log=log,
@@ -310,6 +341,11 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
                     if attempt < 2:
                         continue
                     break
+                cut = [k for k in out if cut_short(texts[k], out[k])]
+                if cut and attempt < 2:  # 原样重发结果一样，把引号换掉再试；到头仍断就接受，由准确性检查提示
+                    log(f"  {len(cut)} 段译文没写完，换掉引号重试")
+                    sent = [corner_quotes(t) for t in texts]
+                    continue
                 broken = [k for k in out if shape(out[k]) != shape(texts[k])]
                 if not broken or (attempt == 2 and len(ids) == 1):  # 单段重试到头仍不符就接受，由质检报告提示
                     return {ids[k]: rewrap(k, v) for k, v in out.items()}
@@ -349,8 +385,7 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
                 if table_header(blocks[i]):
                     zh = with_header(blocks[i], zh)
                 cache[block_key(blocks[i])] = zh
-                rec = {"k": block_key(blocks[i]), "zh": zh, "ui": cfg.ui_labels, "g": terms_key(blocks[i], glossary)}
-                cf.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                cf.write(cache_record(cfg, blocks[i], zh, glossary))
             cf.flush()
             os.fsync(cf.fileno())
             log(f"翻译 {n}/{len(chunks)} 批")

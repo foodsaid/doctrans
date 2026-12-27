@@ -278,14 +278,14 @@ def response_schema(count):
 _NO_SCHEMA = set()  # 不认 response_format 的 (服务地址, 模型)：这次运行不再带
 
 
-def ask_json(url, model, system, user, timeout=900, allow_remote=False, key=None, log=print, count=None):
+def ask_json(url, model, system, user, timeout=900, allow_remote=False, key=None, log=print, count=None, schema=None):
     """发一次对话请求，返回模型回复中的 JSON 数组。格式不对时抛 ValueError，由调用方重试。
-    给了 count（回复应有的条数）时带上 JSON Schema 约束；服务不认（回 400）就改为不带重发，以后也不再带。"""
+    给了 count（回复应有的条数）时带上 JSON Schema 约束（默认是译文的 {i, zh}，别的结构用 schema 给）；服务不认（回 400）就改为不带重发，以后也不再带。"""
     ask = lambda **extra: chat(url, model, system, user, timeout=timeout, allow_remote=allow_remote, key=key,
                                log=log, limit=output_limit(user), **extra)
     if count and (url, model) not in _NO_SCHEMA:
         try:
-            content = ask(response_format=response_schema(count))
+            content = ask(response_format=schema or response_schema(count))
         except RequestRejected as e:
             content = ask()  # 不带也被拒，就不是 Schema 的问题：照常抛出
             _NO_SCHEMA.add((url, model))

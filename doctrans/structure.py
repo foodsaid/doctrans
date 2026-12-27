@@ -435,6 +435,8 @@ def drop_repeated_page_tops(raw, min_pages=3):
             elif (top and key and key in titles and page - titles[key] <= 15
                   and (numbered or (i + 1 < len(raw) and _page_number(raw[i + 1])))):
                 continue  # 页首的普通文字，和前面不远处的真标题同名、又带着页码：这一节的页眉
+            elif top and key in titles and page > titles[key] and SECTION.match(block):
+                continue  # 页首的「2.3 节名」和前面的真标题编号、名字都一样：页眉。留着会粘到上一页没写完的句子后面
             if top and key in headers:
                 first = key not in seen
                 seen.add(key)
@@ -551,6 +553,38 @@ def _continues(prev, block):
             and not SENTENCE_END.search(prev))
 
 
+# 以小写词开头、至少八个词：不会是新的一段，一定是前面哪句话的后半截
+FRAGMENT = re.compile(r"[a-zà-ÿ]+[’'\w-]*,? (?:\S+\s+){6}\S")
+FIGURE_CAPTION = re.compile(r"^(?:\*\*)?(?:Fig(?:ure|\.)?|Table|Abb(?:ildung|\.)|Tab(?:elle|\.)) ?(?:\d+|[A-Z])[.\d-]*\b", re.I)
+FRAGMENT_LOOKBACK = 8
+
+
+def _split_sentence(blocks, block):
+    """block 是被插图、图注、页脚隔开的后半句时，返回前半句所在的位置，否则 None。
+    后半句要以小写词开头；往前只跳过图、表、图注、脚注和不成句的短块，碰到标题、代码、公式、列表或写完了的段落就停。
+    跳过的图没有图注时多半是独立成行的公式（「…the equation ![] where C is …」）：公式在句子中间，不能接。"""
+    if not FRAGMENT.match(block):
+        return None
+    figure = caption = False
+    for i in range(len(blocks) - 1, max(len(blocks) - 1 - FRAGMENT_LOOKBACK, -1), -1):
+        prev = blocks[i]
+        if prev.startswith(("![", "|", "<table")):
+            figure = True
+            continue
+        if FIGURE_CAPTION.match(prev):
+            caption = True
+            continue
+        if PAGE_FOOTNOTE.match(prev):
+            continue
+        if prev.startswith(NOT_LIST_BODY) or LIST_TITLE.fullmatch(prev):
+            return None
+        if len(prev) >= 60:  # 短的多是页边标签、作者名，不是没写完的正文
+            return i if re.search(r"[\w,;-]$", prev) and (caption or not figure) else None
+        if SENTENCE_END.search(prev) and len(prev) > 30:
+            return None
+    return None
+
+
 LONE_ROMAN = re.compile(r"^(#+)\s*([IVXLC]{1,7})\.?$")
 
 
@@ -621,6 +655,9 @@ def to_blocks(md, chapter_words, outline=None, chapter_level=None, furniture=Non
             blocks[-1] = f"{prev}\n\n    {block}"  # 列表小标题和它的说明合成一个列表项
         elif after_page_break and (target := _before_footnotes(blocks)) is not None and _continues(blocks[target], block):
             # 页底脚注夹在被分页截断的段落中间：续文接回脚注前的正文，脚注留在段后
+            text = blocks[target]
+            blocks[target] = text[:-1] + block if text.endswith("-") else text + " " + block
+        elif paged and (target := _split_sentence(blocks, block)) is not None:
             text = blocks[target]
             blocks[target] = text[:-1] + block if text.endswith("-") else text + " " + block
         elif (

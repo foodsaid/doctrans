@@ -204,7 +204,7 @@ def sample_pages(count):
     return sorted(p for p in {1, *range(count // 7, count, step)} if p < count)[:8]
 
 
-def report(cfg, blocks, zh, glossary):
+def report(cfg, blocks, zh, glossary, accuracy=""):
     qa_dir = cfg.output / "qa"
     qa_dir.mkdir(exist_ok=True)
     from .preflight import has_text, prose_in_code
@@ -222,6 +222,8 @@ def report(cfg, blocks, zh, glossary):
     labels = latin_labels(zh, glossary) if cfg.ui_labels != "auto" else []
     added = added_markup(blocks, zh)
     lines = [f"# 质检报告：{cfg.name}", ""]
+    if accuracy:
+        lines += [f"译文准确性：{accuracy}，见 accuracy.md", ""]
     pdf = fitz.open(cfg.output / "zh.pdf")
     leftovers = residue(pdf)
     levels = collections.Counter(level for level, *_ in pdf.get_toc())

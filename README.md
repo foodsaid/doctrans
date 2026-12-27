@@ -56,6 +56,7 @@ One folder per document:
 | `zh.epub` | Only for EPUB input: a Chinese EPUB, one file per chapter, with a table of contents and the original cover, for phones and e-readers |
 | `zh.md` | The translation as clean Markdown, ready for a knowledge base |
 | `qa/report.md` | Quality report: leftover markup in the PDF, paragraphs that look untranslated, glossary and name deviations, page and bookmark counts, sample page screenshots |
+| `qa/accuracy.md` | Accuracy check: paragraphs whose numbers, units, negations or sentences do not match the source; optional model review and automatic re-translation |
 | `qa/preflight.md` | Structure check run before any model call: unrecognised captions, missing headings, headers cutting paragraphs, prose taken for code, leftover page furniture |
 
 Names of people and places are translated once per book and kept consistent (`names.csv`, editable). A glossary can be generated from the book's own index.

@@ -75,6 +75,7 @@ unshare -rn bash -c "ip link set lo up; $MINERU_BIN/mineru server start; sleep 1
 | `bi.pdf` / `bi.html` | 原文 + 中文逐段对照版 | 可重新生成 |
 | `zh.md` | Markdown 译文 | 可重新生成 |
 | `qa/report.md` | 质检报告和抽样页截图 | 可重新生成 |
+| `qa/accuracy.md` | 译文准确性检查：数字、否定、漏句等可疑的段落 | 可重新生成 |
 | `qa/preflight.md` | 翻译前的结构体检结果 | 可重新生成 |
 | `source_*.md` | MinerU 解析结果（缓存） | 删了要重新解析 |
 | `translate_cache.jsonl` | 逐段译文（缓存） | **不要删**，删了要重新翻译几小时 |
@@ -556,6 +557,25 @@ tail -3 work/mybook/batch.log
 
 质检主要检查提取出的文字，不会翻译截图、图表或插图中的像素文字；这类图片可能保留英文，应结合 PDF 目视检查。若译文混入模型的规则说明或自我修正，程序会识别常见特征并重试；重试仍失败时会保留原文并在日志中提示。
 
+### 译文准确性检查
+
+`qa/report.md` 查的是没译的段落、术语和排版残留；`qa/accuracy.md` 查的是**读起来通顺、但意思错了**的地方，逐段列出原文、译文和理由。发现问题不会停下，成品照出。
+
+用 `[qa] accuracy` 选做到哪一步：
+
+| 值 | 做什么 | 代价 |
+|---|---|---|
+| `"rules"`（默认） | 用规则查全书：数字、单位、编号代码、否定词、漏句、写到一半断掉的译文 | 几秒，不用模型；`dt render` 时也查 |
+| `"review"` | 再让模型复核可疑段，和带否定、限制、警告的段落（英文书约占一成，德文书两成多）。只挑错，不改译文 | 估计多花翻译时间的一到三成 |
+| `"fix"` | 模型也确认有错的段落、和明显断掉的译文，带着原因重译一次（只有规则标出的不动，多半是误报）。新译文重新通过规则和模型两道检查才替换，否则保留旧译文。每处改动的新旧译文都列在报告末尾 | 再多几分钟 |
+
+- **没报出来不等于没有错。** 只丢一个「不」字，规则只能查出约四成；其它段落的主语弄错、因果弄反，要靠 `"review"`，而它也只看可疑的和关键的段落。合同、安全、剂量这类内容请对照原文。
+- 报出来的也不都是错，规则标出的大约一半是真错误。
+- `"fix"` 换上的译文请翻一遍报告末尾：试跑 14 处里 9 处改对，4 处改前改后意思一样，1 处把原书的生造词译成了另一个生造词。
+- 复核默认用翻译的同一个模型。想换一个，写 `review_model = "模型名"`（模型服务里要已经下载）。
+- 复核结果存在 `review_cache.jsonl`，重跑不重复查。`"fix"` 换上的译文写进 `translate_cache.jsonl`，旧的那一行还在，删掉新行就恢复。
+- 模型回复读不出来的段落列为「没查成」，不算通过。
+
 ### 只改版式，不重新翻译
 
 改了字体、样式或代码后，只重排版（1–3 分钟，不调用模型）：
@@ -604,6 +624,8 @@ bilingual = true   # 是否另出对照版
 [qa]
 preflight = "stop" # 翻译前结构体检有严重问题时：stop 停下不调模型；warn 只记录
 min_pages = 0.2    # PDF 选中的页不到全书的这个比例时算严重问题；0 不检查
+accuracy = "rules" # 译文准确性检查：rules 只用规则；review 加模型复核；fix 再自动重译有错的段落
+review_model = ""  # 复核用的模型，空着就用翻译的模型
 ```
 
 **全机默认配置 `doctrans.toml`**：模型名、模型服务地址、并发、字体这些和机器有关的设置，每本书都一样，不用每本写一遍。写在工作区根目录的 `doctrans.toml`（默认 `~/doctrans-data/doctrans.toml`，Windows 上是 `C:\Users\你\doctrans-data\doctrans.toml`；设了 `DOCTRANS_HOME` 就在那个目录下），`dt setup` 第一次执行时会生成一份：
@@ -615,7 +637,7 @@ model = "qwen4"
 # parallel = 1
 ```
 
-- 只能写 `[llm]`（`url`、`model`、`batch`、`parallel`、`allow_remote`、`api_key_env`）、`[render]`（`bilingual`、`font_regular`、`font_bold`）、`[mineru]`（`bin`）、`[qa]`（`preflight`、`min_pages`）。写了页码、语言这类每本书的设置，或者字段名拼错，会停下并指出来，不会悄悄不生效。
+- 只能写 `[llm]`（`url`、`model`、`batch`、`parallel`、`allow_remote`、`api_key_env`）、`[render]`（`bilingual`、`font_regular`、`font_bold`）、`[mineru]`（`bin`）、`[qa]`（`preflight`、`min_pages`、`accuracy`、`review_model`）。写了页码、语言这类每本书的设置，或者字段名拼错，会停下并指出来，不会悄悄不生效。
 - 优先级从高到低：环境变量（`DOCTRANS_LLM_URL`、`DOCTRANS_MINERU_BIN`）、这本书的配置、`doctrans.toml`、程序默认值。书的配置里写了哪个字段，只覆盖那一个。
 - 自动生成的新书配置不再写 `model`，跟着 `doctrans.toml` 走。0.9.0 及以前生成的配置里写着 `model = "qwen3.8:27b"`，会继续用它；`dt setup` 会把这些书列出来，要跟默认走就删掉那一行。
 - Ollama 里不带标签的名字就是 `:latest`：写 `qwen4` 和 `qwen4:latest` 一样。
