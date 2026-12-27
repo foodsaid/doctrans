@@ -7,8 +7,9 @@ import os
 import re
 from concurrent.futures import CancelledError, ThreadPoolExecutor, as_completed
 
-from . import llm, names
+from . import keyterms, llm, names
 from .llm import Truncated, ask_json
+from .terms import source_pattern
 
 SYSTEM = """You translate a {source_lang} book{domain} into Simplified Chinese.
 Rules:
@@ -260,10 +261,11 @@ def base_prompt(cfg):
                          domain=f" about {cfg.domain}" if cfg.domain else "")
 
 
-def terms_prompt(text, glossary, proper):
-    """这段文字命中的术语和专名，接在提示词后面。"""
+def terms_prompt(text, glossary, proper, key=()):
+    """这段文字命中的术语、专名和自动提取的术语，接在提示词后面。"""
     terms = [f"{s} = {t}" for s, t in glossary if s != t and term_pattern(s).search(text)]
     terms += [f"{s} = {t}" for s, t in proper if s != t and re.search(rf"\b{re.escape(s)}\b", text)]
+    terms += [f"{s} = {t}" for s, t in key if s != t and source_pattern(s).search(text)]
     return "\nGlossary:\n" + "\n".join(terms) if terms else ""
 
 
@@ -316,6 +318,15 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
             proper = sorted(names.load_or_build(cfg, blocks, glossary, ask, log), key=lambda kv: -len(kv[0]))
         except (ValueError, KeyError, TypeError) as e:
             log(f"  专名表没生成（{e}），这次不带专名表翻译")
+    # 自动提取的术语（keyterms.csv）。已经译了大半的书不再生成：新定的译法和已有译文对不上，反而混用（可用 doctrans terms 统一）
+    key_terms = keyterms.read(cfg.output / keyterms.FILE)
+    if todo and not key_terms and len(todo) * 2 > len(blocks):
+        ask_terms = lambda system, user, count, schema: ask_json(cfg.llm_url, cfg.model, system, user, allow_remote=cfg.allow_remote,
+                                                                 key=key, log=log, count=count, schema=schema)
+        try:
+            key_terms = keyterms.load_or_build(cfg, blocks, [*glossary, *proper], ask_terms, log)
+        except (ValueError, KeyError, TypeError) as e:
+            log(f"  术语没提取成（{e}），这次不带自动术语翻译")
 
     system_base = base_prompt(cfg)
 
@@ -324,7 +335,7 @@ def translate(cfg, blocks, glossary, log, offline=False, progress=None):
         wrapped = [bracketed(blocks[i]) for i in ids]
         texts = [w if w is not None else table_header(blocks[i]) or blocks[i] for w, i in zip(wrapped, ids)]
         rewrap = lambda k, v: f"[{v}]" if wrapped[k] is not None else v
-        system = system_base + terms_prompt("\n".join(texts), glossary, proper)
+        system = system_base + terms_prompt("\n".join(texts), glossary, proper, key_terms)
         sent = texts
         for attempt in range(3):
             user = json.dumps([{"i": k, "src": t} for k, t in enumerate(sent)], ensure_ascii=False)

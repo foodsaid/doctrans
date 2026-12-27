@@ -207,6 +207,7 @@ def sample_pages(count):
 def report(cfg, blocks, zh, glossary, accuracy=""):
     qa_dir = cfg.output / "qa"
     qa_dir.mkdir(exist_ok=True)
+    from . import terms
     from .preflight import has_text, prose_in_code
     left = untranslated(blocks, zh)
     reference = [b for b in left if reference_matter(b)]
@@ -233,6 +234,7 @@ def report(cfg, blocks, zh, glossary, accuracy=""):
               f"代码块里的正文 {len(code_prose)}，未译界面名称 {sum(n for _, n in labels)}，"
               f"译文里新出现的网址/标签 {len(added)}，专名译法偏差 {len(name_misses)}，半截外文词 {len(halves)}",
               "- 翻译前的结构体检见 qa/preflight.md", ""]
+    mixed = [m for m in terms.mixed(blocks, zh, glossary) if " " in m.source]
     empty = not has_text(blocks)
     if empty:
         lines += ["**错误：没有任何文字段落，什么都没有翻译。** 核对配置里的 pages 和 qa/preflight.md。", ""]
@@ -264,6 +266,9 @@ def report(cfg, blocks, zh, glossary, accuracy=""):
     if misses:
         lines += ["## 术语偏差（原文次数 / 译文中目标词次数）", ""]
         lines += [f"- {s} → {t}：{n} / {m}" for s, t, n, m in misses[:50]] + [""]
+    if mixed:
+        lines += ["## 疑似一词多译（译法和段落数；用 doctrans terms 核对并统一，不用重译）", ""]
+        lines += [f"- {m.source}：{m.target} {m.main}，{'，'.join(f'{v} {n}' for v, n in m.variants)}" for m in mixed[:30]] + [""]
     samples = sample_pages(pdf.page_count)
     for p in samples:
         pdf[p].get_pixmap(dpi=80).save(qa_dir / f"page_{p + 1:04d}.png")

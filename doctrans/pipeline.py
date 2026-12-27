@@ -7,7 +7,8 @@ import time
 
 import pymupdf as fitz
 
-from . import epub, epub_out, figures, fonts, labels, layout, llm, office, preflight, progress, qa, review, trial
+from . import (epub, epub_out, figures, fonts, keyterms, labels, layout, llm, office, preflight, progress, qa, review,
+               terms, trial)
 from .parse import export_images, export_pdf_images, parse_docx, parse_epub, parse_pdf
 from .lock import Lock
 from .render import render
@@ -30,12 +31,13 @@ def make_logger(cfg):
         yield log
 
 
-def run(cfg, offline=False):
-    """同一个输出目录同时只能有一个进程在跑（锁在 输出目录/.lock），另一个进程会得到 lock.Busy。"""
+def run(cfg, offline=False, collect_terms=False):
+    """collect_terms：只找一词多译、写 terms.csv 和预览（doctrans terms），不排版。
+    同一个输出目录同时只能有一个进程在跑（锁在 输出目录/.lock），另一个进程会得到 lock.Busy。"""
     cfg.output.mkdir(parents=True, exist_ok=True)
     with Lock(cfg.output / ".lock", f"输出目录 {cfg.output}"), make_logger(cfg) as log, \
             progress.Status(cfg.output) as status:
-        _run(cfg, log, offline, status)
+        _run(cfg, log, offline, status, collect_terms)
 
 
 def numbers_instead(cfg, outline, blocks, pages, page_count, split):
@@ -49,7 +51,7 @@ def numbers_instead(cfg, outline, blocks, pages, page_count, split):
     return best if numbered_chapters(best) >= 3 else None
 
 
-def _run(cfg, log, offline, status):
+def _run(cfg, log, offline, status, collect_terms=False):
     if not offline:
         preflight.check_disk(cfg)
 
@@ -145,6 +147,15 @@ def _run(cfg, log, offline, status):
                               progress=lambda done, total: status.update(done=done, total=total))
     if cfg.ui_labels != "auto":
         zh = unify_labels(cfg, blocks, zh, log, offline)
+    if collect_terms:
+        # 自动提取的术语（可能手改过）也算定好的译法，排在术语表后面
+        glossary, key = [*keyterms.read(cfg.output / keyterms.FILE), *load_glossary(cfg.glossaries)], llm.api_key(cfg.api_key_env)
+        system = terms.SYSTEM.format(source_lang=cfg.source_lang, domain=f" about {cfg.domain}" if cfg.domain else "")
+        ask = lambda user, count: llm.ask_json(cfg.llm_url, cfg.model, system, user, allow_remote=cfg.allow_remote,
+                                               key=key, log=log, count=count, schema=terms.schema(count))
+        log(f"[{cfg.name}] 术语统一: {terms.build(cfg, blocks, zh, glossary, ask, log)}，见 {cfg.output / 'qa' / 'terms.md'}")
+        return
+    zh = terms.apply(blocks, zh, terms.read(cfg.output / terms.FILE))
 
     # 被识别成表格的截图换回原图（只有 PDF 会这样）；页边小图标（[+]、[!] 等）不是标题，丢掉
     captions = figures.caption_pages(doc, cfg.figure_word) if doc is not None else {}

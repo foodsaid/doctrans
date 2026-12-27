@@ -59,7 +59,7 @@ One folder per document:
 | `qa/accuracy.md` | Accuracy check: paragraphs whose numbers, units, negations or sentences do not match the source; optional model review and automatic re-translation |
 | `qa/preflight.md` | Structure check run before any model call: unrecognised captions, missing headings, headers cutting paragraphs, prose taken for code, leftover page furniture |
 
-Names of people and places are translated once per book and kept consistent (`names.csv`, editable). A glossary can be generated from the book's own index.
+Names of people and places are translated once per book and kept consistent (`names.csv`, editable). In English books, recurring technical terms are fixed up front too (`keyterms.csv`). A glossary can be generated from the book's own index. If one term still ends up with several renderings, `doctrans terms` unifies them without retranslating.
 
 ## Platforms
 

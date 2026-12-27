@@ -9,7 +9,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from . import llm, verify
+from . import keyterms, llm, verify
 from .translate import (base_prompt, block_key, cache_record, corner_quotes, cut_short, finish, has_model_meta, load_glossary, open_cache_for_append,
                         shape, table_header, terms_prompt)
 
@@ -173,9 +173,9 @@ class Reviewer:
         return result
 
 
-def retranslate(cfg, block, zh, findings, glossary, proper, key, log):
+def retranslate(cfg, block, zh, findings, glossary, proper, key, log, key_terms=()):
     """带着错误原因重译一段，返回模型的原话；没得到合格的回复返回 None。"""
-    system = base_prompt(cfg) + RETRY + terms_prompt(block, glossary, proper)
+    system = base_prompt(cfg) + RETRY + terms_prompt(block, glossary, proper, key_terms)
     errors = [f.detail + (f"（原文：{f.source}）" if f.source else "") + (f"（译文：{f.translation}）" if f.translation else "") for f in findings]
     user = json.dumps([{"i": 0, "src": corner_quotes(block), "previous": zh, "errors": errors}], ensure_ascii=False)
     try:
@@ -199,12 +199,13 @@ def fix(cfg, blocks, zh, findings, allowed, glossary, reviewer, usual, log):
     """第 3 层。只重译 allowed 里的段。返回 (新的译文列表, [Fix], 剩下没改掉的 findings)。"""
     names_csv = cfg.output / "names.csv"
     proper = sorted(load_glossary([names_csv]) if names_csv.exists() else [], key=lambda kv: -len(kv[0]))
+    key_terms = keyterms.read(cfg.output / keyterms.FILE)
     grouped = {}
     for f in findings:
         if f.index in allowed and not verify.is_table(blocks[f.index]) and not table_header(blocks[f.index]):
             grouped.setdefault(f.index, []).append(f)
     with ThreadPoolExecutor(cfg.parallel) as pool:
-        raw = dict(zip(grouped, pool.map(lambda i: retranslate(cfg, blocks[i], zh[i], grouped[i], glossary, proper, reviewer.key, log), grouped)))
+        raw = dict(zip(grouped, pool.map(lambda i: retranslate(cfg, blocks[i], zh[i], grouped[i], glossary, proper, reviewer.key, log, key_terms), grouped)))
     drafts = {i: (new, finish(blocks[i], new)) for i, new in raw.items() if new is not None}
     drafts = {i: d for i, d in drafts.items() if d[1] != zh[i] and not verify.check_pair(i, blocks[i], d[1], usual)}
     again = reviewer.run([(i, blocks[i], d[1]) for i, d in drafts.items()])

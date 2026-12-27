@@ -9,6 +9,7 @@
   doctrans glossary <配置> <索引起-止页> -o 输出.csv    从书后索引生成术语表
   doctrans run      <配置>...                 批量执行（逐份排队，一份失败不影响后面的）
   doctrans render   <配置>...                 只用缓存重新排版，不调模型
+  doctrans terms    <配置>...                 找出一词多译，写成 terms.csv 供核对；render 时按它统一，不重译
   doctrans doctor   [配置]                    检查 MinerU 本地模式、遥测、模型服务、字体
 """
 import argparse
@@ -33,7 +34,7 @@ def cmd_glossary(args):
     build(cfg, first, last, Path(args.output).resolve())
 
 
-def cmd_run(args, offline=False):
+def cmd_run(args, offline=False, collect_terms=False):
     from .llm import ModelUnavailable
     from .lock import Busy
     from .pipeline import run
@@ -41,7 +42,7 @@ def cmd_run(args, offline=False):
     failed = []
     for path in args.config:
         try:
-            run(config.load(path), offline=offline)
+            run(config.load(path), offline=offline, collect_terms=collect_terms)
         except (ModelUnavailable, PreflightFailed, Busy) as e:
             print(f"[{Path(path).stem}] {e}")
             failed.append(path)
@@ -180,6 +181,9 @@ def main():
     s = sub.add_parser("render", help="只用缓存重新排版，不调模型")
     s.add_argument("config", nargs="+")
     s.set_defaults(func=lambda a: cmd_run(a, offline=True))
+    s = sub.add_parser("terms", help="找出一词多译（「更改请求 / 变更请求」），写成 terms.csv 和预览；核对后运行 render 统一，不重译")
+    s.add_argument("config", nargs="+")
+    s.set_defaults(func=lambda a: cmd_run(a, offline=True, collect_terms=True))
     s = sub.add_parser("setup", help="装好依赖后的本机配置：建工作区、把 MinerU 锁成本地模式，并说明还差什么（不联网）")
     s.set_defaults(func=lambda a: __import__("doctrans.setup_env", fromlist=["cmd_setup"]).cmd_setup(a))
     s = sub.add_parser("doctor", help="检查运行环境")
