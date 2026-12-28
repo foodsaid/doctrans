@@ -44,7 +44,7 @@ services:
   # 默认：Ollama 在 compose 里，只读挂载宿主机已下载的模型（宿主机的 ollama 服务要停掉，见 docs/container.md D7）
   ollama:
     profiles: [ollama-gpu]
-    image: ollama/ollama:0.40.24@sha256:f9a92abdf334d4b28a0f4549ba42b155382ed8cfb154e9a88411daa61fad8c60
+    image: ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     networks: [dt-internal]
